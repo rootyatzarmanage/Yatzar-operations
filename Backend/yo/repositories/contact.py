@@ -1,4 +1,6 @@
 import uuid
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
  
 from sqlalchemy import BigInteger, and_, cast, or_, select, func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -116,5 +118,69 @@ class ContactRepository(BaseRepository[Contact]):
             contact.deleted_at = func.now()
             contact.deleted_by = deleted_by
  
+        await self.session.flush()
+        return len(contacts)
+
+    async def list_deleted_by_stage(
+        self,
+        *,
+        user_id: uuid.UUID,
+        workspace_id: uuid.UUID,
+        stage: str,
+        search: str | None = None,
+        page: int = 1,
+        per_page: int = 25,
+    ) -> dict:
+        query = select(Contact).where(
+            Contact.workspace_id == workspace_id,
+            Contact.stage == stage,
+            Contact.deleted_at.is_not(None),
+            self.access_condition(user_id),
+        )
+        if search and search.strip():
+            search_term = f"%{search.strip()}%"
+            query = query.where(or_(
+                Contact.first_name.ilike(search_term),
+                Contact.last_name.ilike(search_term),
+                Contact.company.ilike(search_term),
+                Contact.email.ilike(search_term),
+                Contact.phone.ilike(search_term),
+            ))
+        total = await self.session.scalar(
+            select(func.count()).select_from(query.order_by(None).subquery())
+        )
+        result = await self.session.execute(
+            query.order_by(Contact.deleted_at.desc())
+            .offset((page - 1) * per_page)
+            .limit(per_page)
+        )
+        return {
+            "items": list(result.scalars().all()),
+            "total": total or 0,
+            "page": page,
+            "per_page": per_page,
+        }
+
+    async def get_deleted_by_ids(
+        self,
+        ids: list[uuid.UUID],
+        user_id: uuid.UUID,
+        workspace_id: uuid.UUID,
+    ) -> list[Contact]:
+        result = await self.session.execute(select(Contact).where(
+            Contact.id.in_(ids),
+            Contact.workspace_id == workspace_id,
+            Contact.deleted_at.is_not(None),
+            self.access_condition(user_id),
+        ))
+        return list(result.scalars().all())
+
+    async def restore_many(self, contacts: list[Contact], user_id: uuid.UUID) -> int:
+        now = datetime.now(timezone.utc)
+        for contact in contacts:
+            contact.deleted_at = None
+            contact.deleted_by = None
+            contact.updated_at = now
+            contact.updated_by = user_id
         await self.session.flush()
         return len(contacts)

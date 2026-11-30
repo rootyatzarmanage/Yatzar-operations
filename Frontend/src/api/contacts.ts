@@ -228,3 +228,35 @@ export function bulkDeleteContacts(
     body: JSON.stringify({ ids }),
   });
 }
+
+export async function listDeletedContactStage(
+  stage: ContactStage,
+  workspaceId: string,
+  page = 1,
+  perPage = 100,
+): Promise<Contact[]> {
+  const query = new URLSearchParams({
+    workspace_id: workspaceId,
+    stage,
+    page: String(page),
+    per_page: String(perPage),
+  });
+  const result = await request<ContactList>(`/contacts/trash?${query}`);
+  if (page * perPage < result.total) {
+    return [
+      ...result.items,
+      ...(await listDeletedContactStage(stage, workspaceId, page + 1, perPage)),
+    ];
+  }
+  return result.items;
+}
+
+export function restoreDeletedContacts(
+  workspaceId: string,
+  contactIds: string[],
+): Promise<{ restored: number }> {
+  return request<{ restored: number }>("/contacts/restore", {
+    method: "POST",
+    body: JSON.stringify({ workspace_id: workspaceId, contact_ids: contactIds }),
+  });
+}

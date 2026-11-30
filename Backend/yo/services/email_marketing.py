@@ -336,26 +336,54 @@ class EmailMarketingService:
             is_enabled,
         )
 
-    async def get_report(self, campaign_id: UUID):
+    async def get_report(self, campaign_id: UUID, page: int = 1, per_page: int = 100):
         await WorkspaceService(self.repository.session).ensure_access(
             self.user_id, self.repository.workspace_id,
         )
         campaign = await self.get_campaign(campaign_id)
-        sent_count = await self.repository.session.scalar(select(func.count(
-            EmailMarketingRecipient.id,
-        )).where(
+        totals = await self.repository.session.execute(select(
+            func.count(EmailMarketingRecipient.id),
+            func.coalesce(func.sum(EmailMarketingRecipient.open_count), 0),
+            func.coalesce(func.sum(EmailMarketingRecipient.click_count), 0),
+        ).where(
             EmailMarketingRecipient.email_marketing_id == campaign_id,
-            EmailMarketingRecipient.is_enabled.is_(True),
             EmailMarketingRecipient.sent.is_(True),
         ))
+        sent_count, open_count, click_count = totals.one()
+        recipient_result = await self.repository.session.execute(
+            select(EmailMarketingRecipient).where(
+                EmailMarketingRecipient.email_marketing_id == campaign_id,
+                EmailMarketingRecipient.sent.is_(True),
+            ).order_by(
+                EmailMarketingRecipient.created_at.asc(),
+                EmailMarketingRecipient.id.asc(),
+            ).offset((page - 1) * per_page).limit(per_page)
+        )
+        recipients = recipient_result.scalars().all()
 
         return {
             "campaign_id": campaign.id,
             "campaign_name": campaign.campaign_name,
             "sent": sent_count or 0,
-            "opens": campaign.open_count,
-            "clicks": campaign.click_count,
+            "opens": open_count,
+            "clicks": click_count,
             "last_edited": campaign.updated_at,
+            "recipients": [
+                {
+                    "email": recipient.email,
+                    "sent": recipient.sent,
+                    "opens": recipient.open_count,
+                    "clicks": recipient.click_count,
+                    "first_opened_at": recipient.first_opened_at,
+                    "last_opened_at": recipient.last_opened_at,
+                    "first_clicked_at": recipient.first_clicked_at,
+                    "last_clicked_at": recipient.last_clicked_at,
+                }
+                for recipient in recipients
+            ],
+            "total_recipients": sent_count or 0,
+            "page": page,
+            "per_page": per_page,
         }
 
     async def delete_campaign(self, campaign_id: UUID, user_id: UUID):

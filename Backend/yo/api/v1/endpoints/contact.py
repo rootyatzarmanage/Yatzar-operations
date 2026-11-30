@@ -13,6 +13,7 @@ from yo.schemas.requests.contact import (
     ContactCreateRequest,
     ContactUpdateRequest,
     ContactBulkDeleteRequest,
+    ContactRestoreRequest,
 )
 from yo.schemas.responses.contact import (
     ContactResponse,
@@ -20,6 +21,7 @@ from yo.schemas.responses.contact import (
 )
  
 from yo.services.contact import ContactService
+from yo.services.role import RoleService
  
 logger = logging.getLogger(__name__)
  
@@ -94,6 +96,38 @@ async def list_contacts(
             detail="Failed to fetch contact records.",
         )
  
+@router.get(
+    "/trash",
+    response_model=SuccessResponse[ContactListResponse],
+    status_code=status.HTTP_200_OK,
+    summary="List deleted contacts, leads, or customers",
+)
+async def list_deleted_contacts(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    workspace_id: UUID,
+    stage: str = Query(pattern="^(contact|lead|customer)$"),
+    search: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=25, ge=1, le=100),
+) -> SuccessResponse[ContactListResponse]:
+    permission_menu = {"contact": "contacts", "lead": "leads", "customer": "customers"}[stage]
+    await RoleService(session).check_permission(current_user, permission_menu, "delete")
+    service = ContactService(ContactRepository(session))
+    result = await service.list_deleted_by_stage(
+        stage, current_user.id, workspace_id, search, page, per_page,
+    )
+    return SuccessResponse(
+        success=True,
+        message=f"Deleted {stage} records fetched successfully",
+        data=ContactListResponse(
+            items=[ContactResponse.model_validate(item) for item in result["items"]],
+            total=result["total"],
+            page=page,
+            per_page=per_page,
+        ),
+    )
+
 @router.post(
     "/{contact_id}/image",
     response_model=SuccessResponse[ContactResponse],
@@ -327,6 +361,35 @@ async def move_to_customer(
         )
  
  
+@router.post(
+    "/restore",
+    response_model=SuccessResponse[dict[str, int]],
+    status_code=status.HTTP_200_OK,
+    summary="Restore deleted contacts, leads, or customers",
+)
+async def restore_contacts(
+    payload: ContactRestoreRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+) -> SuccessResponse[dict[str, int]]:
+    service = ContactService(ContactRepository(session))
+    contacts = await service.get_deleted_records(
+        payload.contact_ids, current_user.id, payload.workspace_id,
+    )
+    permission_menu = {"contact": "contacts", "lead": "leads", "customer": "customers"}
+    role_service = RoleService(session)
+    for menu_key in {permission_menu[contact.stage] for contact in contacts}:
+        await role_service.check_permission(current_user, menu_key, "delete")
+    restored = await service.restore_many(
+        payload.contact_ids, current_user.id, payload.workspace_id,
+    )
+    return SuccessResponse(
+        success=True,
+        message="Selected records restored successfully",
+        data={"restored": restored},
+    )
+
+
 @router.post(
     "/bulk-delete",
     response_model=SuccessResponse[dict[str, int]],

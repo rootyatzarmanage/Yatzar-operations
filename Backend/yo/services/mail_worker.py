@@ -18,7 +18,11 @@ from yo.models.call import Call
 from yo.models.contact import Contact
 from yo.models.email_marketing import EmailMarketing, EmailMarketingRecipient
 from yo.models.mail_delivery import MailDelivery
-from yo.models.control_panel import EmailNotificationSettings
+from yo.models.control_panel import (
+    DEFAULT_EMAIL_SUMMARY_SUBJECT,
+    DEFAULT_EMAIL_SUMMARY_TEMPLATE,
+    EmailNotificationSettings,
+)
 from yo.models.meeting import Meeting
 from yo.models.task import Task
 from yo.models.tag import Tag
@@ -295,36 +299,56 @@ async def process_campaign(campaign_id):
 
 
 async def send_campaign_summary(session, campaign, recipients):
-    settings_row = await session.get(EmailNotificationSettings, True)
-    if not settings_row or not settings_row.to_emails:
+    setting_rows = list(await session.scalars(select(EmailNotificationSettings).where(
+        EmailNotificationSettings.deleted_at.is_(None),
+    )))
+    to_addresses = [row.email for row in setting_rows if row.recipient_type == "to" and row.email]
+    cc_addresses = [row.email for row in setting_rows if row.recipient_type == "cc" and row.email]
+    if not to_addresses:
         return
     if campaign.notification_eligible_at is None:
         return
     campaign_activation_time = aware(campaign.notification_eligible_at)
-    settings_activation_time = aware(settings_row.configured_at)
+    settings_activation_time = max(aware(row.configured_at) for row in setting_rows if row.recipient_type == "to")
     if campaign_activation_time < settings_activation_time:
         return
+    template = next((row for row in setting_rows if row.recipient_type == "template"), None)
     summary_when = aware(campaign.sent_at or campaign.scheduled_at or campaign.created_at)
     enabled = [recipient for recipient in recipients if recipient.is_enabled]
     successful = [recipient for recipient in enabled if recipient.sent]
     unsuccessful = [recipient for recipient in enabled if not recipient.sent]
     local_time = summary_when.astimezone(ZoneInfo(settings.MAIL_TIMEZONE)).strftime("%Y-%m-%d %H:%M:%S %Z")
     failures = "".join(f"<li>{escape(recipient.email)}</li>" for recipient in unsuccessful)
-    body = (
-        f"<h2>Email marketing delivery summary</h2><p><strong>Campaign:</strong> {escape(campaign.campaign_name)}</p>"
-        f"<p><strong>Subject:</strong> {escape(campaign.subject)}</p><p><strong>Sent on:</strong> {escape(local_time)}</p>"
-        f"<p>{len(successful)} successful email(s) sent; {len(unsuccessful)} unsuccessful.</p>"
-        f"<p><strong>Successful:</strong> {len(successful)}</p><p><strong>Unsuccessful recipients:</strong></p>"
-        f"<ul>{failures or '<li>None</li>'}</ul>"
-    )
-    logger.info("Sending marketing summary to %s (campaign: %s)", settings_row.to_emails, campaign.campaign_name)
+    values = {
+        "{campaign_name}": escape(campaign.campaign_name),
+        "{campaign_subject}": escape(campaign.subject),
+        "{sent_on}": escape(local_time),
+        "{successful_count}": str(len(successful)),
+        "{failed_count}": str(len(unsuccessful)),
+        "{failed_recipients}": failures or "<li>None</li>",
+    }
+    subject_values = {
+        "{campaign_name}": campaign.campaign_name,
+        "{campaign_subject}": campaign.subject,
+        "{sent_on}": local_time,
+        "{successful_count}": str(len(successful)),
+        "{failed_count}": str(len(unsuccessful)),
+        "{failed_recipients}": ", ".join(recipient.email for recipient in unsuccessful) or "None",
+    }
+    body = (template.summary_template if template else None) or DEFAULT_EMAIL_SUMMARY_TEMPLATE
+    subject = (template.summary_subject if template else None) or DEFAULT_EMAIL_SUMMARY_SUBJECT
+    for placeholder, value in values.items():
+        body = body.replace(placeholder, value)
+    for placeholder, value in subject_values.items():
+        subject = subject.replace(placeholder, value).replace("\r", " ").replace("\n", " ")
+    logger.info("Sending marketing summary to %s (campaign: %s)", to_addresses, campaign.campaign_name)
     try:
         await deliver(
             session, campaign, "marketing_summary", summary_when,
-            settings_row.to_emails[0],
-            f"Email delivery summary: {campaign.campaign_name}", body,
-            reply_to=campaign.from_email, cc=settings_row.cc_emails,
-            to_addresses=settings_row.to_emails,
+            to_addresses[0],
+            subject, body,
+            reply_to=campaign.from_email, cc=cc_addresses,
+            to_addresses=to_addresses,
         )
     except Exception:
         logger.exception("Delivery failed for campaign summary %s", campaign.campaign_name)
