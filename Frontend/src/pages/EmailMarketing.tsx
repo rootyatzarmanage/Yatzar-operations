@@ -9,15 +9,11 @@ import {
   deleteEmailMarketingCampaign,
   getEmailMarketingCampaign,
   getEmailMarketingReport,
-  getEmailMarketingRecipients,
   listEmailMarketingCampaigns,
-  scheduleEmailMarketingCampaign,
   updateEmailMarketingCampaign,
-  setEmailMarketingRecipientEnabled,
   type EmailMarketingCampaign as ApiEmailCampaign,
   type EmailMarketingCreatePayload,
   type EmailMarketingReport,
-  type EmailMarketingRecipient,
 } from "@/api/emailMarketing";
 import { listTags, type Tag } from "@/api/tags";
 import { getWorkspace } from "@/api/workspaces";
@@ -392,77 +388,10 @@ function EmailListModal({
 function ViewCampaignModal({
   campaign,
   onClose,
-  canUpdateRecipients,
-  onCampaignUpdate,
 }: {
   campaign: EmailCampaign;
   onClose: () => void;
-  canUpdateRecipients: boolean;
-  onCampaignUpdate: (campaign: EmailCampaign) => void;
 }) {
-  const [campaignDetails, setCampaignDetails] = useState(campaign);
-  const [scheduleValue, setScheduleValue] = useState(() => toDateTimeLocal(campaign.scheduledAt));
-  const [recipients, setRecipients] = useState<EmailMarketingRecipient[]>([]);
-  const [recipientsError, setRecipientsError] = useState("");
-  const [updatingRecipientId, setUpdatingRecipientId] = useState<string | null>(null);
-  const [scheduleError, setScheduleError] = useState("");
-  const [isScheduling, setIsScheduling] = useState(false);
-
-  useEffect(() => {
-    setCampaignDetails(campaign);
-    setScheduleValue(toDateTimeLocal(campaign.scheduledAt));
-  }, [campaign]);
-
-  useEffect(() => {
-    let active = true;
-    void getEmailMarketingRecipients(campaign.id)
-      .then((items) => { if (active) setRecipients(items); })
-      .catch((error: unknown) => {
-        if (active) setRecipientsError(error instanceof Error ? error.message : "Unable to load recipients.");
-      });
-    return () => { active = false; };
-  }, [campaign.id]);
-
-  async function toggleRecipient(recipient: EmailMarketingRecipient) {
-    setUpdatingRecipientId(recipient.id);
-    setRecipientsError("");
-    try {
-      const updated = await setEmailMarketingRecipientEnabled(recipient.id, !recipient.is_enabled);
-      setRecipients((current) => current.map((item) => item.id === updated.id ? updated : item));
-    } catch (error) {
-      setRecipientsError(error instanceof Error ? error.message : "Unable to update recipient.");
-    } finally {
-      setUpdatingRecipientId(null);
-    }
-  }
-
-  async function saveSchedule() {
-    if (!scheduleValue) {
-      setScheduleError("Choose a future send time.");
-      return;
-    }
-    if (new Date(scheduleValue).getTime() <= Date.now()) {
-      setScheduleError("Scheduled send time must be in the future.");
-      return;
-    }
-    setIsScheduling(true);
-    setScheduleError("");
-    try {
-      const updated = await scheduleEmailMarketingCampaign(
-        campaignDetails.id,
-        new Date(scheduleValue).toISOString(),
-      );
-      const mapped = fromApiCampaign(updated);
-      setCampaignDetails(mapped);
-      onCampaignUpdate(mapped);
-      setScheduleValue(toDateTimeLocal(mapped.scheduledAt));
-    } catch (error) {
-      setScheduleError(error instanceof Error ? error.message : "Unable to update schedule.");
-    } finally {
-      setIsScheduling(false);
-    }
-  }
-
   return (
     <div
       className="fixed inset-0 z-99999 flex items-center justify-center bg-gray-950/50 p-4"
@@ -472,15 +401,15 @@ function ViewCampaignModal({
         }
       }}
     >
-      <section className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white shadow-theme-xl dark:bg-gray-dark">
+      <section className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-2xl bg-white shadow-theme-xl dark:bg-gray-dark">
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-5 dark:border-gray-800">
           <div>
             <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">
-              Campaign details
+              Email content
             </h2>
 
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              View campaign information.
+              {campaign.subject}
             </p>
           </div>
 
@@ -493,101 +422,8 @@ function ViewCampaignModal({
           </button>
         </div>
 
-        <div className="space-y-5 p-6">
-          <DetailRow
-            label="Campaign name"
-            value={campaignDetails.campaignName}
-          />
-
-          <DetailRow
-            label="Subject"
-            value={campaignDetails.subject}
-          />
-
-          <DetailRow
-            label="Sender"
-            value={campaignDetails.sender}
-          />
-
-          <DetailRow
-            label="Mail type"
-            value={
-              campaignDetails.mailType === "test"
-                ? "Test email"
-                : "Send bulk email"
-            }
-          />
-
-          <DetailRow
-            label="Scheduled send"
-            value={campaignDetails.scheduledAt ? new Date(campaignDetails.scheduledAt).toLocaleString() : "Immediate"}
-          />
-
-          <DetailRow
-            label="Sent"
-            value={String(campaignDetails.sendTo)}
-          />
-
-          <DetailRow
-            label="Status"
-            value={campaignStatusLabel(campaignDetails.mailType, campaignDetails.status)}
-          />
-
-          <div>
-            <p className={labelClass}>Content</p>
-
-            <EmailHtmlPreview content={campaignDetails.content} height="h-[560px]" />
-          </div>
-
-          {canUpdateRecipients && ["Queued", "Scheduled"].includes(campaignDetails.status) && (
-            <div>
-              <label className={labelClass} htmlFor="campaign-scheduled-at">Change send time</label>
-              <div className="flex flex-wrap gap-2">
-                <input
-                  id="campaign-scheduled-at"
-                  type="datetime-local"
-                  min={currentDateTimeLocal()}
-                  value={scheduleValue}
-                  onChange={(event) => setScheduleValue(event.target.value)}
-                  className={`${inputClass} min-w-0 flex-1`}
-                />
-                <button
-                  type="button"
-                  disabled={isScheduling}
-                  onClick={() => void saveSchedule()}
-                  className="rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
-                >
-                  {isScheduling ? "Saving…" : "Update schedule"}
-                </button>
-              </div>
-              {scheduleError && <p role="alert" className="mt-2 text-sm text-error-600">{scheduleError}</p>}
-            </div>
-          )}
-
-          <div>
-            <p className={labelClass}>Recipients ({recipients.length})</p>
-            {recipientsError && <p role="alert" className="mb-2 text-sm text-error-600">{recipientsError}</p>}
-            <div className="max-h-48 space-y-2 overflow-y-auto rounded-lg border border-gray-200 p-3 dark:border-gray-800">
-              {recipients.length ? recipients.map((recipient) => (
-                <div key={recipient.id} className="flex items-center justify-between gap-3 text-sm">
-                  <span className="truncate text-gray-700 dark:text-gray-300">{recipient.email}</span>
-                  <span className="flex shrink-0 items-center gap-2">
-                    <span className={recipient.is_enabled ? "text-success-600" : "text-gray-500"}>
-                      {recipient.is_enabled ? "Enabled" : "Disabled"}
-                    </span>
-                    {canUpdateRecipients && <button
-                      type="button"
-                      disabled={updatingRecipientId === recipient.id}
-                      onClick={() => void toggleRecipient(recipient)}
-                      className="rounded-md border border-gray-200 px-2 py-1 text-xs text-gray-700 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300"
-                    >
-                      {updatingRecipientId === recipient.id ? "Saving…" : recipient.is_enabled ? "Disable" : "Enable"}
-                    </button>}
-                  </span>
-                </div>
-              )) : <p className="text-sm text-gray-500">No recipients found.</p>}
-            </div>
-          </div>
+        <div className="p-4 sm:p-6">
+          <EmailHtmlPreview content={campaign.content} height="h-[70vh] min-h-[420px]" />
         </div>
 
         <div className="flex justify-end border-t border-gray-200 px-6 py-4 dark:border-gray-800">
@@ -1274,11 +1110,6 @@ export default function EmailMarketing() {
       {showViewModal && selectedCampaign && (
         <ViewCampaignModal
           campaign={selectedCampaign}
-          canUpdateRecipients={canUpdate}
-          onCampaignUpdate={(updated) => {
-            setSelectedCampaign(updated);
-            setCampaigns((current) => current.map((item) => item.id === updated.id ? updated : item));
-          }}
           onClose={() => {
             setShowViewModal(false);
             setSelectedCampaign(null);
@@ -1990,24 +1821,6 @@ function TableHeader({
     <th className={thClass}>
       {children}
     </th>
-  );
-}
-
-function DetailRow({
-  label,
-  value,
-}: {
-  label: string;
-  value: string;
-}) {
-  return (
-    <div>
-      <p className={labelClass}>{label}</p>
-
-      <p className="text-sm text-gray-700 dark:text-gray-300">
-        {value}
-      </p>
-    </div>
   );
 }
 
