@@ -643,7 +643,7 @@ export default function RecordPage<T extends StoredRecord>({
               <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">{heading}</h3>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{subtitle}</p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-start gap-2">
               {canCreate && bulkImportFields && <SpreadsheetBulkImport
                 label={singular}
                 fileName={plural}
@@ -654,7 +654,7 @@ export default function RecordPage<T extends StoredRecord>({
                   setPage(1);
                 }}
               />}
-              {canCreate && <button type="button" onClick={openAdd} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white shadow-theme-xs transition hover:bg-brand-600">
+              {canCreate && <button type="button" onClick={openAdd} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white shadow-theme-xs transition hover:bg-brand-600">
                 <span className="text-lg leading-none">+</span>
                 {addLabel}
               </button>}

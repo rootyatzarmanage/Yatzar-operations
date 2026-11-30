@@ -26,6 +26,7 @@ import SpreadsheetBulkImport, { type SpreadsheetImportField } from "@/components
 import type { EmbedProps } from "@/components/records/embed";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { getEmployeeWorkspaceIds } from "@/utils/workspaceAccess";
+import { ChevronDown, FileText, Plus, Zap } from "lucide-react";
 import {
   useEffect,
   useMemo,
@@ -211,6 +212,11 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [showForm, setShowForm] = useState(false);
+  const [showQuickForm, setShowQuickForm] = useState(false);
+  const [quickRows, setQuickRows] = useState([{ email: "", tagId: "" }]);
+  const [quickError, setQuickError] = useState("");
+  const [quickConfirmRows, setQuickConfirmRows] = useState<Array<{ email: string; tagId: string }> | null>(null);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [viewing, setViewing] = useState(false);
   const [formValues, setFormValues] = useState<ContactFields>(emptyForm);
@@ -247,9 +253,13 @@ const availableWorkspaces = assignedWorkspaceIds
 const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
 const workspaceMenuRef = useRef<HTMLDivElement>(null);
 useClickOutside(workspaceMenuRef, () => setWorkspaceMenuOpen(false));
+const addMenuRef = useRef<HTMLDivElement>(null);
+useClickOutside(addMenuRef, () => setAddMenuOpen(false));
 
   useEffect(() => {
     let active = true;
+    setShowQuickForm(false);
+    setQuickConfirmRows(null);
     setContacts([]);
     void listContacts()
       .then((items) => {
@@ -272,7 +282,7 @@ useClickOutside(workspaceMenuRef, () => setWorkspaceMenuOpen(false));
     return () => {
       active = false;
     };
-  }, [currentWorkspace]);
+  }, [currentWorkspace?.id]);
 
   useEffect(() => {
     if (!currentWorkspace?.id) {
@@ -405,6 +415,8 @@ useClickOutside(workspaceMenuRef, () => setWorkspaceMenuOpen(false));
   const openAddForm = () => {
     if (!canCreate) return;
     clearMessages();
+    setShowQuickForm(false);
+    setAddMenuOpen(false);
     setEditingId(null);
     setViewing(false);
     setFormValues({ ...emptyForm, workspace: currentWorkspace?.id ?? "" });
@@ -414,6 +426,78 @@ useClickOutside(workspaceMenuRef, () => setWorkspaceMenuOpen(false));
     setFormError("");
     setShowForm(true);
     setWorkspaceIds(currentWorkspace ? [currentWorkspace.id] : []);
+  };
+
+  const openQuickForm = () => {
+    if (!canCreate || !currentWorkspace?.id) return;
+    clearMessages();
+    setShowForm(false);
+    setShowQuickForm(true);
+    setAddMenuOpen(false);
+    setQuickRows([{ email: "", tagId: "" }]);
+    setQuickError("");
+    setQuickConfirmRows(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const closeQuickForm = () => {
+    setShowQuickForm(false);
+    setQuickConfirmRows(null);
+    setQuickError("");
+  };
+
+  const reviewQuickRows = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const populated = quickRows
+      .map((row) => ({ email: row.email.trim(), tagId: row.tagId }))
+      .filter((row) => row.email);
+    if (!populated.length) {
+      setQuickError("Enter at least one email address.");
+      return;
+    }
+    const invalid = populated.find((row) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email));
+    if (invalid) {
+      setQuickError(`“${invalid.email}” is not a valid email address.`);
+      return;
+    }
+    setQuickError("");
+    setQuickConfirmRows(populated);
+  };
+
+  const submitQuickRows = async () => {
+    if (!currentWorkspace?.id || !quickConfirmRows?.length) return;
+    setIsSaving(true);
+    setQuickError("");
+    const createdContacts: LocalContact[] = [];
+    const failures: string[] = [];
+    for (const row of quickConfirmRows) {
+      const firstName = row.email.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+      try {
+        const created = await createContact(toContactPayload({
+          ...emptyForm,
+          firstName,
+          email: row.email,
+          tagId: row.tagId,
+          workspace: currentWorkspace.id,
+        }));
+        createdContacts.push(fromApiContact(created));
+      } catch (error) {
+        failures.push(`${row.email}: ${error instanceof Error ? error.message : "Could not add contact."}`);
+      }
+    }
+    if (createdContacts.length) {
+      setContacts((current) => [...createdContacts, ...current]);
+      setPage(1);
+    }
+    setIsSaving(false);
+    setQuickConfirmRows(null);
+    if (failures.length) {
+      setQuickRows(quickConfirmRows.filter((row) => failures.some((failure) => failure.startsWith(`${row.email}:`))));
+      setQuickError(`${createdContacts.length} contact${createdContacts.length === 1 ? "" : "s"} added. ${failures.join(" ")}`);
+      return;
+    }
+    setNotice(`${createdContacts.length} contact${createdContacts.length === 1 ? "" : "s"} added to ${currentWorkspace.name}.`);
+    closeQuickForm();
   };
 
   const openEditForm = (contact: LocalContact) => {
@@ -951,7 +1035,7 @@ const handleBulkDelete = async () => {
         </div>
       )}
 
-      {!showForm && !embed && (
+      {!showForm && !showQuickForm && !embed && (
         <section className="max-w-full min-w-0 overflow-visible rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
         <div className="flex flex-col gap-4 border-b border-gray-200 p-5 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
           <div>
@@ -962,7 +1046,7 @@ const handleBulkDelete = async () => {
               Manage contact records and their information in one place.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className={`flex flex-wrap gap-2 ${currentWorkspace ? "items-start" : "items-center"}`}>
             {canCreate && <SpreadsheetBulkImport
               label="Contact"
               fileName="contacts"
@@ -974,7 +1058,26 @@ const handleBulkDelete = async () => {
                 setPage(1);
               }}
             />}
-            {canCreate && <button
+            {canCreate && currentWorkspace?.id && <div ref={addMenuRef} className="relative">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={addMenuOpen}
+                onClick={() => setAddMenuOpen((open) => !open)}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white shadow-theme-xs transition hover:bg-brand-600"
+              >
+                <Plus size={17} /> Add Contact <ChevronDown size={15} />
+              </button>
+              {addMenuOpen && <div role="menu" className="absolute right-0 z-20 mt-2 w-48 rounded-xl border border-gray-200 bg-white p-1.5 shadow-lg dark:border-gray-700 dark:bg-gray-dark">
+                <button type="button" role="menuitem" onClick={openQuickForm} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-white/5">
+                  <Zap size={16} className="text-brand-500" /> Quick form
+                </button>
+                <button type="button" role="menuitem" onClick={openAddForm} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-white/5">
+                  <FileText size={16} className="text-brand-500" /> Form
+                </button>
+              </div>}
+            </div>}
+            {canCreate && !currentWorkspace?.id && <button
               type="button"
               onClick={openAddForm}
               className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white shadow-theme-xs transition hover:bg-brand-600"
@@ -1253,6 +1356,89 @@ const handleBulkDelete = async () => {
           </div>
         )}
         </section>
+      )}
+
+      {showQuickForm && currentWorkspace?.id && !embed && (
+        <section className="mx-auto w-full max-w-4xl overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
+          <div className="flex flex-col gap-4 border-b border-gray-200 p-5 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
+            <div>
+              <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">Quick form</h3>
+              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Add one or more contacts with an email and optional tag.</p>
+            </div>
+            <button type="button" onClick={closeQuickForm} className="inline-flex h-9 items-center rounded-lg border border-gray-200 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5">
+              ← Back to table
+            </button>
+          </div>
+
+          <form onSubmit={reviewQuickRows}>
+            <div className="space-y-3 p-5 sm:p-6">
+              <div className="grid grid-cols-[minmax(0,1fr)_minmax(105px,170px)_36px] items-center gap-3 text-sm font-medium text-gray-700 dark:text-gray-300 sm:grid-cols-[minmax(0,1fr)_minmax(170px,240px)_40px]">
+                <span>Email</span>
+                <span>Tag</span>
+                <span aria-hidden="true" />
+              </div>
+              {quickRows.map((row, index) => (
+                <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(105px,170px)_36px] items-center gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(170px,240px)_40px]">
+                  <input
+                    type="email"
+                    value={row.email}
+                    onChange={(event) => setQuickRows((current) => current.map((item, rowIndex) => rowIndex === index ? { ...item, email: event.target.value } : item))}
+                    placeholder="name@example.com"
+                    aria-label={`Contact ${index + 1} email`}
+                    className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 text-sm text-gray-700 outline-none transition focus:border-brand-300 focus:bg-white focus:ring-3 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90"
+                  />
+                  <select
+                    value={row.tagId}
+                    onChange={(event) => setQuickRows((current) => current.map((item, rowIndex) => rowIndex === index ? { ...item, tagId: event.target.value } : item))}
+                    aria-label={`Contact ${index + 1} tag`}
+                    className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 text-sm text-gray-700 outline-none focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90"
+                  >
+                    <option value="">No tag</option>
+                    {tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
+                  </select>
+                  <button
+                    type="button"
+                    aria-label={`Remove contact row ${index + 1}`}
+                    onClick={() => setQuickRows((current) => current.length > 1 ? current.filter((_, rowIndex) => rowIndex !== index) : [{ email: "", tagId: "" }])}
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 hover:bg-error-50 hover:text-error-600 dark:hover:bg-error-500/10 sm:h-10 sm:w-10"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+              {quickError && <p role="alert" className="text-sm text-error-600">{quickError}</p>}
+            </div>
+            <div className="flex items-center justify-between gap-3 border-t border-gray-200 px-5 py-4 sm:px-6 dark:border-gray-800">
+              <button
+                type="button"
+                onClick={() => setQuickRows((current) => [...current, { email: "", tagId: "" }])}
+                className="inline-flex h-10 items-center gap-2 rounded-lg border border-gray-200 px-3.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
+              >
+                <Plus size={16} /> Add
+              </button>
+              <button type="submit" disabled={isSaving} className="inline-flex h-11 items-center rounded-lg bg-brand-500 px-5 text-sm font-semibold text-white shadow-theme-xs hover:bg-brand-600 disabled:cursor-wait disabled:opacity-60">
+                Review contacts
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      {quickConfirmRows && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !isSaving) setQuickConfirmRows(null); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="quick-contact-confirm-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-theme-xl dark:bg-gray-dark">
+            <h3 id="quick-contact-confirm-title" className="text-lg font-semibold text-gray-800 dark:text-white/90">Add {quickConfirmRows.length === 1 ? "this contact" : `${quickConfirmRows.length} contacts` }?</h3>
+            <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">These contacts will be added to {currentWorkspace?.name}.</p>
+            <ul className="mt-4 max-h-44 space-y-2 overflow-y-auto text-sm text-gray-700 dark:text-gray-300">
+              {quickConfirmRows.map((row, index) => <li key={`${row.email}-${index}`} className="flex flex-wrap justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2 dark:bg-white/[0.03]"><span>{row.email}</span><span className="text-gray-500">{tags.find((tag) => tag.id === row.tagId)?.name ?? "No tag"}</span></li>)}
+            </ul>
+            {quickError && <p role="alert" className="mt-3 text-sm text-error-600">{quickError}</p>}
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" disabled={isSaving} onClick={() => setQuickConfirmRows(null)} className="h-10 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300">Cancel</button>
+              <button type="button" disabled={isSaving} onClick={() => void submitQuickRows()} className="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-60">{isSaving ? "Adding…" : "Add contacts"}</button>
+            </div>
+          </section>
+        </div>
       )}
 
       {showForm && viewing && (
