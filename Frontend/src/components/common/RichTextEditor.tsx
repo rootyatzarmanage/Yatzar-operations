@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useEditor, EditorContent, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { TextStyleKit } from "@tiptap/extension-text-style";
@@ -157,14 +157,220 @@ const btn = (active = false) =>
 const sel =
   "h-9 rounded border border-gray-200 bg-white px-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300";
 
+function HtmlEmailToolbar({
+  document: htmlDocument,
+  onToggleCode,
+  onToggleFullscreen,
+  onUploadImage,
+}: {
+  document: Document | null;
+  onToggleCode: () => void;
+  onToggleFullscreen: () => void;
+  onUploadImage?: UploadImage;
+}) {
+  const savedRange = useRef<Range | null>(null);
+  const selectedImage = useRef<HTMLImageElement | null>(null);
+  const [, refreshSelection] = useState(0);
+
+  useEffect(() => {
+    if (!htmlDocument) return;
+    const saveSelection = () => {
+      const selection = htmlDocument.getSelection();
+      if (selection?.rangeCount && htmlDocument.body.contains(selection.anchorNode)) {
+        savedRange.current = selection.getRangeAt(0).cloneRange();
+      }
+      refreshSelection((value) => value + 1);
+    };
+    const rememberImage = (event: Event) => {
+      const ImageElement = htmlDocument.defaultView?.HTMLImageElement;
+      selectedImage.current = ImageElement && event.target instanceof ImageElement
+        ? event.target
+        : null;
+      refreshSelection((value) => value + 1);
+    };
+    htmlDocument.addEventListener("selectionchange", saveSelection);
+    htmlDocument.body.addEventListener("click", rememberImage);
+    return () => {
+      htmlDocument.removeEventListener("selectionchange", saveSelection);
+      htmlDocument.body.removeEventListener("click", rememberImage);
+    };
+  }, [htmlDocument]);
+
+  const restoreSelection = () => {
+    if (!htmlDocument) return;
+    htmlDocument.body.focus();
+    const selection = htmlDocument.getSelection();
+    if (selection && savedRange.current) {
+      selection.removeAllRanges();
+      selection.addRange(savedRange.current);
+    }
+  };
+  const execute = (command: string, value?: string) => {
+    if (!htmlDocument) return;
+    restoreSelection();
+    htmlDocument.execCommand(command, false, value);
+  };
+  const notifyInput = () => {
+    const FrameEvent = htmlDocument?.defaultView?.Event;
+    if (FrameEvent) htmlDocument?.body.dispatchEvent(new FrameEvent("input", { bubbles: true }));
+  };
+  const currentElement = () => {
+    const node = htmlDocument?.getSelection()?.anchorNode;
+    return node?.nodeType === Node.ELEMENT_NODE ? node as Element : node?.parentElement ?? null;
+  };
+  const findLink = () => currentElement()?.closest("a")?.getAttribute("href") ?? undefined;
+  const setLink = async () => {
+    const url = await askLink(findLink());
+    if (url === null) return;
+    if (url === "") execute("unlink");
+    else execute("createLink", url);
+  };
+  const addImage = async () => {
+    const image = await askImage(onUploadImage);
+    if (!image || !htmlDocument) return;
+    execute("insertImage", image.src);
+    const inserted = htmlDocument.querySelectorAll("img");
+    const lastImage = inserted.item(inserted.length - 1);
+    if (lastImage) {
+      if (image.alt) lastImage.alt = image.alt;
+      selectedImage.current = lastImage;
+      notifyInput();
+      refreshSelection((value) => value + 1);
+    }
+  };
+  const addVideoLink = async () => {
+    const video = await askVideo();
+    if (!video) return;
+    const escape = (text: string) => text.replace(/[&<>"']/g, (char) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    })[char]!);
+    execute(
+      "insertHTML",
+      `<a href="${escape(video.url)}" target="_blank" rel="noopener noreferrer">${escape(video.text)}</a>`,
+    );
+  };
+  const applyStyle = (value: string) => {
+    if (value === "p") execute("formatBlock", "<p>");
+    else if (value === "quote") execute("formatBlock", "<blockquote>");
+    else if (value === "code") execute("formatBlock", "<pre>");
+    else execute("formatBlock", `<h${value}>`);
+  };
+  const applyLineHeight = (value: string) => {
+    restoreSelection();
+    const element = currentElement()?.closest("p,h1,h2,h3,h4,h5,h6,li,div,td,blockquote");
+    const FrameHTMLElement = htmlDocument?.defaultView?.HTMLElement;
+    if (FrameHTMLElement && element instanceof FrameHTMLElement) {
+      element.style.lineHeight = value;
+      notifyInput();
+    }
+  };
+  const applyTableAction = (action: string) => {
+    if (action === "insert") {
+      execute("insertHTML", `<table><tbody>${"<tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>".repeat(3)}</tbody></table><p><br></p>`);
+      return;
+    }
+    restoreSelection();
+    const cell = currentElement()?.closest("td,th");
+    const row = cell?.closest("tr");
+    const table = row?.closest("table");
+    if (!cell || !row || !table) return;
+    if (action === "addRow") {
+      const newRow = row.cloneNode(true) as HTMLTableRowElement;
+      Array.from(newRow.cells).forEach((newCell) => { newCell.innerHTML = "&nbsp;"; });
+      row.after(newRow);
+    } else if (action === "addCol") {
+      const index = cell.cellIndex;
+      Array.from(table.rows).forEach((tableRow) => {
+        const newCell = htmlDocument!.createElement(tableRow.cells[index]?.tagName.toLowerCase() === "th" ? "th" : "td");
+        newCell.innerHTML = "&nbsp;";
+        tableRow.cells[index]?.after(newCell);
+      });
+    } else if (action === "delRow") row.remove();
+    else if (action === "delCol") {
+      Array.from(table.rows).forEach((tableRow) => tableRow.cells[cell.cellIndex]?.remove());
+    } else if (action === "delTable") table.remove();
+    notifyInput();
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-1 border-b border-gray-200 bg-gray-50 p-2 dark:border-gray-700 dark:bg-white/[0.03]">
+      <select className={sel} defaultValue="p" onChange={(event) => applyStyle(event.target.value)} title="Style">
+        <option value="p">Normal</option><option value="1">Heading 1</option><option value="2">Heading 2</option><option value="3">Heading 3</option><option value="quote">Quote</option><option value="code">Code block</option>
+      </select>
+      <button type="button" title="Bold" className={btn(htmlDocument?.queryCommandState("bold"))} onMouseDown={(event) => event.preventDefault()} onClick={() => execute("bold")}><Bold size={16} /></button>
+      <button type="button" title="Italic" className={btn(htmlDocument?.queryCommandState("italic"))} onMouseDown={(event) => event.preventDefault()} onClick={() => execute("italic")}><Italic size={16} /></button>
+      <button type="button" title="Underline" className={btn(htmlDocument?.queryCommandState("underline"))} onMouseDown={(event) => event.preventDefault()} onClick={() => execute("underline")}><UnderlineIcon size={16} /></button>
+      <button type="button" title="Clear formatting" className={btn()} onMouseDown={(event) => event.preventDefault()} onClick={() => execute("removeFormat")}><Eraser size={16} /></button>
+      <select className={sel} title="Font" defaultValue="sans-serif" onChange={(event) => execute("fontName", event.target.value)}>
+        {FONTS.map((font) => <option key={font} value={font}>{font}</option>)}
+      </select>
+      <select className={sel} title="Font size" defaultValue="15" onChange={(event) => {
+        const size = Number(event.target.value);
+        const commandSize = size <= 12 ? 2 : size <= 16 ? 3 : size <= 20 ? 4 : size <= 24 ? 5 : 6;
+        execute("fontSize", String(commandSize));
+      }}>
+        {SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
+      </select>
+      <label title="Text color" className={`${btn()} cursor-pointer font-bold`}>A<input type="color" className="sr-only" onChange={(event) => execute("foreColor", event.target.value)} /></label>
+      <label title="Highlight" className={`${btn()} cursor-pointer`}><Highlighter size={16} /><input type="color" defaultValue="#ffff00" className="sr-only" onChange={(event) => execute("hiliteColor", event.target.value)} /></label>
+      <button type="button" title="Bullet list" className={btn(htmlDocument?.queryCommandState("insertUnorderedList"))} onMouseDown={(event) => event.preventDefault()} onClick={() => execute("insertUnorderedList")}><List size={16} /></button>
+      <button type="button" title="Numbered list" className={btn(htmlDocument?.queryCommandState("insertOrderedList"))} onMouseDown={(event) => event.preventDefault()} onClick={() => execute("insertOrderedList")}><ListOrdered size={16} /></button>
+      <button type="button" title="Align left" className={btn(htmlDocument?.queryCommandState("justifyLeft"))} onMouseDown={(event) => event.preventDefault()} onClick={() => execute("justifyLeft")}><AlignLeft size={16} /></button>
+      <button type="button" title="Align center" className={btn(htmlDocument?.queryCommandState("justifyCenter"))} onMouseDown={(event) => event.preventDefault()} onClick={() => execute("justifyCenter")}><AlignCenter size={16} /></button>
+      <button type="button" title="Align right" className={btn(htmlDocument?.queryCommandState("justifyRight"))} onMouseDown={(event) => event.preventDefault()} onClick={() => execute("justifyRight")}><AlignRight size={16} /></button>
+      <button type="button" title="Justify" className={btn(htmlDocument?.queryCommandState("justifyFull"))} onMouseDown={(event) => event.preventDefault()} onClick={() => execute("justifyFull")}><AlignJustify size={16} /></button>
+      <select className={sel} title="Line height" defaultValue="" onChange={(event) => applyLineHeight(event.target.value)}>
+        <option value="" disabled>Line height</option>{LINE_HEIGHTS.map((height) => <option key={height} value={height}>{height}</option>)}
+      </select>
+      <select className={sel} title="Table" defaultValue="" onChange={(event) => applyTableAction(event.target.value)}>
+        <option value="" disabled>Table</option><option value="insert">Insert 3×3 table</option><option value="addRow">Add row</option><option value="addCol">Add column</option><option value="delRow">Delete row</option><option value="delCol">Delete column</option><option value="delTable">Delete table</option>
+      </select>
+      <button type="button" title="Link" className={btn(Boolean(findLink()))} onMouseDown={(event) => event.preventDefault()} onClick={setLink}><LinkIcon size={16} /></button>
+      <button type="button" title="Image" className={btn()} onMouseDown={(event) => event.preventDefault()} onClick={addImage}><ImageIcon size={16} /></button>
+      <button type="button" title="Video link" className={btn()} onMouseDown={(event) => event.preventDefault()} onClick={addVideoLink}><Video size={16} /></button>
+      <button type="button" title="Horizontal line" className={btn()} onMouseDown={(event) => event.preventDefault()} onClick={() => execute("insertHorizontalRule")}><Minus size={16} /></button>
+      <button type="button" title="Fullscreen" className={btn()} onClick={onToggleFullscreen}><Maximize2 size={16} /></button>
+      <button type="button" title="HTML code view" className={btn()} onClick={onToggleCode}><Code2 size={16} /></button>
+      <button type="button" title="Help" className={btn()} onClick={() => window.alert("Click inside the email to choose where formatting is applied.")}><HelpCircle size={16} /></button>
+      <select
+        className={sel}
+        title="Image width"
+        aria-label="Image width"
+        value={selectedImage.current?.style.width.replace("px", "") ?? ""}
+        disabled={!selectedImage.current}
+        onChange={(event) => {
+          if (selectedImage.current) {
+            selectedImage.current.style.width = `${event.target.value}px`;
+            notifyInput();
+          }
+          refreshSelection((value) => value + 1);
+        }}
+      >
+        <option value="" disabled>Image size</option>{[120, 180, 240, 300, 420, 560].map((width) => <option key={width} value={width}>{width}px</option>)}
+      </select>
+    </div>
+  );
+}
+
 function Toolbar({
-  editor, onToggleCode, onToggleFullscreen, onUploadImage,
+  editor, htmlDocument, onToggleCode, onToggleFullscreen, onUploadImage,
 }: {
   editor: Editor;
   onToggleCode: () => void;
   onToggleFullscreen: () => void;
   onUploadImage?: UploadImage;
+  htmlDocument?: Document | null;
 }) {
+  if (htmlDocument !== undefined) {
+    return (
+      <HtmlEmailToolbar
+        document={htmlDocument}
+        onToggleCode={onToggleCode}
+        onToggleFullscreen={onToggleFullscreen}
+        onUploadImage={onUploadImage}
+      />
+    );
+  }
   const setLink = async () => {
     const previous = editor.getAttributes("link").href as string | undefined;
     const url = await askLink(previous);
@@ -311,6 +517,7 @@ export default function RichTextEditor({
 }) {
   const [codeView, setCodeView] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [htmlDocument, setHtmlDocument] = useState<Document | null>(null);
   const isFullEmailHtml = /<(?:!doctype|html|head|meta|style)\b/i.test(value);
 
   const editor = useEditor({
@@ -347,12 +554,29 @@ export default function RichTextEditor({
         fullscreen ? "fixed inset-4 z-[99999] flex min-h-0 min-w-0 flex-col shadow-2xl" : ""
       }`}
     >
-      <Toolbar
-        editor={editor}
-        onToggleCode={() => setCodeView((v) => !v)}
-        onToggleFullscreen={() => setFullscreen((v) => !v)}
-        onUploadImage={onUploadImage}
+      {isFullEmailHtml ? (
+        <>
+          {!codeView && (
+            <div className="border-b border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-600 dark:border-gray-700 dark:bg-white/[0.03] dark:text-gray-300">
+              Click inside the email to choose where formatting is applied.
+            </div>
+          )}
+          <Toolbar
+            editor={editor}
+            htmlDocument={codeView ? null : htmlDocument}
+            onToggleCode={() => setCodeView((v) => !v)}
+            onToggleFullscreen={() => setFullscreen((v) => !v)}
+            onUploadImage={onUploadImage}
+          />
+        </>
+      ) : (
+        <Toolbar
+          editor={editor}
+          onToggleCode={() => setCodeView((v) => !v)}
+          onToggleFullscreen={() => setFullscreen((v) => !v)}
+          onUploadImage={onUploadImage}
         />
+      )}
       {codeView ? (
         <textarea
           value={value}
@@ -363,7 +587,13 @@ export default function RichTextEditor({
         />
       ) : isFullEmailHtml ? (
         <div className={fullscreen ? "min-h-0 min-w-0 flex-1 overflow-auto bg-gray-100 p-4 dark:bg-gray-800" : "max-h-[500px] min-w-0 overflow-auto bg-gray-100 p-3 dark:bg-gray-800"}>
-          <EmailHtmlPreview content={value} height={fullscreen ? "h-full min-h-[600px]" : "h-[500px]"} />
+          <EmailHtmlPreview
+            content={value}
+            height={fullscreen ? "h-full min-h-[600px]" : "h-[500px]"}
+            editable
+            onChange={onChange}
+            onDocumentReady={setHtmlDocument}
+          />
         </div>
       ) : (
         <div className={fullscreen ? "min-h-0 min-w-0 flex-1 overflow-auto" : "max-h-[500px] min-w-0 overflow-auto"}>
