@@ -462,7 +462,7 @@ function ReportCampaignModal({
         }
       }}
     >
-      <section className="w-full max-w-lg rounded-2xl bg-white shadow-theme-xl dark:bg-gray-dark">
+      <section className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white shadow-theme-xl dark:bg-gray-dark">
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-5 dark:border-gray-800">
           <div>
             <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">
@@ -498,6 +498,32 @@ function ReportCampaignModal({
             label="Clicks"
             value={report?.clicks ?? campaign.clicks}
           />
+        </div>
+
+        <div className="border-t border-gray-200 px-6 py-5 dark:border-gray-800">
+          <h3 className="mb-3 text-sm font-semibold text-gray-800 dark:text-white/90">Recipient activity</h3>
+          <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+            <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-800">
+              <thead className="bg-gray-50 dark:bg-white/[0.03]">
+                <tr>
+                  {["Email", "Sent", "Opens", "Clicks"].map((label) => (
+                    <th key={label} className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">{label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                {(report?.recipients ?? []).map((recipient) => (
+                  <tr key={recipient.email}>
+                    <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">{recipient.email}</td>
+                    <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">{recipient.sent ? "Sent" : "Not sent"}</td>
+                    <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">{recipient.opens}</td>
+                    <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">{recipient.clicks}</td>
+                  </tr>
+                ))}
+                {!(report?.recipients.length) && <tr><td colSpan={4} className="px-4 py-8 text-center text-sm text-gray-500 dark:text-gray-400">No sent recipients to report yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <div className="border-t border-gray-200 px-6 py-4 dark:border-gray-800">

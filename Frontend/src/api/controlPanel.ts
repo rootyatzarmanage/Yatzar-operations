@@ -3,6 +3,8 @@ import { request } from "@/api/client";
 export type EmailNotificationSettings = {
   to_emails: string[];
   cc_emails: string[];
+  summary_subject: string;
+  summary_template: string;
 };
 
 export function getEmailNotificationSettings() {

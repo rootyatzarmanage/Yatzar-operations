@@ -82,3 +82,8 @@ class ContactUpdateRequest(BaseModel):
 
 class ContactBulkDeleteRequest(BaseModel):
     ids: list[UUID] = Field(min_length=1)
+
+
+class ContactRestoreRequest(BaseModel):
+    workspace_id: UUID
+    contact_ids: list[UUID] = Field(min_length=1)

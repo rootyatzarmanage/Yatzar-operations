@@ -179,3 +179,37 @@ class ContactService:
         for contact_id in set(ids):
             await self.get_by_id(contact_id, user_id, workspace_id)
         return await self.repository.soft_delete_many(ids,user_id)
+
+    async def list_deleted_by_stage(
+        self,
+        stage: str,
+        user_id: UUID,
+        workspace_id: UUID,
+        search: str | None = None,
+        page: int = 1,
+        per_page: int = 25,
+    ):
+        await self._ensure_workspace_access(workspace_id, user_id)
+        return await self.repository.list_deleted_by_stage(
+            user_id=user_id,
+            workspace_id=workspace_id,
+            stage=stage,
+            search=search,
+            page=page,
+            per_page=per_page,
+        )
+
+    async def get_deleted_records(
+        self, ids: list[UUID], user_id: UUID, workspace_id: UUID,
+    ) -> list[Contact]:
+        await self._ensure_workspace_access(workspace_id, user_id)
+        contacts = await self.repository.get_deleted_by_ids(ids, user_id, workspace_id)
+        if len(contacts) != len(set(ids)):
+            raise NotFoundException("Deleted contact", "one or more selected records")
+        return contacts
+
+    async def restore_many(
+        self, ids: list[UUID], user_id: UUID, workspace_id: UUID,
+    ) -> int:
+        contacts = await self.get_deleted_records(ids, user_id, workspace_id)
+        return await self.repository.restore_many(contacts, user_id)
