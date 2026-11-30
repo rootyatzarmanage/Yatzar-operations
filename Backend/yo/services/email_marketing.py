@@ -74,11 +74,12 @@ class EmailMarketingService:
                     func.count(EmailMarketingRecipient.id),
                 ).where(
                     EmailMarketingRecipient.email_marketing_id.in_([item.id for item in campaigns]),
+                    EmailMarketingRecipient.is_enabled.is_(True),
                     EmailMarketingRecipient.sent.is_(True),
                 ).group_by(EmailMarketingRecipient.email_marketing_id)
             )).all())
             for campaign in campaigns:
-                campaign.sent_count = max(campaign.sent_count, sent_counts.get(campaign.id, 0))
+                campaign.sent_count = sent_counts.get(campaign.id, 0)
         return result
 
     async def list_recipients(self, campaign_id: UUID, page: int, per_page: int):
@@ -180,7 +181,8 @@ class EmailMarketingService:
         values["from_email"] = str(payload.from_email)
         values["to_email"] = str(payload.to_email) if payload.to_email else None
         values.update(created_by=logged_user_id, updated_by=logged_user_id,
-                      status="Scheduled" if payload.scheduled_at else "Queued")
+                      status="Scheduled" if payload.scheduled_at else "Queued",
+                      notification_eligible_at=datetime.now(timezone.utc))
         if payload.mail_type == "Test Email":
             recipients_data = [{"user_id": logged_user_id, "email": str(payload.to_email)}]
         else:
@@ -280,6 +282,7 @@ class EmailMarketingService:
         if not has_recipients:
             raise AppException("The campaign has no enabled recipients to send to.", 400)
         campaign.scheduled_at = scheduled_at
+        campaign.notification_eligible_at = datetime.now(timezone.utc)
         campaign.status = "Scheduled"
         campaign.updated_by = self.user_id
         await self.repository.session.flush()
@@ -342,13 +345,14 @@ class EmailMarketingService:
             EmailMarketingRecipient.id,
         )).where(
             EmailMarketingRecipient.email_marketing_id == campaign_id,
+            EmailMarketingRecipient.is_enabled.is_(True),
             EmailMarketingRecipient.sent.is_(True),
         ))
 
         return {
             "campaign_id": campaign.id,
             "campaign_name": campaign.campaign_name,
-            "sent": max(campaign.sent_count, sent_count or 0),
+            "sent": sent_count or 0,
             "opens": campaign.open_count,
             "clicks": campaign.click_count,
             "last_edited": campaign.updated_at,

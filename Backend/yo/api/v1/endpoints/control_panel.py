@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
@@ -37,5 +39,6 @@ async def save_email_notification_settings(
         session.add(row)
     row.to_emails = payload.to_emails
     row.cc_emails = payload.cc_emails
+    row.configured_at = datetime.now(timezone.utc)
     await session.flush()
     return SuccessResponse(message="Email notification settings saved", data=payload)
