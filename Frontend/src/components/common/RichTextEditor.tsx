@@ -276,19 +276,31 @@ function HtmlEmailToolbar({
     if (!cell || !row || !table) return;
     if (action === "addRow") {
       const newRow = row.cloneNode(true) as HTMLTableRowElement;
-      Array.from(newRow.cells).forEach((newCell) => { newCell.innerHTML = "&nbsp;"; });
+      Array.from(newRow.cells).forEach((newCell) => {
+        newCell.innerHTML = "&nbsp;";
+      });
       row.after(newRow);
     } else if (action === "addCol") {
-      const index = cell.cellIndex;
+      const cellElement = cell as HTMLTableCellElement;
+      const index = cellElement.cellIndex;
       Array.from(table.rows).forEach((tableRow) => {
-        const newCell = htmlDocument!.createElement(tableRow.cells[index]?.tagName.toLowerCase() === "th" ? "th" : "td");
+        const newCell = htmlDocument!.createElement(
+          tableRow.cells[index]?.tagName.toLowerCase() === "th" ? "th" : "td"
+        );
         newCell.innerHTML = "&nbsp;";
         tableRow.cells[index]?.after(newCell);
       });
-    } else if (action === "delRow") row.remove();
-    else if (action === "delCol") {
-      Array.from(table.rows).forEach((tableRow) => tableRow.cells[cell.cellIndex]?.remove());
-    } else if (action === "delTable") table.remove();
+    } else if (action === "delRow") {
+      row.remove();
+    } else if (action === "delCol") {
+      const cellElement = cell as HTMLTableCellElement;
+      const index = cellElement.cellIndex;
+      Array.from(table.rows).forEach((tableRow) => {
+        tableRow.cells[index]?.remove();
+      });
+    } else if (action === "delTable") {
+      table.remove();
+    }
     notifyInput();
   };
 
