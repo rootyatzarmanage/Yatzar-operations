@@ -1,4 +1,5 @@
 import { listOptions } from "@/api/options";
+import { listTags } from "@/api/tags";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { useAuth } from "../context/AuthContext";
 
@@ -61,6 +62,7 @@ export default function Leads({ embed }: EmbedProps = {}) {
   const currentUserName = user?.display_name || user?.employee_name || user?.username || "";
   const workspaceMembers = useWorkspaceMembers();
   const [sources, setSources] = useState<string[]>(fallbackSources);
+  const [tags, setTags] = useState<{ id: string; name: string }[]>([]);
 
   const store = useMemo(
     () => ({
@@ -97,6 +99,8 @@ export default function Leads({ embed }: EmbedProps = {}) {
     };
   }, []);
 
+  useEffect(() => { void listTags().then(setTags).catch(() => setTags([])); }, []);
+
   const sections = useMemo<FormSection[]>(
     () => [
       {
@@ -108,6 +112,7 @@ export default function Leads({ embed }: EmbedProps = {}) {
           { key: "lastName", label: "Last name", placeholder: "Enter last name" },
           { key: "title", label: "Title", placeholder: "Enter title" },
           { key: "email", label: "Email", type: "email", placeholder: "name@example.com" },
+          { key: "tagId", label: "Tag", type: "select", options: tags.map((tag) => ({ value: tag.id, label: tag.name })), placeholder: "Select tag" },
           { key: "phone", label: "Phone", type: "tel", placeholder: "Enter phone number" },
           { key: "fax", label: "Fax", placeholder: "Enter fax number"},
           { key: "mobile", label: "Mobile", type: "tel", placeholder: "Enter mobile number" },
@@ -142,7 +147,7 @@ export default function Leads({ embed }: EmbedProps = {}) {
         fields: [{ key: "description", label: "Description", type: "textarea", placeholder: "Add notes about this lead" }],
       },
     ],
-    [sources],
+    [sources, tags],
   );
 
   return (

@@ -1,4 +1,5 @@
 import { listOptions } from "@/api/options";
+import { listTags } from "@/api/tags";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import {
   createCustomer,
@@ -83,6 +84,7 @@ const addressFields = (prefix: "" | "other"): FieldDef[] => {
 export default function Customers({ embed }: EmbedProps = {}) {
   const { currentWorkspace } = useWorkspace();
   const [sources, setSources] = useState<string[]>(fallbackSources);
+  const [tags, setTags] = useState<{ id: string; name: string }[]>([]);
 
   const store = useMemo(
     () => ({
@@ -115,6 +117,8 @@ export default function Customers({ embed }: EmbedProps = {}) {
     };
   }, []);
 
+  useEffect(() => { void listTags().then(setTags).catch(() => setTags([])); }, []);
+
   const sections = useMemo<FormSection[]>(
     () => [
       {
@@ -123,6 +127,7 @@ export default function Customers({ embed }: EmbedProps = {}) {
           { key: "firstName", label: "First name", required: true, placeholder: "Enter first name" },
           { key: "lastName", label: "Last name", placeholder: "Enter last name" },
           { key: "email", label: "Email", type: "email", placeholder: "name@example.com" },
+          { key: "tagId", label: "Tag", type: "select", options: tags.map((tag) => ({ value: tag.id, label: tag.name })), placeholder: "Select tag" },
           { key: "phone", label: "Phone", type: "tel", required: true },
           { key: "otherPhone", label: "Other phone", type: "tel" },
           { key: "department", label: "Department" },
@@ -137,7 +142,7 @@ export default function Customers({ embed }: EmbedProps = {}) {
         fields: [{ key: "purchasedProducts", label: "Products", type: "purchased-products" }],
       },
     ],
-    [sources],
+    [sources, tags],
   );
 
   return (

@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useEditor, EditorContent, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { TextStyleKit } from "@tiptap/extension-text-style";
@@ -9,7 +10,7 @@ import { Table, TableRow, TableCell, TableHeader } from "@tiptap/extension-table
 import {
   Bold, Italic, Underline as UnderlineIcon, Eraser, List, ListOrdered,
   AlignLeft, AlignCenter, AlignRight, AlignJustify, Link as LinkIcon,
-  Image as ImageIcon, Video, Minus, Maximize2, Code2, HelpCircle, Highlighter,
+  Image as ImageIcon, Video, Minus, Maximize2, Minimize2, Code2, HelpCircle, Highlighter,
 } from "lucide-react";
 import Swal from "sweetalert2";
 import EmailHtmlPreview from "@/components/common/EmailHtmlPreview";
@@ -161,11 +162,13 @@ function HtmlEmailToolbar({
   document: htmlDocument,
   onToggleCode,
   onToggleFullscreen,
+  isFullscreen,
   onUploadImage,
 }: {
   document: Document | null;
   onToggleCode: () => void;
   onToggleFullscreen: () => void;
+  isFullscreen: boolean;
   onUploadImage?: UploadImage;
 }) {
   const savedRange = useRef<Range | null>(null);
@@ -174,6 +177,7 @@ function HtmlEmailToolbar({
 
   useEffect(() => {
     if (!htmlDocument) return;
+    selectedImage.current = null;
     const saveSelection = () => {
       const selection = htmlDocument.getSelection();
       if (selection?.rangeCount && htmlDocument.body.contains(selection.anchorNode)) {
@@ -183,9 +187,12 @@ function HtmlEmailToolbar({
     };
     const rememberImage = (event: Event) => {
       const ImageElement = htmlDocument.defaultView?.HTMLImageElement;
-      selectedImage.current = ImageElement && event.target instanceof ImageElement
+      const nextImage = ImageElement && event.target instanceof ImageElement
         ? event.target
         : null;
+      selectedImage.current?.classList.remove("email-editor-image-selected");
+      selectedImage.current = nextImage;
+      selectedImage.current?.classList.add("email-editor-image-selected");
       refreshSelection((value) => value + 1);
     };
     htmlDocument.addEventListener("selectionchange", saveSelection);
@@ -234,6 +241,7 @@ function HtmlEmailToolbar({
     if (lastImage) {
       if (image.alt) lastImage.alt = image.alt;
       selectedImage.current = lastImage;
+      lastImage.classList.add("email-editor-image-selected");
       notifyInput();
       refreshSelection((value) => value + 1);
     }
@@ -341,7 +349,9 @@ function HtmlEmailToolbar({
       <button type="button" title="Image" className={btn()} onMouseDown={(event) => event.preventDefault()} onClick={addImage}><ImageIcon size={16} /></button>
       <button type="button" title="Video link" className={btn()} onMouseDown={(event) => event.preventDefault()} onClick={addVideoLink}><Video size={16} /></button>
       <button type="button" title="Horizontal line" className={btn()} onMouseDown={(event) => event.preventDefault()} onClick={() => execute("insertHorizontalRule")}><Minus size={16} /></button>
-      <button type="button" title="Fullscreen" className={btn()} onClick={onToggleFullscreen}><Maximize2 size={16} /></button>
+      <button type="button" title={isFullscreen ? "Exit fullscreen" : "Fullscreen"} className={btn()} onClick={onToggleFullscreen}>
+        {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+      </button>
       <button type="button" title="HTML code view" className={btn()} onClick={onToggleCode}><Code2 size={16} /></button>
       <button type="button" title="Help" className={btn()} onClick={() => window.alert("Click inside the email to choose where formatting is applied.")}><HelpCircle size={16} /></button>
       <select
@@ -365,11 +375,12 @@ function HtmlEmailToolbar({
 }
 
 function Toolbar({
-  editor, htmlDocument, onToggleCode, onToggleFullscreen, onUploadImage,
+  editor, htmlDocument, onToggleCode, onToggleFullscreen, isFullscreen, onUploadImage,
 }: {
   editor: Editor;
   onToggleCode: () => void;
   onToggleFullscreen: () => void;
+  isFullscreen: boolean;
   onUploadImage?: UploadImage;
   htmlDocument?: Document | null;
 }) {
@@ -379,6 +390,7 @@ function Toolbar({
         document={htmlDocument}
         onToggleCode={onToggleCode}
         onToggleFullscreen={onToggleFullscreen}
+        isFullscreen={isFullscreen}
         onUploadImage={onUploadImage}
       />
     );
@@ -494,7 +506,9 @@ function Toolbar({
       <button type="button" title="Image" className={btn()} onClick={addImage}><ImageIcon size={16} /></button>
       <button type="button" title="Video link" className={btn()} onClick={addVideoLink}><Video size={16} /></button>
       <button type="button" title="Horizontal line" className={btn()} onClick={() => editor.chain().focus().setHorizontalRule().run()}><Minus size={16} /></button>
-      <button type="button" title="Fullscreen" className={btn()} onClick={onToggleFullscreen}><Maximize2 size={16} /></button>
+      <button type="button" title={isFullscreen ? "Exit fullscreen" : "Fullscreen"} className={btn()} onClick={onToggleFullscreen}>
+        {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+      </button>
       <button type="button" title="HTML code view" className={btn()} onClick={onToggleCode}><Code2 size={16} /></button>
       <button
         type="button"
@@ -532,6 +546,15 @@ export default function RichTextEditor({
   const [htmlDocument, setHtmlDocument] = useState<Document | null>(null);
   const isFullEmailHtml = /<(?:!doctype|html|head|meta|style)\b/i.test(value);
 
+  useEffect(() => {
+    if (!fullscreen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFullscreen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [fullscreen]);
+
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ link: { openOnClick: false } }),
@@ -560,10 +583,10 @@ export default function RichTextEditor({
 
   if (!editor) return null;
 
-  return (
+  const editorContent = (
     <div
       className={`min-w-0 overflow-hidden rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900 ${
-        fullscreen ? "fixed inset-4 z-[99999] flex min-h-0 min-w-0 flex-col shadow-2xl" : ""
+        fullscreen ? "fixed inset-0 z-[100000] flex h-screen w-screen min-h-0 min-w-0 flex-col rounded-none shadow-2xl" : ""
       }`}
     >
       {isFullEmailHtml ? (
@@ -578,6 +601,7 @@ export default function RichTextEditor({
             htmlDocument={codeView ? null : htmlDocument}
             onToggleCode={() => setCodeView((v) => !v)}
             onToggleFullscreen={() => setFullscreen((v) => !v)}
+            isFullscreen={fullscreen}
             onUploadImage={onUploadImage}
           />
         </>
@@ -586,6 +610,7 @@ export default function RichTextEditor({
           editor={editor}
           onToggleCode={() => setCodeView((v) => !v)}
           onToggleFullscreen={() => setFullscreen((v) => !v)}
+          isFullscreen={fullscreen}
           onUploadImage={onUploadImage}
         />
       )}
@@ -598,10 +623,10 @@ export default function RichTextEditor({
           spellCheck={false}
         />
       ) : isFullEmailHtml ? (
-        <div className={fullscreen ? "min-h-0 min-w-0 flex-1 overflow-auto bg-gray-100 p-4 dark:bg-gray-800" : "max-h-[500px] min-w-0 overflow-auto bg-gray-100 p-3 dark:bg-gray-800"}>
+        <div className={fullscreen ? "min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-gray-100 p-4 dark:bg-gray-800" : "max-h-[500px] min-w-0 overflow-auto bg-gray-100 p-3 dark:bg-gray-800"}>
           <EmailHtmlPreview
             content={value}
-            height={fullscreen ? "h-full min-h-[600px]" : "h-[500px]"}
+            height={fullscreen ? "h-full min-h-0" : "h-[500px]"}
             editable
             onChange={onChange}
             onDocumentReady={setHtmlDocument}
@@ -614,4 +639,5 @@ export default function RichTextEditor({
       )}
     </div>
   );
+  return fullscreen ? createPortal(editorContent, document.body) : editorContent;
 }
