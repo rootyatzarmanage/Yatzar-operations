@@ -249,7 +249,12 @@ async def process_campaign(campaign_id):
                 if campaign.mail_type == "Bulk Email":
                     contact = await session.scalar(select(Contact).join(Tag, Tag.id == Contact.tag_id).where(
                         Contact.id == recipient.user_id,
+                        Contact.tag_id.is_not(None),
                         Contact.tag_id.in_(campaign.tag_ids),
+                        Contact.workspace_id == campaign.workspace_id,
+                        Contact.deleted_at.is_(None),
+                        Contact.email_opt_out.is_(False),
+                        Tag.workspace_id == campaign.workspace_id,
                         Tag.deleted_at.is_(None), Tag.status == 1,
                     )) if recipient.user_id else None
                     if (not contact or contact.deleted_at or contact.email_opt_out
@@ -341,7 +346,7 @@ async def send_campaign_summary(session, campaign, recipients):
         body = body.replace(placeholder, value)
     for placeholder, value in subject_values.items():
         subject = subject.replace(placeholder, value).replace("\r", " ").replace("\n", " ")
-    logger.info("Sending marketing summary to %s (campaign: %s)", to_addresses, campaign.campaign_name)
+    # logger.info("Sending marketing summary to %s (campaign: %s)", to_addresses, campaign.campaign_name)
     try:
         await deliver(
             session, campaign, "marketing_summary", summary_when,
