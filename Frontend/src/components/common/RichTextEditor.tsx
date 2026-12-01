@@ -628,6 +628,7 @@ export default function RichTextEditor({
             content={value}
             height={fullscreen ? "h-full min-h-0" : "h-[500px]"}
             editable
+            fitToWidth
             onChange={onChange}
             onDocumentReady={setHtmlDocument}
           />
