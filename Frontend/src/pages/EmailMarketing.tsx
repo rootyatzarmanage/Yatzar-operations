@@ -36,8 +36,8 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import RichTextEditor from "@/components/common/RichTextEditor";
-import EmailHtmlPreview from "@/components/common/EmailHtmlPreview";
+import RichTextEditor from "@/components/activities/RichTextEditor";
+import EmailHtmlPreview from "@/components/activities/EmailHtmlPreview";
 
 const isContentEmpty = (html: string) =>
   html.replace(/<[^>]*>/g, "").trim().length === 0 && !/<(img|hr|table)/.test(html);
