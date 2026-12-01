@@ -568,24 +568,6 @@ export default function Workspace() {
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 text-sm text-gray-500 dark:text-gray-400">
-              <label className="flex items-center gap-2">
-                Show
-                <select
-                  value={entriesPerPage}
-                  onChange={(event) => {
-                    setEntriesPerPage(Number(event.target.value));
-                    setPage(1);
-                  }}
-                  className="h-10 rounded-lg border border-gray-200 bg-transparent px-3 text-gray-700 dark:border-gray-800 dark:bg-gray-dark dark:text-gray-300"
-                >
-                  <option value={5}>5</option>
-                  <option value={10}>10</option>
-                  <option value={25}>25</option>
-                </select>
-                entries
-              </label>
-            </div>
           </div>
 
           {/* Bulk action bar */}
@@ -789,6 +771,22 @@ export default function Workspace() {
               </div>
             )}
             <div className="flex flex-wrap items-center justify-end gap-2">
+              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+                Show
+                <select
+                  value={entriesPerPage}
+                  onChange={(event) => {
+                    setEntriesPerPage(Number(event.target.value));
+                    setPage(1);
+                  }}
+                  className="h-10 rounded-lg border border-gray-200 bg-transparent px-3 text-gray-700 dark:border-gray-800 dark:bg-gray-dark dark:text-gray-300"
+                >
+                  <option value={5}>5</option>
+                  <option value={10}>10</option>
+                  <option value={25}>25</option>
+                </select>
+                entries
+              </label>
               <button
                 type="button"
                 disabled={currentPage === 1}

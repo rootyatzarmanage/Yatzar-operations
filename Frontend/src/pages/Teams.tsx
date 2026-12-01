@@ -891,8 +891,12 @@ export default function Teams() {
     return sortDirection === "asc" ? comparison : -comparison;
   });
   const totalPages = Math.max(1, Math.ceil(sortedTeams.length / pageSize));
-  const pageNumbers = getVisiblePageNumbers(page, totalPages);
-  const pagedTeams = sortedTeams.slice((page - 1) * pageSize, page * pageSize);
+  const currentPage = Math.min(page, totalPages);
+  const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
+  const pagedTeams = sortedTeams.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize,
+  );
   const allVisibleSelected =
     pagedTeams.length > 0 &&
     pagedTeams.every((team) => selectedCodes.includes(team.code));
@@ -1354,24 +1358,6 @@ export default function Teams() {
               />
             </div>
             <div className="flex flex-wrap items-center gap-3 text-sm text-gray-500 dark:text-gray-400">
-              <label className="flex items-center gap-2">
-                Show
-                <select
-                  value={pageSize}
-                  onChange={(event) => {
-                    setPageSize(Number(event.target.value));
-                    setPage(1);
-                  }}
-                  className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
-                >
-                  {[5, 10, 25].map((size) => (
-                    <option key={size} value={size}>
-                      {size}
-                    </option>
-                  ))}
-                </select>
-                entries
-              </label>
               <span>
                 {isLoading
                   ? "Loading employees..."
@@ -1585,10 +1571,28 @@ export default function Teams() {
               <span>{selectedCount} selected</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+                Show
+                <select
+                  value={pageSize}
+                  onChange={(event) => {
+                    setPageSize(Number(event.target.value));
+                    setPage(1);
+                  }}
+                  className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                >
+                  {[5, 10, 25].map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+                entries
+              </label>
               <button
                 type="button"
-                disabled={page === 1}
-                onClick={() => setPage((current) => Math.max(1, current - 1))}
+                disabled={currentPage === 1}
+                onClick={() => setPage(currentPage - 1)}
                 className="h-9 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-800 dark:text-gray-300"
               >
                 Previous
@@ -1598,18 +1602,16 @@ export default function Teams() {
                   key={pageNumber}
                   type="button"
                   onClick={() => setPage(pageNumber)}
-                  className={`size-9 rounded-lg border text-sm font-medium ${page === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-white/5"}`}
-                  aria-current={page === pageNumber ? "page" : undefined}
+                  className={`size-9 rounded-lg border text-sm font-medium ${currentPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-white/5"}`}
+                  aria-current={currentPage === pageNumber ? "page" : undefined}
                 >
                   {pageNumber}
                 </button>
               ))}
               <button
                 type="button"
-                disabled={page === totalPages}
-                onClick={() =>
-                  setPage((current) => Math.min(totalPages, current + 1))
-                }
+                disabled={currentPage === totalPages}
+                onClick={() => setPage(currentPage + 1)}
                 className="h-9 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-800 dark:text-gray-300"
               >
                 Next

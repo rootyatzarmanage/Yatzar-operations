@@ -1051,8 +1051,15 @@ const handleBulkDelete = async () => {
               fields={contactBulkImportFields}
               onImportRow={async (row) => {
                 const values = { ...emptyForm, ...row, workspace: currentWorkspace?.id ?? "" } as ContactFields;
-                const created = fromApiContact(await createContact(toContactPayload(values)));
-                setContacts((current) => [created, ...current]);
+                await createContact(toContactPayload(values));
+              }}
+              onImportComplete={async () => {
+                const items = (await listContacts()).map(fromApiContact);
+                setContacts(
+                  currentWorkspace
+                    ? items.filter((contact) => contact.workspace === currentWorkspace.id)
+                    : items,
+                );
                 setPage(1);
               }}
             />}
@@ -1100,26 +1107,6 @@ const handleBulkDelete = async () => {
               placeholder="Search contacts"
               className="h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-transparent px-3 ps-9 text-base text-gray-800 shadow-theme-xs transition outline-none focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 sm:text-sm dark:border-gray-800 dark:bg-gray-dark dark:text-white/90 dark:focus:border-brand-800"
             />
-          </div>
-          <div className="flex flex-wrap items-center gap-3 text-sm text-gray-500 dark:text-gray-400">
-            <label className="flex items-center gap-2">
-              Show
-              <select
-                value={entriesPerPage}
-                onChange={(event) => {
-                  setEntriesPerPage(Number(event.target.value));
-                  setPage(1);
-                }}
-                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300 dark:bg-gray-dark"
-              >
-                {[5, 10, 25, 50].map((size) => (
-                  <option key={size} value={size}>
-                    {size}
-                  </option>
-                ))}
-              </select>
-              entries
-            </label>
           </div>
         </div>
         
@@ -1314,6 +1301,24 @@ const handleBulkDelete = async () => {
             {canDelete && <span>{selectedCount} selected</span>}
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
+            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+              Show
+              <select
+                value={entriesPerPage}
+                onChange={(event) => {
+                  setEntriesPerPage(Number(event.target.value));
+                  setPage(1);
+                }}
+                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300 dark:bg-gray-dark"
+              >
+                {[5, 10, 25, 50].map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+              entries
+            </label>
             <button
               type="button"
               disabled={currentPage === 1}

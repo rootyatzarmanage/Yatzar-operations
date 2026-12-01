@@ -652,8 +652,11 @@ export default function RecordPage<T extends StoredRecord>({
                 fileName={plural}
                 fields={bulkImportFields}
                 onImportRow={async (row) => {
-                  const created = await store.create(row);
-                  setRecords((current) => [created, ...current]);
+                  await store.create(row);
+                }}
+                onImportComplete={async () => {
+                  const items = await Promise.resolve(store.list());
+                  setRecords(items);
                   setPage(1);
                 }}
               />}
@@ -730,22 +733,6 @@ export default function RecordPage<T extends StoredRecord>({
                 </div>
               )}
             </div>
-            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-              Show
-              <select
-                value={entriesPerPage}
-                onChange={(event) => {
-                  setEntriesPerPage(Number(event.target.value));
-                  setPage(1);
-                }}
-                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
-              >
-                {[5, 10, 25, 50].map((size) => (
-                  <option key={size} value={size}>{size}</option>
-                ))}
-              </select>
-              entries
-            </label>
           </div>
 
           {canDelete && selectedCount > 0 && (
@@ -834,6 +821,22 @@ export default function RecordPage<T extends StoredRecord>({
               {canDelete && <span>{selectedCount} selected</span>}
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
+              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+                Show
+                <select
+                  value={entriesPerPage}
+                  onChange={(event) => {
+                    setEntriesPerPage(Number(event.target.value));
+                    setPage(1);
+                  }}
+                  className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                >
+                  {[5, 10, 25, 50].map((size) => (
+                    <option key={size} value={size}>{size}</option>
+                  ))}
+                </select>
+                entries
+              </label>
               <button type="button" disabled={currentPage === 1} onClick={() => setPage((c) => Math.max(1, c - 1))} className="h-9 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-600 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-800 dark:bg-transparent dark:text-gray-300">
                 Previous
               </button>
