@@ -5,6 +5,11 @@ export type TaskApi = {
   subject: string;
   due_date: string | null;
   task_owner_id: string;
+  task_owner_name: string | null;
+  reply: string | null;
+  reply_by: string | null;
+  reply_by_name: string | null;
+  reply_at: string | null;
   assigned_to: string | null;
   contact_selection: ContactSelectionApi;
   account: string | null;
@@ -39,6 +44,10 @@ export type TaskPayload = {
   repeat_enabled?: boolean;
   description?: string | null;
 };
+
+export function updateAssignedTask(taskId: string, payload: { status?: string; reply?: string }) {
+  return request<{ task: TaskApi }>(`/tasks/${taskId}/assignee-update`, { method: "PATCH", body: JSON.stringify(payload) });
+}
 
 export function listTasks(search = ""): Promise<TaskApi[]> {
   const query = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : "";

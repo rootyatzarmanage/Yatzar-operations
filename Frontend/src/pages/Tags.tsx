@@ -5,6 +5,11 @@ import { useWorkspace } from "@/context/WorkspaceContext";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { EditIcon, TrashIcon } from "@/icons";
 import { useEffect, useState } from "react";
+import { listContacts, updateContact } from "@/api/contacts";
+import { listLeads } from "@/api/leads";
+import { listCustomers } from "@/api/customers";
+
+type TagMember = { id: string; name: string; email: string; stage: string; tagId: string | null };
 
 export default function Tags() {
   const { user } = useAuth();
@@ -16,6 +21,9 @@ export default function Tags() {
   const [value, setValue] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [members, setMembers] = useState<TagMember[]>([]);
+  const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
+  const [addMemberId, setAddMemberId] = useState("");
 
   const refresh = async () => {
     if (!currentWorkspace?.id) {
@@ -24,6 +32,12 @@ export default function Tags() {
     }
     try {
       setTags(await listTags(true));
+      const [contacts, leads, customers] = await Promise.all([listContacts(), listLeads(), listCustomers()]);
+      setMembers([
+        ...contacts.map((item) => ({ id: item.id, name: `${item.first_name ?? ""} ${item.last_name ?? ""}`.trim() || item.email || "Unnamed", email: item.email ?? "", stage: "Contact", tagId: item.tag_id })),
+        ...leads.map((item) => ({ id: item.id, name: `${item.firstName} ${item.lastName}`.trim() || item.email || "Unnamed", email: item.email, stage: "Lead", tagId: item.tagId || null })),
+        ...customers.map((item) => ({ id: item.id, name: `${item.firstName} ${item.lastName}`.trim() || item.email || "Unnamed", email: item.email, stage: "Customer", tagId: item.tagId || null })),
+      ]);
       setError("");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to load tags.");
@@ -48,6 +62,17 @@ export default function Tags() {
     }
   };
 
+  const selectedTag = tags.find((tag) => tag.id === selectedTagId);
+  const assignedMembers = members.filter((member) => member.tagId === selectedTagId);
+  const untaggedMembers = members.filter((member) => !member.tagId);
+  const updateMemberTag = async (memberId: string, tagId: string | null) => {
+    try {
+      await updateContact(memberId, { tag_id: tagId });
+      await refresh();
+      setAddMemberId("");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to update tag membership."); }
+  };
+
   return (
     <>
       <PageMeta title="Tags | Yatzar Operations" description="Manage workspace tags" />
@@ -64,8 +89,8 @@ export default function Tags() {
             <button type="button" onClick={() => void save()} className="h-11 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600">{editingId ? "Update" : "Add"}</button>
           </div>}
           <div className="mt-5 divide-y divide-gray-100 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
-            {tags.map((tag) => <div key={tag.id} className="flex items-center justify-between gap-3 px-4 py-3">
-              <span className="text-sm text-gray-700 dark:text-gray-300">{tag.name}</span>
+            {tags.map((tag) => <div key={tag.id} className={`flex items-center justify-between gap-3 px-4 py-3 ${selectedTagId === tag.id ? "bg-brand-50 dark:bg-brand-500/10" : ""}`}>
+              <button type="button" onClick={() => setSelectedTagId(tag.id)} className="text-left text-sm text-gray-700 dark:text-gray-300">{tag.name}</button>
               <div className="flex items-center gap-1">
                 {canUpdate && <button type="button" onClick={() => void updateTag(tag.id, { status: tag.status === 1 ? 0 : 1 }).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to update tag."))} className={`mr-2 rounded-full px-2.5 py-1 text-xs ${tag.status === 1 ? "bg-success-50 text-success-600" : "bg-gray-100 text-gray-500"}`}>{tag.status === 1 ? "Active" : "Inactive"}</button>}
                 {canUpdate && <button type="button" onClick={() => { setValue(tag.name); setEditingId(tag.id); }} className="rounded-md p-1.5 text-brand-500" aria-label={`Edit ${tag.name}`}><EditIcon className="size-4" /></button>}
@@ -75,6 +100,11 @@ export default function Tags() {
           </div>
         </div>
       </section>
+      {selectedTag && <section className="mt-5 rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
+        <header className="border-b border-gray-200 p-5 dark:border-gray-800"><h3 className="text-lg font-semibold">{selectedTag.name} members</h3><p className="mt-1 text-sm text-gray-500">Contacts, leads, and customers currently assigned to this workspace tag.</p></header>
+        <div className="flex flex-col gap-3 p-5 sm:flex-row"><select value={addMemberId} onChange={(event) => setAddMemberId(event.target.value)} className="h-11 flex-1 rounded-lg border border-gray-200 bg-transparent px-3 text-sm"><option value="">Add an untagged person</option>{untaggedMembers.map((member) => <option key={member.id} value={member.id}>{member.name} · {member.stage}</option>)}</select><button type="button" disabled={!addMemberId} onClick={() => void updateMemberTag(addMemberId, selectedTag.id)} className="h-11 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white disabled:opacity-50">Add</button></div>
+        <div className="mx-5 mb-5 divide-y divide-gray-100 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">{assignedMembers.map((member) => <div key={member.id} className="flex items-center justify-between gap-4 px-4 py-3"><span><b className="block text-sm">{member.name}</b><span className="text-xs text-gray-500">{member.stage} · {member.email}</span></span><button type="button" onClick={() => void updateMemberTag(member.id, null)} className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs text-red-600">Remove</button></div>)}{assignedMembers.length === 0 && <p className="px-4 py-5 text-sm text-gray-500">No people assigned to this tag.</p>}</div>
+      </section>}
     </>
   );
 }

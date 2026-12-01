@@ -56,6 +56,7 @@ export type ContactPayload = {
   department: string | null;
   lead_source: string | null;
   tag_id: string | null;
+  tag_name?: string | null;
   mailing_country: string | null;
   mailing_state: string | null;
   mailing_city: string | null;

@@ -5,14 +5,78 @@ from yo.core.database import DatabaseSession
 from yo.core.auth.dependencies import CurrentUser
 from yo.core.schemas.responses import SuccessResponse
 from yo.models.control_panel import (
+    DEFAULT_ACTIVITY_EMAIL_TEMPLATE,
     DEFAULT_EMAIL_SUMMARY_SUBJECT,
     DEFAULT_EMAIL_SUMMARY_TEMPLATE,
+    LEGACY_EMAIL_SUMMARY_TEMPLATE,
     EmailNotificationSettings,
     utcnow,
 )
 from yo.schemas.requests.control_panel import EmailNotificationSettingsRequest
+from yo.schemas.requests.activity_workflow import ActivityMailSettingsRequest
+from yo.schemas.responses.activity_workflow import ActivityMailSettingsResponse, ActivityMailSettingResponse
 
 router = APIRouter(prefix="/control-panel", tags=["Control Panel"])
+
+LEGACY_ACTIVITY_TEMPLATES = {
+    '<h2>{title}</h2><p>{when}</p><p>{details}</p>',
+    '<h2>{title}</h2><p>{when}</p><p>{details}</p><p>{location}</p><p><a href="{meeting_link}">Join meeting</a></p>',
+}
+
+
+def activity_template(row, kind: str) -> str:
+    value = getattr(row, f"{kind}_template")
+    return DEFAULT_ACTIVITY_EMAIL_TEMPLATE if not value or value in LEGACY_ACTIVITY_TEMPLATES else value
+
+
+@router.get("/activity-mail-settings", response_model=SuccessResponse[ActivityMailSettingsResponse])
+async def get_activity_mail_settings(session: DatabaseSession, current_user: CurrentUser):
+    require_super_admin(current_user)
+    row = await session.scalar(select(EmailNotificationSettings).where(
+        EmailNotificationSettings.recipient_type == "template",
+        EmailNotificationSettings.deleted_at.is_(None),
+    ))
+    if row is None:
+        raise HTTPException(status_code=503, detail="Email summary settings have not been initialized.")
+    return SuccessResponse(data=ActivityMailSettingsResponse(**{
+        kind: ActivityMailSettingResponse(
+            activity_type=kind,
+            enabled=getattr(row, f"{kind}_enabled"),
+            lead_minutes=getattr(row, f"{kind}_lead_minutes"),
+            at_time_enabled=getattr(row, f"{kind}_at_time_enabled"),
+            subject=getattr(row, f"{kind}_subject"),
+            template=activity_template(row, kind),
+        ) for kind in ("calls", "meetings")
+    }))
+
+
+@router.put("/activity-mail-settings", response_model=SuccessResponse[ActivityMailSettingsResponse])
+async def save_activity_mail_settings(
+    payload: ActivityMailSettingsRequest, session: DatabaseSession, current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    row = await session.scalar(select(EmailNotificationSettings).where(
+        EmailNotificationSettings.recipient_type == "template",
+        EmailNotificationSettings.deleted_at.is_(None),
+    ).with_for_update())
+    if row is None:
+        raise HTTPException(status_code=503, detail="Email summary settings have not been initialized.")
+    for kind in ("calls", "meetings"):
+        values = payload.model_dump()[kind]
+        for name, value in values.items():
+            setattr(row, f"{kind}_{name}", value)
+    row.updated_by = current_user.id
+    await session.flush()
+    return SuccessResponse(data=ActivityMailSettingsResponse(**{
+        kind: ActivityMailSettingResponse(
+            activity_type=kind,
+            enabled=getattr(row, f"{kind}_enabled"),
+            lead_minutes=getattr(row, f"{kind}_lead_minutes"),
+            at_time_enabled=getattr(row, f"{kind}_at_time_enabled"),
+            subject=getattr(row, f"{kind}_subject"),
+            template=activity_template(row, kind),
+        ) for kind in ("calls", "meetings")
+    }))
 
 
 def require_super_admin(current_user: CurrentUser):
@@ -31,7 +95,7 @@ async def get_email_notification_settings(session: DatabaseSession, current_user
         "to_emails": [row.email for row in rows if row.recipient_type == "to" and row.email],
         "cc_emails": [row.email for row in rows if row.recipient_type == "cc" and row.email],
         "summary_subject": (template.summary_subject if template else None) or DEFAULT_EMAIL_SUMMARY_SUBJECT,
-        "summary_template": (template.summary_template if template else None) or DEFAULT_EMAIL_SUMMARY_TEMPLATE,
+        "summary_template": DEFAULT_EMAIL_SUMMARY_TEMPLATE if not template or not template.summary_template or template.summary_template == LEGACY_EMAIL_SUMMARY_TEMPLATE else template.summary_template,
     })
 
 

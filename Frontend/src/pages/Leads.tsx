@@ -1,5 +1,6 @@
 import { listOptions } from "@/api/options";
 import { listTags } from "@/api/tags";
+import { updateContact } from "@/api/contacts";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { useAuth } from "../context/AuthContext";
 
@@ -45,6 +46,7 @@ const bulkImportFields = [
   { key: "fax", label: "Fax" },
   { key: "mobile", label: "Mobile" },
   { key: "leadSource", label: "Lead source" },
+  { key: "tagName", label: "Tag name" },
   { key: "secondaryEmail", label: "Secondary email", type: "email" as const },
   { key: "emailOptOut", label: "Email opt out", type: "checkbox" as const },
   { key: "country", label: "Country / Region" },
@@ -168,6 +170,8 @@ export default function Leads({ embed }: EmbedProps = {}) {
       recordName={leadName}
       store={store}
       bulkImportFields={bulkImportFields}
+      bulkTagOptions={tags}
+      onBulkTag={async (ids, tagId) => { await Promise.all(ids.map((id) => updateContact(id, { tag_id: tagId }))); }}
       showExport={false}
       viewBadge={() => currentWorkspace?.name ?? ""}
       moves={[

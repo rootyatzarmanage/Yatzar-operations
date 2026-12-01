@@ -2,6 +2,7 @@
 import { listContacts } from "@/api/contacts";
 import { listCustomers } from "@/api/customers";
 import { listLeads } from "@/api/leads";
+import { listTags, type Tag } from "@/api/tags";
 import {
   bulkDeleteMeetings,
   createMeeting,
@@ -27,6 +28,7 @@ type Person = {
   type: ParticipantType;
   name: string;
   email: string;
+  tagId?: string | null;
 };
 
 type Meeting = {
@@ -101,7 +103,7 @@ function makeEmptyForm() {
     participants: [] as Person[],
     relatedTo: "",
     repeat: "None",
-    participantsReminder: "None",
+    participantsReminder: "Email",
     participantsReminderTime: "None",
     reminder: "15 minutes before",
     description: "",
@@ -136,6 +138,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
   const workspaceMembers = useWorkspaceMembers();
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(makeEmptyForm);
@@ -156,6 +159,8 @@ export default function Meetings({ embed }: EmbedProps = {}) {
     useState<ParticipantType>("contact");
   const [pickerSearch, setPickerSearch] = useState("");
   const [pickerSelection, setPickerSelection] = useState<Person[]>([]);
+  const [pickerMode, setPickerMode] = useState<"engagement" | "tags">("engagement");
+  const [pickerTagId, setPickerTagId] = useState("");
 
   useEffect(() => {
     setPeople([]);
@@ -177,6 +182,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
             c.email ||
             "Unnamed",
           email: c.email ?? "",
+          tagId: c.tag_id,
         })),
       )
       .then((items) =>
@@ -197,6 +203,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
             String(r.email ?? "") ||
             "Unnamed",
           email: String(r.email ?? ""),
+          tagId: String(r.tagId ?? "") || null,
         })),
       )
       .then((items) =>
@@ -217,6 +224,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
             String(r.email ?? "") ||
             "Unnamed",
           email: String(r.email ?? ""),
+          tagId: String(r.tagId ?? "") || null,
         })),
       )
       .then((items) =>
@@ -233,6 +241,8 @@ export default function Meetings({ embed }: EmbedProps = {}) {
       )
       .catch(fail("meetings"));
   }, [currentWorkspace?.id]);
+
+  useEffect(() => { void listTags().then(setTags).catch(() => setTags([])); }, [currentWorkspace?.id]);
 
   function fromApiMeeting(
     meeting: MeetingApi,
@@ -378,12 +388,12 @@ export default function Meetings({ embed }: EmbedProps = {}) {
 
     return people.filter(
       (p) =>
-        p.type === pickerSource &&
+        (pickerMode === "tags" ? Boolean(pickerTagId) && p.tagId === pickerTagId : p.type === pickerSource) &&
         (!q ||
           p.name.toLowerCase().includes(q) ||
           p.email.toLowerCase().includes(q)),
     );
-  }, [people, pickerSource, pickerSearch]);
+  }, [people, pickerSource, pickerSearch, pickerMode, pickerTagId]);
 
   const isPicked = (key: string) =>
     pickerSelection.some((p) => p.key === key);
@@ -416,6 +426,8 @@ export default function Meetings({ embed }: EmbedProps = {}) {
   const openPicker = () => {
     setPickerSelection(form.participants);
     setPickerSource("contact");
+    setPickerMode("engagement");
+    setPickerTagId("");
     setPickerSearch("");
     setPickerOpen(true);
   };
@@ -1108,19 +1120,12 @@ export default function Meetings({ embed }: EmbedProps = {}) {
 
             <div className="flex-1 space-y-4 overflow-y-auto p-6">
               <div className="flex gap-3">
-                <select
-                  value={pickerSource}
-                  onChange={(e) =>
-                    setPickerSource(e.target.value as ParticipantType)
-                  }
-                  className={`${inputClass} !w-40`}
-                >
-                  {(Object.keys(sourceLabels) as ParticipantType[]).map((t) => (
-                    <option key={t} value={t}>
-                      {sourceLabels[t]}
-                    </option>
-                  ))}
+                <select value={pickerMode} onChange={(event) => setPickerMode(event.target.value as "engagement" | "tags")} className={`${inputClass} !w-40`}>
+                  <option value="engagement">Engagement</option><option value="tags">Tags</option>
                 </select>
+                {pickerMode === "engagement" ? <select value={pickerSource} onChange={(event) => setPickerSource(event.target.value as ParticipantType)} className={`${inputClass} !w-40`}>
+                  {(Object.keys(sourceLabels) as ParticipantType[]).map((type) => <option key={type} value={type}>{sourceLabels[type]}</option>)}
+                </select> : <select value={pickerTagId} onChange={(event) => { setPickerTagId(event.target.value); setPickerSelection([]); }} className={`${inputClass} !w-48`}><option value="">Select tag</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select>}
                 <input
                   value={pickerSearch}
                   onChange={(e) => setPickerSearch(e.target.value)}

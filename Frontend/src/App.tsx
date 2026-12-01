@@ -21,6 +21,8 @@ import EmailMarketing from "./pages/EmailMarketing";
 import Campaign from "./pages/Campaigns";
 import EventWebinar from "./pages/EventWebinar";
 import ControlPanel from "./pages/ControlPanel";
+import Notifications from "./pages/Notifications";
+import GlobalCalendar from "./pages/GlobalCalendar";
 import Trash from "./pages/Trash";
 import { hasPermission, useAuth } from "./context/AuthContext";
 import { useWorkspace } from "./context/WorkspaceContext";
@@ -169,6 +171,8 @@ export default function App() {
             <Route path="/teams" element={<PermissionRoute menu="Teams"><Teams /></PermissionRoute>} />
             <Route path="/others" element={<PermissionRoute menu="Teams"><Others /></PermissionRoute>} />
             <Route path="/control-panel" element={<PermissionRoute menu="Teams" role="Super Admin"><ControlPanel /></PermissionRoute>} />
+            <Route path="/notifications" element={<Notifications />} />
+            <Route path="/calendar-overview" element={<GlobalCalendar />} />
 
             {/* App Permission */}
             <Route path="/app-permission" element={<PermissionRoute menu="App Permission"><AppPermission /></PermissionRoute>} />

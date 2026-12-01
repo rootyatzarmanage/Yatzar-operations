@@ -18,6 +18,7 @@ export type CallApi = {
   call_purpose: string | null;
   call_agenda: string | null;
   follow_up: string | null;
+  follow_up_at: string | null;
   reminder: string | null;
   created_by: string | null;
   updated_by: string | null;
@@ -46,6 +47,7 @@ export type CallPayload = {
   call_purpose?: string | null;
   call_agenda?: string | null;
   follow_up?: string | null;
+  follow_up_at?: string | null;
   reminder?: string | null;
 };
 

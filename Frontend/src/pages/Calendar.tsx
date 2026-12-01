@@ -17,6 +17,7 @@ import Tasks from "@/pages/Task";
 import Meetings from "@/pages/Meetings";
 import Calls from "@/pages/Calls";
 import { hasPermission, useAuth } from "@/context/AuthContext";
+import { useLocation } from "react-router";
 
 /* ------------------------------------------------------------------ types */
 type View = "day" | "week" | "month" | "year";
@@ -156,6 +157,7 @@ function Swatch({ color }: { color: string }) {
 
 /* ------------------------------------------------------------------- page */
 export default function Calendar() {
+  const location = useLocation();
   const { user } = useAuth();
   const canCreateContacts = hasPermission(user, "Contacts", "create");
   const canCreateLeads = hasPermission(user, "Leads", "create");
@@ -171,6 +173,10 @@ export default function Calendar() {
   const canViewCalls = hasPermission(user, "Calls", "view");
   const canViewEvents = hasPermission(user, "Event Webinar", "view");
   const [calD, setCalD] = useState(() => new Date());
+  useEffect(() => {
+    const date = new URLSearchParams(location.search).get("date");
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) setCalD(new Date(`${date}T12:00:00`));
+  }, [location.search]);
   const [view, setView] = useState<View>("month");
   const [menu, setMenu] = useState<MenuKey>(null);
   const [filters, setFilters] = useState<Record<FilterKey, boolean>>({ Event: true, Task: true, Meeting: true, Call: true });
@@ -279,6 +285,10 @@ export default function Calendar() {
         tf: c.call_start_time,
         du: (c.duration_minutes ?? 0) + (c.duration_seconds ?? 0) / 60,
       });
+      if (c.follow_up_at) {
+        const followUpDate = ymd(new Date(c.follow_up_at));
+        out.push({ k: "calls", id: c.id, t: `Follow up: ${c.subject}`, s: followUpDate, e: followUpDate, y: "Call", tf: c.follow_up_at });
+      }
     });
     calEvents.forEach((c) => {
       const rm = c.my_response === "declined" ? null : c.my_reminder_minutes;

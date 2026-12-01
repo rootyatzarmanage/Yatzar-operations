@@ -38,7 +38,8 @@ type Call = {
   reminder: string;
   purpose: string;
   agenda: string;
-  followUp: string;
+  description: string;
+  followUpAt: string;
 };
 
 const callTypes: CallType[] = ["Outbound", "Inbound", "Missed"];
@@ -109,7 +110,8 @@ const emptyForm = {
   reminder: "None",
   purpose: "-None-",
   agenda: "",
-  followUp: "",
+  description: "",
+  followUpAt: "",
   otherPurpose: "",
   assignedTo: "",
 };
@@ -177,7 +179,8 @@ export default function Calls({ embed }: EmbedProps = {}) {
       reminder: call.reminder ?? "None",
       purpose: call.call_purpose?.startsWith("Other: ") ? "Other" : call.call_purpose ?? "-None-",
       agenda: call.call_agenda ?? "",
-      followUp: call.follow_up ?? "",
+      description: call.follow_up ?? "",
+      followUpAt: call.follow_up_at ? new Date(call.follow_up_at).toISOString().slice(0, 16) : "",
     };
   }
 
@@ -268,7 +271,8 @@ export default function Calls({ embed }: EmbedProps = {}) {
       purpose: call.purpose,
       otherPurpose: call.purpose.startsWith("Other: ") ? call.purpose.slice(7) : "",
       agenda: call.agenda,
-      followUp: call.followUp,
+      description: call.description,
+      followUpAt: call.followUpAt,
       assignedTo: call.assignedToId,
     });
     setView(call.kind);
@@ -328,7 +332,8 @@ export default function Calls({ embed }: EmbedProps = {}) {
         voice_recording: isSchedule ? null : form.voiceRecording.trim() || null,
         call_purpose: isOutbound ? (form.purpose === "Other" ? `Other: ${form.otherPurpose.trim()}` : form.purpose) : "-None-",
         call_agenda: isOutbound ? form.agenda.trim() || null : null,
-        follow_up: form.followUp.trim() || null,
+        follow_up: form.description.trim() || null,
+        follow_up_at: form.followUpAt ? new Date(form.followUpAt).toISOString() : null,
         reminder: isSchedule ? form.reminder : "None",
       };
       const savedApi = editingId
@@ -737,7 +742,10 @@ export default function Calls({ embed }: EmbedProps = {}) {
                 </div>
               </>
             )}
-            {!isSchedule && <div className="mt-5"><label htmlFor="call-follow-up" className={labelClass}>Follow up</label><input id="call-follow-up" value={form.followUp} onChange={(e) => setForm({ ...form, followUp: e.target.value })} placeholder="Enter follow up" className={inputClass} /></div>}
+            <div className="mt-5 grid gap-5 md:grid-cols-2">
+              <div><label htmlFor="call-description" className={labelClass}>Description</label><textarea id="call-description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Add call details" className={inputClass} rows={3} /></div>
+              <div><label htmlFor="call-follow-up" className={labelClass}>Follow up</label><input id="call-follow-up" type="datetime-local" value={form.followUpAt} onChange={(e) => setForm({ ...form, followUpAt: e.target.value })} className={inputClass} /></div>
+            </div>
           </div>
         </form>
       )}

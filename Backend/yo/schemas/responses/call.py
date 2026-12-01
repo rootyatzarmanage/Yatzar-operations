@@ -23,6 +23,7 @@ class CallResponse(BaseModel):
     call_purpose: str | None = None
     call_agenda: str | None = None
     follow_up: str | None = None
+    follow_up_at: datetime | None = None
     reminder: str | None = None
     created_by: UUID | None = None
     updated_by: UUID | None = None

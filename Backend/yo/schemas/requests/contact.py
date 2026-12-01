@@ -29,6 +29,7 @@ class ContactCreateRequest(BaseModel):
     lead_source: str | None = Field(default=None, max_length=100)
     department: str | None = Field(default=None, max_length=150)
     tag_id: UUID | None = None
+    tag_name: str | None = Field(default=None, max_length=100)
     mailing_country: str | None = None
     mailing_state: str | None = None
     mailing_city: str | None = None
@@ -63,6 +64,7 @@ class ContactUpdateRequest(BaseModel):
     lead_source: str | None = Field(default=None, max_length=100)
     department: str | None = Field(default=None, max_length=150)
     tag_id: UUID | None = None
+    tag_name: str | None = Field(default=None, max_length=100)
     mailing_country: str | None = None
     mailing_state: str | None = None
     mailing_city: str | None = None
