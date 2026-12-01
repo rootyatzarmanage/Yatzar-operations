@@ -1254,7 +1254,12 @@ function EmailCampaignForm({
     setContacts([]);
     void Promise.all([
       currentWorkspace?.id ? listTags() : Promise.resolve([]),
-      listContactStage("contact"),
+      currentWorkspace?.id
+        ? Promise.all(["contact", "lead", "customer"].map((stage) => listContactStage(stage as "contact" | "lead" | "customer"))).then((groups) => {
+            const unique = new Map(groups.flat().map((contact) => [contact.id, contact]));
+            return [...unique.values()];
+          })
+        : Promise.resolve([]),
     ])
       .then(
         ([loadedTags, loadedContacts]) => {
