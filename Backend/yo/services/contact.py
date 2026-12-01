@@ -1,5 +1,5 @@
 from uuid import UUID,uuid4
-from sqlalchemy import select
+from sqlalchemy import func, select
 from fastapi import  UploadFile
  
 from yo.core.exceptions import (
@@ -38,6 +38,23 @@ class ContactService:
         if tag is None:
             raise AppException("Select an active tag from this workspace.", 400)
 
+    async def _normalize_and_check_email(
+        self, email: str | None, workspace_id: UUID | None, exclude_id: UUID | None = None
+    ) -> str | None:
+        normalized = email.strip().lower() if email and email.strip() else None
+        if normalized is None:
+            return None
+        query = select(Contact.id).where(
+            Contact.workspace_id == workspace_id,
+            Contact.deleted_at.is_(None),
+            func.lower(func.trim(Contact.email)) == normalized,
+        )
+        if exclude_id is not None:
+            query = query.where(Contact.id != exclude_id)
+        if await self.repository.session.scalar(query) is not None:
+            raise ConflictException("A contact, lead, or customer with this email already exists in this workspace.")
+        return normalized
+
     async def _tag_id_from_name(self, name: str | None, workspace_id: UUID | None) -> UUID | None:
         normalized = "".join((name or "").split()).lower()
         if not normalized:
@@ -72,6 +89,7 @@ class ContactService:
         tag_id = await self._tag_id_from_name(request.tag_name, request.workspace_id) if request.tag_name is not None else request.tag_id
         await self._ensure_tag_workspace(tag_id, request.workspace_id)
         values = request.model_dump(exclude={"tag_name"})
+        values["email"] = await self._normalize_and_check_email(values.get("email"), request.workspace_id)
         values["tag_id"] = tag_id
         values["owner_id"] = user_id
         values["email_opt_out"] = bool(values.get("email_opt_out", False))
@@ -138,6 +156,12 @@ class ContactService:
                 )
             await self._ensure_workspace_access(values["workspace_id"], user_id)
         target_workspace = values.get("workspace_id", workspace_id)
+        if "email" in values or "workspace_id" in values:
+            values["email"] = await self._normalize_and_check_email(
+                values.get("email", (await self.get_by_id(contact_id, user_id, workspace_id)).email),
+                target_workspace,
+                contact_id,
+            )
         if tag_name is not None:
             values["tag_id"] = await self._tag_id_from_name(tag_name, target_workspace)
         await self._ensure_tag_workspace(values.get("tag_id", None), target_workspace)

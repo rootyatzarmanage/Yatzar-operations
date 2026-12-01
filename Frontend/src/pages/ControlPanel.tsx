@@ -3,7 +3,7 @@ import { Plus, X } from "lucide-react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import { getActivityMailSettings, getEmailNotificationSettings, saveActivityMailSettings, saveEmailNotificationSettings, type ActivityMailSettings } from "@/api/controlPanel";
-import RichTextEditor from "@/components/common/RichTextEditor";
+import RichTextEditor from "@/components/activities/RichTextEditor";
 
 type AddressGroupProps = {
   title: string;
