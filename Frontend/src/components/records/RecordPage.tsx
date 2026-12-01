@@ -14,7 +14,7 @@ export type FieldDef = {
   label: string;
   type?: "text" | "email" | "tel" | "number" | "date" | "select" | "textarea" | "checkbox" | "purchased-products";
   required?: boolean;
-  options?: string[];
+  options?: (string | { value: string; label: string })[];
   placeholder?: string;
   defaultValue?: string;
   validate?: (value: string) => string | undefined;
@@ -560,7 +560,8 @@ export default function RecordPage<T extends StoredRecord>({
 
     let control: ReactNode;
     if (field.type === "select") {
-      const options = [...new Set([...(field.options ?? []), current])].filter(Boolean);
+      const options = [...(field.options ?? []).map((option) => typeof option === "string" ? { value: option, label: option } : option)];
+      if (current && !options.some((option) => option.value === current)) options.push({ value: current, label: current });
       control = (
         <select
           id={id}
@@ -571,8 +572,8 @@ export default function RecordPage<T extends StoredRecord>({
         >
           <option value="">{field.placeholder ?? "-None-"}</option>
           {options.map((option) => (
-            <option key={option} value={option}>
-              {option}
+            <option key={option.value} value={option.value}>
+              {option.label}
             </option>
           ))}
         </select>

@@ -29,6 +29,7 @@ type NavItem = {
     name: string;
     key?: string;
     path: string;
+    icon?: React.ReactNode;
     pro?: boolean;
     new?: boolean;
     target?: string;
@@ -36,6 +37,7 @@ type NavItem = {
 };
 
 function permissionMenuForPath(path: string): string | null {
+  const workspacePath = path.replace(/^\/workspace\/[^/]+/, "");
   const menuByPath: Record<string, string> = {
     "/teams": "Teams",
     "/others": "Teams",
@@ -53,11 +55,15 @@ function permissionMenuForPath(path: string): string | null {
     "/email-marketing": "Email Marketing",
     "/event-webinar": "Event Webinar",
   };
-  return menuByPath[path] ?? null;
+  return menuByPath[workspacePath] ?? menuByPath[path] ?? null;
 }
 
 function canViewPath(user: Parameters<typeof hasPermission>[0], path: string) {
-  if (path === "/calendar") {
+  const workspacePath = path.replace(/^\/workspace\/[^/]+/, "");
+  if (workspacePath === "/trash" || path === "/trash") {
+    return ["Contacts", "Leads", "Customers"].some((menu) => hasPermission(user, menu, "delete"));
+  }
+  if (workspacePath === "/calendar" || path === "/calendar") {
     return ["Tasks", "Meetings", "Calls", "Event Webinar"].some((menu) =>
       hasPermission(user, menu),
     );
@@ -121,6 +127,7 @@ const workspaceNavItems: NavItem[] = [
       { name: "Contacts", path: "/contacts" },
       { name: "Leads", path: "/leads" },
       { name: "Customer", path: "/customers" },
+      { name: "Trash", path: "/trash" },
     ],
   },
   {
@@ -167,7 +174,13 @@ const AppSidebar: React.FC = () => {
   const activeNavItems = useMemo(
     () => (currentWorkspace ? workspaceNavItems : navItems)
       .map((item) => item.subItems
-        ? { ...item, subItems: item.subItems.filter((subItem) => canViewPath(user, subItem.path)) }
+        ? { ...item, subItems: item.subItems
+          .map((subItem) => currentWorkspace
+            ? { ...subItem, path: `/workspace/${currentWorkspace.id}${subItem.path}` }
+            : subItem)
+          .filter((subItem) => canViewPath(user, subItem.path)) }
+        : currentWorkspace && item.path?.startsWith("/") && !item.path.startsWith("/workspace/")
+          ? { ...item, path: `/workspace/${currentWorkspace.id}${item.path}` }
         : item)
       .filter((item) => {
         if (
@@ -200,7 +213,7 @@ const AppSidebar: React.FC = () => {
 
   // const isActive = (path: string) => location.pathname === path;
   const isActive = useCallback(
-    (path: string) => location.pathname === path,
+    (path: string) => location.pathname === path || location.pathname.startsWith(`${path}/`),
     [location.pathname],
   );
 
@@ -366,6 +379,7 @@ const AppSidebar: React.FC = () => {
                           : "menu-dropdown-item-inactive"
                       }`}
                     >
+                      {subItem.icon && <span className="me-2 inline-flex items-center">{subItem.icon}</span>}
                       {subItem.key
                         ? t(`sidebar.items.${subItem.key}`)
                         : subItem.name}

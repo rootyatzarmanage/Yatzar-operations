@@ -84,6 +84,19 @@ export type EmailMarketingReport = {
   opens: number;
   clicks: number;
   last_edited: string | null;
+  recipients: Array<{
+    email: string;
+    sent: boolean;
+    opens: number;
+    clicks: number;
+    first_opened_at: string | null;
+    last_opened_at: string | null;
+    first_clicked_at: string | null;
+    last_clicked_at: string | null;
+  }>;
+  total_recipients: number;
+  page: number;
+  per_page: number;
 };
 
 export async function listEmailMarketingCampaigns(
@@ -140,8 +153,19 @@ export function scheduleEmailMarketingCampaign(campaignId: string, scheduledAt: 
   });
 }
 
-export function getEmailMarketingReport(campaignId: string) {
-  return request<EmailMarketingReport>(`/email-marketing/${campaignId}/report`);
+export async function getEmailMarketingReport(campaignId: string): Promise<EmailMarketingReport> {
+  const firstPage = await request<EmailMarketingReport>(
+    `/email-marketing/${campaignId}/report?page=1&per_page=100`,
+  );
+  const recipients = [...firstPage.recipients];
+  for (let page = 2; recipients.length < firstPage.total_recipients; page += 1) {
+    const nextPage = await request<EmailMarketingReport>(
+      `/email-marketing/${campaignId}/report?page=${page}&per_page=${firstPage.per_page}`,
+    );
+    if (!nextPage.recipients.length) break;
+    recipients.push(...nextPage.recipients);
+  }
+  return { ...firstPage, recipients };
 }
 
 export async function getEmailMarketingRecipients(

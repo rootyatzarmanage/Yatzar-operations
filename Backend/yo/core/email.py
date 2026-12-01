@@ -7,7 +7,7 @@ import logging
 import smtplib
 import ssl
 from email.message import EmailMessage
-from email.utils import formataddr, make_msgid
+from email.utils import formataddr, getaddresses, make_msgid
 
 from starlette.concurrency import run_in_threadpool
 
@@ -41,9 +41,16 @@ def _send(to: str, subject: str, html_body: str, reply_to: str | None, message_i
     message = EmailMessage()
     message["Subject"] = subject
     message["From"] = formataddr((cfg["from_name"], cfg["from_address"]))
-    message["To"] = to
-    if cc:
-        message["Cc"] = ", ".join(cc)
+    to_addresses = [address.strip() for _, address in getaddresses([to]) if address.strip()]
+    cc_addresses = [address.strip() for _, address in getaddresses(cc or []) if address.strip()]
+    # A single SMTP message with all recipients avoids sending a duplicate copy
+    # to each Cc recipient when a campaign has multiple To recipients.
+    all_addresses = list(dict.fromkeys(address.lower() for address in (*to_addresses, *cc_addresses)))
+    if not to_addresses or not all_addresses:
+        raise ValueError("At least one valid email recipient is required.")
+    message["To"] = ", ".join(to_addresses)
+    if cc_addresses:
+        message["Cc"] = ", ".join(cc_addresses)
     message["Message-ID"] = message_id or make_msgid()
     if reply_to:
         message["Reply-To"] = reply_to
@@ -64,7 +71,7 @@ def _send(to: str, subject: str, html_body: str, reply_to: str | None, message_i
             smtp.starttls(context=context)
         if cfg["username"]:
             smtp.login(cfg["username"], cfg["password"])
-        smtp.send_message(message, from_addr=cfg["from_address"], to_addrs=[to, *(cc or [])])
+        smtp.send_message(message, from_addr=cfg["from_address"], to_addrs=all_addresses)
 
 
 async def send_email(to: str, subject: str, html_body: str, *, reply_to: str | None = None,

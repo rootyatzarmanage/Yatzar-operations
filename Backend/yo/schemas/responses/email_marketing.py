@@ -80,6 +80,17 @@ class EmailMarketingRecipientListResponse(BaseModel):
     per_page: int
 
 
+class EmailMarketingReportRecipientResponse(BaseModel):
+    email: str
+    sent: bool
+    opens: int
+    clicks: int
+    first_opened_at: datetime | None = None
+    last_opened_at: datetime | None = None
+    first_clicked_at: datetime | None = None
+    last_clicked_at: datetime | None = None
+
+
 class EmailMarketingReportResponse(BaseModel):
     campaign_id: UUID
     campaign_name: str
@@ -87,3 +98,7 @@ class EmailMarketingReportResponse(BaseModel):
     opens: int
     clicks: int
     last_edited: datetime | None = None
+    recipients: list[EmailMarketingReportRecipientResponse] = Field(default_factory=list)
+    total_recipients: int
+    page: int
+    per_page: int

@@ -50,6 +50,7 @@ class ContactResponse(BaseModel):
     updated_by: UUID | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    deleted_at: datetime | None = None
 
 
 class ContactListResponse(BaseModel):

@@ -368,11 +368,13 @@ async def get_campaign_report(
     session: DatabaseSession,
     current_user: CurrentUser,
     workspace_id: UUID | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=100, ge=1, le=500),
 ) -> SuccessResponse[EmailMarketingReportResponse]:
     await RoleService(session).check_permission(current_user, "emailMarketing", "view")
     service = get_service(session, workspace_id, current_user.id)
 
-    report = await service.get_report(campaign_id)
+    report = await service.get_report(campaign_id, page, per_page)
 
     return SuccessResponse(
         success=True,

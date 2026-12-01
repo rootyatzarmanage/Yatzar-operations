@@ -18,7 +18,11 @@ from yo.models.call import Call
 from yo.models.contact import Contact
 from yo.models.email_marketing import EmailMarketing, EmailMarketingRecipient
 from yo.models.mail_delivery import MailDelivery
-from yo.models.control_panel import EmailNotificationSettings
+from yo.models.control_panel import (
+    DEFAULT_EMAIL_SUMMARY_SUBJECT,
+    DEFAULT_EMAIL_SUMMARY_TEMPLATE,
+    EmailNotificationSettings,
+)
 from yo.models.meeting import Meeting
 from yo.models.task import Task
 from yo.models.tag import Tag
@@ -75,7 +79,10 @@ async def workspace_smtp(session, workspace_id):
     }
 
 
-async def deliver(session, source, kind, when, recipient, subject, body, reply_to=None, calendar=None, cc=None):
+async def deliver(
+    session, source, kind, when, recipient, subject, body,
+    reply_to=None, calendar=None, cc=None, to_addresses=None,
+):
     recipient = recipient.strip().lower()
     key = hashlib.sha256(f"{kind}:{source.id}:{when.isoformat()}:{recipient}".encode()).hexdigest()
     delivery = await session.scalar(select(MailDelivery).where(MailDelivery.delivery_key == key))
@@ -93,7 +100,8 @@ async def deliver(session, source, kind, when, recipient, subject, body, reply_t
         return "Pending"
     delivery.attempts += 1
     try:
-        await send_email(recipient, subject[:500], body, reply_to=reply_to,
+        to_header = ", ".join(to_addresses) if to_addresses else recipient
+        await send_email(to_header, subject[:500], body, reply_to=reply_to,
                          message_id=f"<{key}@yatzar.operations>", calendar=calendar,
                          smtp_config=await workspace_smtp(session, source.workspace_id), cc=cc)
     except Exception:
@@ -232,7 +240,7 @@ async def process_campaign(campaign_id):
             recipients = list(await session.scalars(select(EmailMarketingRecipient).where(
                 EmailMarketingRecipient.email_marketing_id == campaign.id,
             ).order_by(EmailMarketingRecipient.created_at, EmailMarketingRecipient.id)))
-            sent = sum(r.sent for r in recipients)
+            sent = sum(r.sent for r in recipients if r.is_enabled)
             pending = False
             processed = False
             for recipient in recipients:
@@ -241,7 +249,12 @@ async def process_campaign(campaign_id):
                 if campaign.mail_type == "Bulk Email":
                     contact = await session.scalar(select(Contact).join(Tag, Tag.id == Contact.tag_id).where(
                         Contact.id == recipient.user_id,
+                        Contact.tag_id.is_not(None),
                         Contact.tag_id.in_(campaign.tag_ids),
+                        Contact.workspace_id == campaign.workspace_id,
+                        Contact.deleted_at.is_(None),
+                        Contact.email_opt_out.is_(False),
+                        Tag.workspace_id == campaign.workspace_id,
                         Tag.deleted_at.is_(None), Tag.status == 1,
                     )) if recipient.user_id else None
                     if (not contact or contact.deleted_at or contact.email_opt_out
@@ -286,43 +299,64 @@ async def process_campaign(campaign_id):
                     campaign.status = "Email Sent" if eligible and all(r.sent for r in eligible) else ("Partially Sent" if sent else "Failed")
                     campaign.sent_at = now if sent else None
                     await session.flush()
-                    await send_campaign_summary(
-                        session, campaign, recipients,
-                        aware(campaign.sent_at or campaign.scheduled_at  or campaign.created_at),
-                    )
+                    await send_campaign_summary(session, campaign, recipients)
                 return
 
 
-async def send_campaign_summary(session, campaign, recipients, when):
-    settings_row = await session.get(EmailNotificationSettings, True)
-    if not settings_row or not settings_row.to_emails:
+async def send_campaign_summary(session, campaign, recipients):
+    setting_rows = list(await session.scalars(select(EmailNotificationSettings).where(
+        EmailNotificationSettings.deleted_at.is_(None),
+    )))
+    to_addresses = [row.email for row in setting_rows if row.recipient_type == "to" and row.email]
+    cc_addresses = [row.email for row in setting_rows if row.recipient_type == "cc" and row.email]
+    if not to_addresses:
         return
+    if campaign.notification_eligible_at is None:
+        return
+    campaign_activation_time = aware(campaign.notification_eligible_at)
+    settings_activation_time = max(aware(row.configured_at) for row in setting_rows if row.recipient_type == "to")
+    if campaign_activation_time < settings_activation_time:
+        return
+    template = next((row for row in setting_rows if row.recipient_type == "template"), None)
+    summary_when = aware(campaign.sent_at or campaign.scheduled_at or campaign.created_at)
     enabled = [recipient for recipient in recipients if recipient.is_enabled]
     successful = [recipient for recipient in enabled if recipient.sent]
     unsuccessful = [recipient for recipient in enabled if not recipient.sent]
-    local_time = when.astimezone(ZoneInfo(settings.MAIL_TIMEZONE)).strftime("%Y-%m-%d %H:%M:%S %Z")
+    local_time = summary_when.astimezone(ZoneInfo(settings.MAIL_TIMEZONE)).strftime("%Y-%m-%d %H:%M:%S %Z")
     failures = "".join(f"<li>{escape(recipient.email)}</li>" for recipient in unsuccessful)
-    body = (
-        f"<h2>Email marketing delivery summary</h2><p><strong>Campaign:</strong> {escape(campaign.campaign_name)}</p>"
-        f"<p><strong>Subject:</strong> {escape(campaign.subject)}</p><p><strong>Sent on:</strong> {escape(local_time)}</p>"
-        f"<p>{len(successful)} successful email(s) sent; {len(unsuccessful)} unsuccessful.</p>"
-        f"<p><strong>Successful:</strong> {len(successful)}</p><p><strong>Unsuccessful recipients:</strong></p>"
-        f"<ul>{failures or '<li>None</li>'}</ul>"
-    )
-    for address in settings_row.to_emails:
-        print(f"Sending to: {address}")
-        logger.info("Sending marketing summary to %s (campaign: %s)", address, campaign.campaign_name)
-
-        try:
-            await deliver(
-                session, campaign, "marketing_summary",
-                aware(campaign.updated_at or campaign.created_at), address,
-                f"Email delivery summary: {campaign.campaign_name}", body,
-                reply_to=campaign.from_email, cc=settings_row.cc_emails,
-            )
-            logger.info("Delivered to %s", address)
-        except Exception:
-            logger.exception("Delivery failed for %s", address)
+    values = {
+        "{campaign_name}": escape(campaign.campaign_name),
+        "{campaign_subject}": escape(campaign.subject),
+        "{sent_on}": escape(local_time),
+        "{successful_count}": str(len(successful)),
+        "{failed_count}": str(len(unsuccessful)),
+        "{failed_recipients}": failures or "<li>None</li>",
+    }
+    subject_values = {
+        "{campaign_name}": campaign.campaign_name,
+        "{campaign_subject}": campaign.subject,
+        "{sent_on}": local_time,
+        "{successful_count}": str(len(successful)),
+        "{failed_count}": str(len(unsuccessful)),
+        "{failed_recipients}": ", ".join(recipient.email for recipient in unsuccessful) or "None",
+    }
+    body = (template.summary_template if template else None) or DEFAULT_EMAIL_SUMMARY_TEMPLATE
+    subject = (template.summary_subject if template else None) or DEFAULT_EMAIL_SUMMARY_SUBJECT
+    for placeholder, value in values.items():
+        body = body.replace(placeholder, value)
+    for placeholder, value in subject_values.items():
+        subject = subject.replace(placeholder, value).replace("\r", " ").replace("\n", " ")
+    # logger.info("Sending marketing summary to %s (campaign: %s)", to_addresses, campaign.campaign_name)
+    try:
+        await deliver(
+            session, campaign, "marketing_summary", summary_when,
+            to_addresses[0],
+            subject, body,
+            reply_to=campaign.from_email, cc=cc_addresses,
+            to_addresses=to_addresses,
+        )
+    except Exception:
+        logger.exception("Delivery failed for campaign summary %s", campaign.campaign_name)
 
 
 async def tick():
@@ -358,7 +392,7 @@ async def tick():
                     recipients = list(await session.scalars(select(EmailMarketingRecipient).where(
                         EmailMarketingRecipient.email_marketing_id == campaign.id,
                     )))
-                    await send_campaign_summary(session, campaign, recipients, datetime.now(timezone.utc))
+                    await send_campaign_summary(session, campaign, recipients)
         except Exception:
             logger.exception("Mail worker could not send campaign summary for %s", campaign_id)
     from yo.services.calendar_mail import sweep_calendar_mail  # local import avoids a circular import

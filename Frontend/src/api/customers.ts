@@ -72,7 +72,7 @@ function toPayload(values: RecordValues): ContactPayload {
     mobile: null,
     date_of_birth: null,
     description: null,
-    tag_id: null,
+    tag_id: nullable(values, "tagId"),
     email_opt_out: false,
     purchased_products: purchasedProducts(values),
   };
@@ -88,6 +88,7 @@ function fromContact(contact: Contact): CustomerRecord {
     firstName: contact.first_name ?? "",
     lastName: contact.last_name ?? "",
     email: contact.email ?? "",
+    tagId: contact.tag_id ?? "",
     phone: contact.phone ?? "",
     otherPhone: contact.other_phone ?? "",
     department: contact.department ?? "",

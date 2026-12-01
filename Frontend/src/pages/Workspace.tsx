@@ -495,7 +495,7 @@ export default function Workspace() {
 
   const openWorkspace = (workspace: WorkspaceItem) => {
     enterWorkspace({ id: workspace.id, name: workspace.name });
-    navigate("/contacts");
+    navigate(`/workspace/${workspace.id}/contacts`);
   };
 
   return (
