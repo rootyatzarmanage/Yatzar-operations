@@ -2,6 +2,7 @@
 import { listContacts } from "@/api/contacts";
 import { listCustomers } from "@/api/customers";
 import { listLeads } from "@/api/leads";
+import { listTags, type Tag } from "@/api/tags";
 import {
   bulkDeleteMeetings,
   createMeeting,
@@ -16,6 +17,7 @@ import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
+import { getVisiblePageNumbers } from "@/utils/pagination";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
@@ -27,6 +29,7 @@ type Person = {
   type: ParticipantType;
   name: string;
   email: string;
+  tagId?: string | null;
 };
 
 type Meeting = {
@@ -101,7 +104,7 @@ function makeEmptyForm() {
     participants: [] as Person[],
     relatedTo: "",
     repeat: "None",
-    participantsReminder: "None",
+    participantsReminder: "Email",
     participantsReminderTime: "None",
     reminder: "15 minutes before",
     description: "",
@@ -136,6 +139,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
   const workspaceMembers = useWorkspaceMembers();
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(makeEmptyForm);
@@ -156,6 +160,8 @@ export default function Meetings({ embed }: EmbedProps = {}) {
     useState<ParticipantType>("contact");
   const [pickerSearch, setPickerSearch] = useState("");
   const [pickerSelection, setPickerSelection] = useState<Person[]>([]);
+  const [pickerMode, setPickerMode] = useState<"engagement" | "tags">("engagement");
+  const [pickerTagId, setPickerTagId] = useState("");
 
   useEffect(() => {
     setPeople([]);
@@ -177,6 +183,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
             c.email ||
             "Unnamed",
           email: c.email ?? "",
+          tagId: c.tag_id,
         })),
       )
       .then((items) =>
@@ -197,6 +204,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
             String(r.email ?? "") ||
             "Unnamed",
           email: String(r.email ?? ""),
+          tagId: String(r.tagId ?? "") || null,
         })),
       )
       .then((items) =>
@@ -217,6 +225,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
             String(r.email ?? "") ||
             "Unnamed",
           email: String(r.email ?? ""),
+          tagId: String(r.tagId ?? "") || null,
         })),
       )
       .then((items) =>
@@ -233,6 +242,8 @@ export default function Meetings({ embed }: EmbedProps = {}) {
       )
       .catch(fail("meetings"));
   }, [currentWorkspace?.id]);
+
+  useEffect(() => { void listTags().then(setTags).catch(() => setTags([])); }, [currentWorkspace?.id]);
 
   function fromApiMeeting(
     meeting: MeetingApi,
@@ -301,6 +312,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
     Math.ceil(filtered.length / entriesPerPage),
   );
   const currentPage = Math.min(page, totalPages);
+  const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
   const start = (currentPage - 1) * entriesPerPage;
   const visible = filtered.slice(start, start + entriesPerPage);
 
@@ -378,12 +390,12 @@ export default function Meetings({ embed }: EmbedProps = {}) {
 
     return people.filter(
       (p) =>
-        p.type === pickerSource &&
+        (pickerMode === "tags" ? Boolean(pickerTagId) && p.tagId === pickerTagId : p.type === pickerSource) &&
         (!q ||
           p.name.toLowerCase().includes(q) ||
           p.email.toLowerCase().includes(q)),
     );
-  }, [people, pickerSource, pickerSearch]);
+  }, [people, pickerSource, pickerSearch, pickerMode, pickerTagId]);
 
   const isPicked = (key: string) =>
     pickerSelection.some((p) => p.key === key);
@@ -416,6 +428,8 @@ export default function Meetings({ embed }: EmbedProps = {}) {
   const openPicker = () => {
     setPickerSelection(form.participants);
     setPickerSource("contact");
+    setPickerMode("engagement");
+    setPickerTagId("");
     setPickerSearch("");
     setPickerOpen(true);
   };
@@ -648,24 +662,6 @@ export default function Meetings({ embed }: EmbedProps = {}) {
               placeholder="Search meetings"
               className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-300 sm:max-w-xs dark:border-gray-800 dark:text-white/90"
             />
-            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-              Show
-              <select
-                value={entriesPerPage}
-                onChange={(e) => {
-                  setEntriesPerPage(Number(e.target.value));
-                  setPage(1);
-                }}
-                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
-              >
-                {[5, 10, 25, 50].map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-              entries
-            </label>
           </div>
 
           {/* Bulk action toolbar */}
@@ -838,7 +834,25 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                 {filtered.length}
               </b>
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+                Show
+                <select
+                  value={entriesPerPage}
+                  onChange={(e) => {
+                    setEntriesPerPage(Number(e.target.value));
+                    setPage(1);
+                  }}
+                  className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                >
+                  {[5, 10, 25, 50].map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+                entries
+              </label>
               <button
                 type="button"
                 disabled={currentPage === 1}
@@ -847,6 +861,17 @@ export default function Meetings({ embed }: EmbedProps = {}) {
               >
                 ‹
               </button>
+              {pageNumbers.map((pageNumber) => (
+                <button
+                  key={pageNumber}
+                  type="button"
+                  onClick={() => setPage(pageNumber)}
+                  aria-current={currentPage === pageNumber ? "page" : undefined}
+                  className={`size-9 rounded-lg border text-sm ${currentPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"}`}
+                >
+                  {pageNumber}
+                </button>
+              ))}
               <span>
                 {filtered.length === 0 ? 0 : start + 1} to{" "}
                 {Math.min(start + entriesPerPage, filtered.length)}
@@ -1108,19 +1133,12 @@ export default function Meetings({ embed }: EmbedProps = {}) {
 
             <div className="flex-1 space-y-4 overflow-y-auto p-6">
               <div className="flex gap-3">
-                <select
-                  value={pickerSource}
-                  onChange={(e) =>
-                    setPickerSource(e.target.value as ParticipantType)
-                  }
-                  className={`${inputClass} !w-40`}
-                >
-                  {(Object.keys(sourceLabels) as ParticipantType[]).map((t) => (
-                    <option key={t} value={t}>
-                      {sourceLabels[t]}
-                    </option>
-                  ))}
+                <select value={pickerMode} onChange={(event) => setPickerMode(event.target.value as "engagement" | "tags")} className={`${inputClass} !w-40`}>
+                  <option value="engagement">Engagement</option><option value="tags">Tags</option>
                 </select>
+                {pickerMode === "engagement" ? <select value={pickerSource} onChange={(event) => setPickerSource(event.target.value as ParticipantType)} className={`${inputClass} !w-40`}>
+                  {(Object.keys(sourceLabels) as ParticipantType[]).map((type) => <option key={type} value={type}>{sourceLabels[type]}</option>)}
+                </select> : <select value={pickerTagId} onChange={(event) => { setPickerTagId(event.target.value); setPickerSelection([]); }} className={`${inputClass} !w-48`}><option value="">Select tag</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select>}
                 <input
                   value={pickerSearch}
                   onChange={(e) => setPickerSearch(e.target.value)}

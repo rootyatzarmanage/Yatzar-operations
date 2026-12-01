@@ -36,6 +36,7 @@ function toPayload(values: RecordValues): ContactPayload {
     lead_source: nullable(values, "leadSource"),
     description: nullable(values, "description"),
     tag_id: nullable(values, "tagId"),
+    tag_name: nullable(values, "tagName"),
     email_opt_out: Boolean(values.emailOptOut),
     mailing_country: nullable(values, "country"),
     mailing_building: nullable(values, "flat"),

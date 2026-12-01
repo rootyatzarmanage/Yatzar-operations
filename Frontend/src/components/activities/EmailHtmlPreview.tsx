@@ -213,7 +213,7 @@ export default function EmailHtmlPreview({
         srcDoc={currentUrl ? undefined : srcDoc}
         sandbox={editable || showNavigationControls ? "allow-same-origin" : ""}
         onLoad={handleLoad}
-        className={`block w-full min-w-0 max-w-full border-0 bg-white ${height}`}
+        className={`block w-full min-w-0 max-w-full border-0 bg-white ${fitToWidth ? "mx-auto" : ""} ${height}`}
       />
     </div>
   );

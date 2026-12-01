@@ -7,6 +7,7 @@ import type { EmbedConfig } from "@/components/records/embed";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import SpreadsheetBulkImport, { type SpreadsheetImportField } from "@/components/records/SpreadsheetBulkImport";
+import { getVisiblePageNumbers } from "@/utils/pagination";
 
 export type FieldDef = {
   key: string;
@@ -100,6 +101,8 @@ type Props<T extends StoredRecord> = {
   store: RecordStore<T>;
   showExport?: boolean;
   bulkImportFields?: SpreadsheetImportField[];
+  bulkTagOptions?: { id: string; name: string }[];
+  onBulkTag?: (recordIds: string[], tagId: string) => Promise<void>;
 };
 
 const inputClass =
@@ -141,6 +144,8 @@ export default function RecordPage<T extends StoredRecord>({
   store,
   showExport = true,
   bulkImportFields,
+  bulkTagOptions,
+  onBulkTag,
   moves = [],
   filters = [],
   sorts = [],
@@ -152,6 +157,7 @@ export default function RecordPage<T extends StoredRecord>({
   const canCreate = hasPermission(user, permissionMenu, "create");
   const canUpdate = hasPermission(user, permissionMenu, "update");
   const canDelete = hasPermission(user, permissionMenu, "delete");
+  const canSelectRows = canDelete || (canUpdate && Boolean(onBulkTag));
   const allFields = useMemo(
     () => sections.flatMap((section) => section.fields),
     [sections],
@@ -173,6 +179,7 @@ export default function RecordPage<T extends StoredRecord>({
   const [notice, setNotice] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkTagId, setBulkTagId] = useState("");
   const [page, setPage] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(5);
   const [showForm, setShowForm] = useState(false);
@@ -231,6 +238,7 @@ export default function RecordPage<T extends StoredRecord>({
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / entriesPerPage));
   const currentPage = Math.min(page, totalPages);
+  const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
   const startIndex = (currentPage - 1) * entriesPerPage;
   const visible = filtered.slice(startIndex, startIndex + entriesPerPage);
   const allPageSelected =
@@ -348,6 +356,19 @@ export default function RecordPage<T extends StoredRecord>({
       setNotice(`${ids.length} ${plural} deleted.`);
     } catch (error) {
       setPageError(error instanceof Error ? error.message : "Unable to delete selected records.");
+    }
+  };
+
+  const bulkAssignTag = async () => {
+    const ids = selectedIds.filter((id) => records.some((record) => record.id === id));
+    if (!onBulkTag || !bulkTagId || !ids.length) return;
+    try {
+      await onBulkTag(ids, bulkTagId);
+      setRecords(await store.list());
+      setSelectedIds([]);
+      setNotice(`Tag assigned to ${ids.length} ${plural}.`);
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : "Unable to assign tag.");
     }
   };
 
@@ -650,8 +671,11 @@ export default function RecordPage<T extends StoredRecord>({
                 fileName={plural}
                 fields={bulkImportFields}
                 onImportRow={async (row) => {
-                  const created = await store.create(row);
-                  setRecords((current) => [created, ...current]);
+                  await store.create(row);
+                }}
+                onImportComplete={async () => {
+                  const items = await Promise.resolve(store.list());
+                  setRecords(items);
                   setPage(1);
                 }}
               />}
@@ -728,30 +752,15 @@ export default function RecordPage<T extends StoredRecord>({
                 </div>
               )}
             </div>
-            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-              Show
-              <select
-                value={entriesPerPage}
-                onChange={(event) => {
-                  setEntriesPerPage(Number(event.target.value));
-                  setPage(1);
-                }}
-                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
-              >
-                {[5, 10, 25, 50].map((size) => (
-                  <option key={size} value={size}>{size}</option>
-                ))}
-              </select>
-              entries
-            </label>
           </div>
 
-          {canDelete && selectedCount > 0 && (
+          {canSelectRows && selectedCount > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 bg-blue-50 px-5 py-3 text-sm dark:border-gray-800 dark:bg-white/5">
               <span><b>{selectedCount}</b> selected</span>
               <div className="flex gap-2">
+                {canUpdate && onBulkTag && bulkTagOptions && <><select value={bulkTagId} onChange={(event) => setBulkTagId(event.target.value)} className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm dark:border-gray-700 dark:bg-gray-dark"><option value="">Select tag</option>{bulkTagOptions.filter((tag) => tag.id).map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select><button type="button" disabled={!bulkTagId} onClick={() => void bulkAssignTag()} className="h-10 rounded-lg bg-brand-500 px-3 text-sm font-medium text-white disabled:opacity-50">Assign tag</button></>}
                 <button type="button" onClick={() => setSelectedIds([])} className={toolBtn}>Clear selection</button>
-                <button type="button" onClick={bulkDelete} className="inline-flex h-10 items-center rounded-lg bg-red-600 px-3 text-sm font-medium text-white hover:bg-red-500">Delete {selectedCount}</button>
+                {canDelete && <button type="button" onClick={bulkDelete} className="inline-flex h-10 items-center rounded-lg bg-red-600 px-3 text-sm font-medium text-white hover:bg-red-500">Delete {selectedCount}</button>}
               </div>
             </div>
           )}
@@ -759,7 +768,7 @@ export default function RecordPage<T extends StoredRecord>({
             <table className="w-full min-w-[900px] text-start">
               <thead className="border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/2">
                 <tr>
-                  {canDelete && <th className="w-12 px-5 py-3">
+                  {canSelectRows && <th className="w-12 px-5 py-3">
                     <input type="checkbox" checked={allPageSelected} onChange={toggleSelectAll} className="size-4 rounded accent-brand-500" aria-label={`Select all ${plural} on this page`} />
                   </th>}
                   {columns.map((column) => (
@@ -771,7 +780,7 @@ export default function RecordPage<T extends StoredRecord>({
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
                 {visible.map((record) => (
                   <tr key={record.id} className="transition hover:bg-gray-50 dark:hover:bg-white/2">
-                    {canDelete && <td className="px-5 py-4">
+                    {canSelectRows && <td className="px-5 py-4">
                       <input
                         type="checkbox"
                         checked={selectedIds.includes(record.id)}
@@ -832,10 +841,26 @@ export default function RecordPage<T extends StoredRecord>({
               {canDelete && <span>{selectedCount} selected</span>}
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
+              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+                Show
+                <select
+                  value={entriesPerPage}
+                  onChange={(event) => {
+                    setEntriesPerPage(Number(event.target.value));
+                    setPage(1);
+                  }}
+                  className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                >
+                  {[5, 10, 25, 50].map((size) => (
+                    <option key={size} value={size}>{size}</option>
+                  ))}
+                </select>
+                entries
+              </label>
               <button type="button" disabled={currentPage === 1} onClick={() => setPage((c) => Math.max(1, c - 1))} className="h-9 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-600 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-800 dark:bg-transparent dark:text-gray-300">
                 Previous
               </button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => (
+              {pageNumbers.map((n) => (
                 <button
                   key={n}
                   type="button"

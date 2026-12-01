@@ -9,6 +9,10 @@ from yo.models.tag import Tag
 
 class TagService:
 
+    @staticmethod
+    def normalize_name(name: str) -> str:
+        return "".join(name.split()).lower()
+
     def __init__(self, repository: TagRepository):
         self.repository = repository
 
@@ -22,15 +26,15 @@ class TagService:
         return tag
 
     async def create_tag(self,request: TagCreateRequest,user_id: uuid.UUID):
-        name = request.name.strip()
+        name = self.normalize_name(request.name)
         if not name:
             raise AppException("Tag name cannot be empty.", 400)
 
-        existing = await self.repository.session.scalar(select(Tag).where(
-            Tag.workspace_id == request.workspace_id, Tag.name == name,
+        existing_tags = await self.repository.session.scalars(select(Tag).where(
+            Tag.workspace_id == request.workspace_id,
             Tag.deleted_at.is_(None),
         ))
-        if existing:
+        if any(self.normalize_name(tag.name) == name for tag in existing_tags):
             raise AppException("Tag name already exists.", 409)
 
         return await self.repository.create_tag(
@@ -45,15 +49,15 @@ class TagService:
         values = request.model_dump(exclude_unset=True)
 
         if "name" in values:
-            values["name"] = values["name"].strip()
+            values["name"] = self.normalize_name(values["name"])
             if not values["name"]:
                 raise AppException("Tag name cannot be empty.", 400)
 
-            existing = await self.repository.session.scalar(select(Tag).where(
-                Tag.workspace_id == tag.workspace_id, Tag.name == values["name"],
+            existing_tags = await self.repository.session.scalars(select(Tag).where(
+                Tag.workspace_id == tag.workspace_id,
                 Tag.deleted_at.is_(None),
             ))
-            if existing and existing.id != tag_id:
+            if any(self.normalize_name(item.name) == values["name"] and item.id != tag_id for item in existing_tags):
                 raise AppException("Tag name already exists.", 409)
 
         return await self.repository.update_tag(tag, values)

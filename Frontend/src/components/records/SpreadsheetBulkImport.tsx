@@ -13,6 +13,7 @@ type Props = {
   fileName: string;
   fields: SpreadsheetImportField[];
   onImportRow: (row: Record<string, string | boolean>) => Promise<void>;
+  onImportComplete: () => Promise<void>;
 };
 
 type PendingImportRow = {
@@ -65,18 +66,25 @@ function downloadTemplate(fileName: string, fields: SpreadsheetImportField[]) {
   URL.revokeObjectURL(url);
 }
 
-export default function SpreadsheetBulkImport({ label, fileName, fields, onImportRow }: Props) {
+export default function SpreadsheetBulkImport({
+  label,
+  fileName,
+  fields,
+  onImportRow,
+  onImportComplete,
+}: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [errors, setErrors] = useState<string[]>([]);
+  const [completionError, setCompletionError] = useState("");
   const [pendingRows, setPendingRows] = useState<PendingImportRow[] | null>(null);
   const [pendingErrors, setPendingErrors] = useState<string[]>([]);
   const [pendingFileName, setPendingFileName] = useState("");
 
   const importFile = async (file?: File) => {
     if (!file) return;
-    setBusy(true); setMessage(""); setErrors([]); setPendingRows(null); setPendingErrors([]);
+    setBusy(true); setMessage(""); setErrors([]); setCompletionError(""); setPendingRows(null); setPendingErrors([]);
     try {
       if (!file.name.toLowerCase().endsWith(".csv")) throw new Error("Upload the completed CSV template. It opens and saves in Excel.");
       if (file.size > 5 * 1024 * 1024) throw new Error("The file must be 5 MB or smaller.");
@@ -127,6 +135,7 @@ export default function SpreadsheetBulkImport({ label, fileName, fields, onImpor
     if (!pendingRows?.length) return;
     setBusy(true);
     setMessage("");
+    setCompletionError("");
     const rowErrors = [...pendingErrors];
     let imported = 0;
     try {
@@ -138,8 +147,19 @@ export default function SpreadsheetBulkImport({ label, fileName, fields, onImpor
           rowErrors.push(`Row ${row.rowNumber}: ${error instanceof Error ? error.message : "Could not import this record."}`);
         }
       }
+      let refreshError = "";
+      if (imported > 0) {
+        try {
+          await onImportComplete();
+        } catch (error) {
+          refreshError = error instanceof Error
+            ? `Records were imported, but the table could not refresh: ${error.message}`
+            : "Records were imported, but the table could not refresh.";
+        }
+      }
       setErrors(rowErrors);
-      setMessage(`${imported} ${label.toLowerCase()}${imported === 1 ? "" : "s"} imported${rowErrors.length ? `; ${rowErrors.length} row${rowErrors.length === 1 ? "" : "s"} need attention.` : " successfully."}`);
+      setCompletionError(refreshError);
+      setMessage(`${imported} ${label.toLowerCase()}${imported === 1 ? "" : "s"} imported${rowErrors.length ? `; ${rowErrors.length} row${rowErrors.length === 1 ? "" : "s"} need attention.` : " successfully."}${refreshError ? ` ${refreshError}` : ""}`);
     } finally {
       setBusy(false);
       setPendingRows(null);
@@ -165,7 +185,7 @@ export default function SpreadsheetBulkImport({ label, fileName, fields, onImpor
       <Upload size={16} /> {busy ? "Importing…" : label === "Contact" ? "Upload Contact" : `Upload ${label} CSV`}
     </button>
     <input ref={inputRef} type="file" accept=".csv,text/csv" className="hidden" aria-label={`Upload ${label} spreadsheet`} onChange={(event) => void importFile(event.target.files?.[0])} />
-    {message && <div className="basis-full text-sm text-gray-600 dark:text-gray-400" role={errors.length ? "alert" : "status"}>{message}{errors.length > 0 && <ul className="mt-1 list-inside list-disc">{errors.slice(0, 8).map((error) => <li key={error}>{error}</li>)}{errors.length > 8 && <li>And {errors.length - 8} more row errors.</li>}</ul>}</div>}
+    {message && <div className="basis-full text-sm text-gray-600 dark:text-gray-400" role={errors.length || completionError ? "alert" : "status"}>{message}{errors.length > 0 && <ul className="mt-1 list-inside list-disc">{errors.slice(0, 8).map((error) => <li key={error}>{error}</li>)}{errors.length > 8 && <li>And {errors.length - 8} more row errors.</li>}</ul>}</div>}
     <span className="sr-only">CSV format opens in Microsoft Excel and other spreadsheet apps.</span>
     </div>
     {pendingRows && (

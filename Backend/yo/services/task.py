@@ -1,10 +1,22 @@
-from uuid import UUID
+from datetime import datetime, timezone
+from uuid import UUID, uuid4
 from fastapi import HTTPException
 
 from yo.services.workspace import WorkspaceService
 from yo.core.assignee import validate_assignee
 from yo.repositories.task import TaskRepository
 from yo.schemas.requests.task import TaskCreateRequest, TaskUpdateRequest
+from yo.models.user import User
+from yo.models.workspace import Workspace
+from yo.services.notifications import create_notification
+
+TASK_STATUSES = {"Not Started", "Deferred", "In Progress", "Waiting for input", "Completed"}
+
+
+def user_label(user):
+    if not user:
+        return "A workspace member"
+    return " ".join(part for part in (user.first_name, user.last_name) if part).strip() or user.username
 
 
 class TaskService:
@@ -96,13 +108,18 @@ class TaskService:
         values["created_by"] = user_id
         values["updated_by"] = user_id
 
-        return await self.repository.create(values)
+        task = await self.repository.create(values)
+        if task.assigned_to and task.assigned_to != user_id:
+            await self._notify(task, task.assigned_to, "Task assigned", f"{user_label(await self.repository.session.get(User, user_id))} assigned you: {task.subject}", f"task:assign:{uuid4()}")
+        return task
 
     async def update_task(self, task_id: UUID, request: TaskUpdateRequest, user_id: UUID):
         await WorkspaceService(self.repository.session).ensure_access(
             self.user_id, self.repository.workspace_id,
         )
         task = await self.get_task(task_id, user_id)
+        if task.task_owner_id != user_id:
+            raise HTTPException(403, "Only the task owner can edit task details.")
         values = request.model_dump(exclude_unset=True)
         self._validate_reminder(
             values.get("reminder_enabled", task.reminder_enabled),
@@ -120,7 +137,39 @@ class TaskService:
                 )
 
         values["updated_by"] = user_id
-        return await self.repository.update(task, values)
+        changed_assignee = values.get("assigned_to") and values.get("assigned_to") != task.assigned_to
+        updated = await self.repository.update(task, values)
+        if changed_assignee and updated.assigned_to != user_id:
+            await self._notify(updated, updated.assigned_to, "Task assigned", f"{user_label(await self.repository.session.get(User, user_id))} assigned you: {updated.subject}", f"task:assign:{uuid4()}")
+        return updated
+
+    async def _notify(self, task, recipient_id, title, message, dedupe_key):
+        workspace = await self.repository.session.get(Workspace, task.workspace_id)
+        await create_notification(
+            self.repository.session, recipient_id, task.workspace_id, "task", task.id,
+            title, f"{message} · {workspace.name if workspace else 'Workspace'}",
+            f"/workspace/{task.workspace_id}/task?task_id={task.id}", dedupe_key,
+        )
+
+    async def assignee_update(self, task_id: UUID, status: str | None, reply: str | None, user_id: UUID):
+        task = await self.get_task(task_id, user_id)
+        if task.assigned_to != user_id:
+            raise HTTPException(403, "Only the assigned user can update task status or reply.")
+        if status is not None:
+            if status not in TASK_STATUSES:
+                raise HTTPException(422, "Invalid task status.")
+            task.status = status
+        message = (reply or "").strip()
+        if message:
+            task.reply = message
+            task.reply_by = user_id
+            task.reply_at = datetime.now(timezone.utc)
+        await self.repository.session.flush()
+        actor = user_label(await self.repository.session.get(User, user_id))
+        workspace = await self.repository.session.get(Workspace, task.workspace_id)
+        details = f"{actor} updated {task.subject} in {workspace.name if workspace else 'Workspace'}; status: {task.status}."
+        await self._notify(task, task.task_owner_id, "Task updated", details, f"task:update:{uuid4()}")
+        return task
 
     async def delete_task(self, task_id: UUID, user_id: UUID):
         await WorkspaceService(self.repository.session).ensure_access(

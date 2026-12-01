@@ -1,5 +1,6 @@
 import { listOptions } from "@/api/options";
 import { listTags } from "@/api/tags";
+import { updateContact } from "@/api/contacts";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import {
   createCustomer,
@@ -54,6 +55,7 @@ const bulkImportFields = [
   { key: "otherPhone", label: "Other phone" },
   { key: "department", label: "Department" },
   { key: "leadSource", label: "Lead source" },
+  { key: "tagName", label: "Tag name" },
   { key: "addressLine1", label: "Flat / House no. / Building" },
   { key: "addressLine2", label: "Street address" },
   { key: "city", label: "City" },
@@ -163,6 +165,8 @@ export default function Customers({ embed }: EmbedProps = {}) {
       recordName={customerName}
       store={store}
       bulkImportFields={bulkImportFields}
+      bulkTagOptions={tags}
+      onBulkTag={async (ids, tagId) => { await Promise.all(ids.map((id) => updateContact(id, { tag_id: tagId }))); }}
       showExport={false}
       viewBadge={() => currentWorkspace?.name ?? ""}
     />

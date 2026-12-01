@@ -12,7 +12,7 @@ import {
   UsersIcon,
   WorkspaceIcon,
 } from "../icons";
-import { CalendarDays, Volume1, Calendar1, Tag } from 'lucide-react'
+import { CalendarDays, Volume1, Calendar1, Tag, Bell } from 'lucide-react'
 import { ChevronLeft, MessageSquare, User } from "lucide-react"
 import { Settings2 } from "lucide-react"
 import { cn } from "../utils";
@@ -117,6 +117,8 @@ const navItems: NavItem[] = [
     name: "Others",
     path: "/others",
   },
+  { icon: <Bell size={24} />, name: "Notifications", path: "/notifications" },
+  { icon: <CalendarDays size={24} />, name: "Calendar", path: "/calendar-overview" },
 ];
 
 const workspaceNavItems: NavItem[] = [

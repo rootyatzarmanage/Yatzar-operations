@@ -25,6 +25,7 @@ import RecordView from "@/components/records/RecordView";
 import SpreadsheetBulkImport, { type SpreadsheetImportField } from "@/components/records/SpreadsheetBulkImport";
 import type { EmbedProps } from "@/components/records/embed";
 import { hasPermission, useAuth } from "@/context/AuthContext";
+import { getVisiblePageNumbers } from "@/utils/pagination";
 import { getEmployeeWorkspaceIds } from "@/utils/workspaceAccess";
 import { ChevronDown, FileText, Plus, Zap } from "lucide-react";
 import {
@@ -113,7 +114,7 @@ const contactBulkImportFields: SpreadsheetImportField[] = [
   { key: "dateOfBirth", label: "Date of birth", type: "date" },
   { key: "department", label: "Department" },
   { key: "leadSource", label: "Lead source" },
-  { key: "tagId", label: "Tag ID" },
+  { key: "tagName", label: "Tag name" },
   { key: "emailOptOut", label: "Email opt out", type: "checkbox" },
   { key: "addressLine1", label: "Mailing building" },
   { key: "addressLine2", label: "Mailing street" },
@@ -211,11 +212,12 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const [, setLeadSourcesError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkTagId, setBulkTagId] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [showQuickForm, setShowQuickForm] = useState(false);
-  const [quickRows, setQuickRows] = useState([{ email: "", tagId: "" }]);
+  const [quickText, setQuickText] = useState("");
+  const [quickTagId, setQuickTagId] = useState("");
   const [quickError, setQuickError] = useState("");
-  const [quickConfirmRows, setQuickConfirmRows] = useState<Array<{ email: string; tagId: string }> | null>(null);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [viewing, setViewing] = useState(false);
@@ -259,7 +261,6 @@ useClickOutside(addMenuRef, () => setAddMenuOpen(false));
   useEffect(() => {
     let active = true;
     setShowQuickForm(false);
-    setQuickConfirmRows(null);
     setContacts([]);
     void listContacts()
       .then((items) => {
@@ -394,10 +395,7 @@ useClickOutside(addMenuRef, () => setAddMenuOpen(false));
     startIndex,
     startIndex + entriesPerPage,
   );
-  const pageNumbers = Array.from(
-    { length: totalPages },
-    (_, index) => index + 1,
-  );
+  const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
   const allPageSelected =
     paginatedContacts.length > 0 &&
     paginatedContacts.every(({ contact }) => selectedIds.includes(contact.id));
@@ -434,25 +432,30 @@ useClickOutside(addMenuRef, () => setAddMenuOpen(false));
     setShowForm(false);
     setShowQuickForm(true);
     setAddMenuOpen(false);
-    setQuickRows([{ email: "", tagId: "" }]);
+    setQuickText("");
+    setQuickTagId("");
     setQuickError("");
-    setQuickConfirmRows(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const closeQuickForm = () => {
     setShowQuickForm(false);
-    setQuickConfirmRows(null);
     setQuickError("");
   };
 
   const reviewQuickRows = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const populated = quickRows
-      .map((row) => ({ email: row.email.trim(), tagId: row.tagId }))
-      .filter((row) => row.email);
+    const populated = quickText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
+      const [email = "", firstName = ""] = line.split(",", 2).map((part) => part.trim());
+      return { email, firstName, tagId: quickTagId };
+    });
     if (!populated.length) {
       setQuickError("Enter at least one email address.");
+      return;
+    }
+    const missingName = populated.find((row) => !row.firstName);
+    if (missingName) {
+      setQuickError(`Add a first name after the comma for ${missingName.email}.`);
       return;
     }
     const invalid = populated.find((row) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email));
@@ -461,21 +464,20 @@ useClickOutside(addMenuRef, () => setAddMenuOpen(false));
       return;
     }
     setQuickError("");
-    setQuickConfirmRows(populated);
+    void submitQuickRows(populated);
   };
 
-  const submitQuickRows = async () => {
-    if (!currentWorkspace?.id || !quickConfirmRows?.length) return;
+  const submitQuickRows = async (rows: Array<{ email: string; firstName: string; tagId: string }>) => {
+    if (!currentWorkspace?.id || !rows.length) return;
     setIsSaving(true);
     setQuickError("");
     const createdContacts: LocalContact[] = [];
     const failures: string[] = [];
-    for (const row of quickConfirmRows) {
-      const firstName = row.email.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+    for (const row of rows) {
       try {
         const created = await createContact(toContactPayload({
           ...emptyForm,
-          firstName,
+          firstName: row.firstName,
           email: row.email,
           tagId: row.tagId,
           workspace: currentWorkspace.id,
@@ -490,9 +492,7 @@ useClickOutside(addMenuRef, () => setAddMenuOpen(false));
       setPage(1);
     }
     setIsSaving(false);
-    setQuickConfirmRows(null);
     if (failures.length) {
-      setQuickRows(quickConfirmRows.filter((row) => failures.some((failure) => failure.startsWith(`${row.email}:`))));
       setQuickError(`${createdContacts.length} contact${createdContacts.length === 1 ? "" : "s"} added. ${failures.join(" ")}`);
       return;
     }
@@ -997,6 +997,24 @@ const handleBulkDelete = async () => {
   }
 };
 
+const handleBulkTag = async () => {
+  if (!canUpdate || !bulkTagId || isSaving) return;
+  const ids = selectedIds.filter((id) => contacts.some((contact) => contact.id === id));
+  if (!ids.length) return;
+  setIsSaving(true);
+  setPageError("");
+  try {
+    await Promise.all(ids.map((id) => updateContact(id, { tag_id: bulkTagId })));
+    const refreshed = (await listContacts()).map(fromApiContact).filter((contact) => !currentWorkspace || contact.workspace === currentWorkspace.id);
+    setContacts(refreshed);
+    setSelectedIds([]);
+    setBulkTagId("");
+    setNotice(`Tag assigned to ${ids.length} contact${ids.length === 1 ? "" : "s"}.`);
+  } catch (error) {
+    setPageError(error instanceof Error ? error.message : "Unable to assign tag.");
+  } finally { setIsSaving(false); }
+};
+
   const embedInit = useRef(false);
   useEffect(() => {
     if (!embed || embedInit.current) return;
@@ -1053,9 +1071,18 @@ const handleBulkDelete = async () => {
               fields={contactBulkImportFields}
               onImportRow={async (row) => {
                 const values = { ...emptyForm, ...row, workspace: currentWorkspace?.id ?? "" } as ContactFields;
-                const created = fromApiContact(await createContact(toContactPayload(values)));
+                const created = fromApiContact(await createContact({
+                  ...toContactPayload(values),
+                  tag_name: String(row.tagName ?? "").trim() || null,
+                }));
                 setContacts((current) => [created, ...current]);
                 setPage(1);
+              }}
+              onImportComplete={async () => {
+                const items = (await listContacts()).map(fromApiContact);
+                setContacts(currentWorkspace
+                  ? items.filter((contact) => contact.workspace === currentWorkspace.id)
+                  : items);
               }}
             />}
             {canCreate && currentWorkspace?.id && <div ref={addMenuRef} className="relative">
@@ -1103,43 +1130,24 @@ const handleBulkDelete = async () => {
               className="h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-transparent px-3 ps-9 text-base text-gray-800 shadow-theme-xs transition outline-none focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 sm:text-sm dark:border-gray-800 dark:bg-gray-dark dark:text-white/90 dark:focus:border-brand-800"
             />
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-sm text-gray-500 dark:text-gray-400">
-            <label className="flex items-center gap-2">
-              Show
-              <select
-                value={entriesPerPage}
-                onChange={(event) => {
-                  setEntriesPerPage(Number(event.target.value));
-                  setPage(1);
-                }}
-                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300 dark:bg-gray-dark"
-              >
-                {[5, 10, 25, 50].map((size) => (
-                  <option key={size} value={size}>
-                    {size}
-                  </option>
-                ))}
-              </select>
-              entries
-            </label>
-          </div>
         </div>
         
-{canDelete && selectedCount > 0 && (
+{(canDelete || canUpdate) && selectedCount > 0 && (
   <div className="flex flex-col gap-3 border-y border-gray-200 bg-blue-50/80 px-5 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800 dark:bg-white/5">
     <span className="text-sm text-gray-700 dark:text-gray-300">
       <strong>{selectedCount}</strong> selected
     </span>
 
     <div className="flex items-center gap-2">
-      <button
+      {canUpdate && <><select value={bulkTagId} onChange={(event) => setBulkTagId(event.target.value)} className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm dark:border-gray-700 dark:bg-gray-dark"><option value="">Select tag</option>{tags.filter((tag) => tag.status === 1).map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select><button type="button" disabled={isSaving || !bulkTagId} onClick={() => void handleBulkTag()} className="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white disabled:opacity-50">Assign tag</button></>}
+      {canDelete && <button
         type="button"
         onClick={clearSelection}
         disabled={isSaving}
         className="h-10 rounded-lg border border-gray-200 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
       >
         Clear selection
-      </button>
+      </button>}
 
       <button
         type="button"
@@ -1157,7 +1165,7 @@ const handleBulkDelete = async () => {
           <table className="w-full min-w-[900px] text-start">
               <thead className="border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/2">
                 <tr>
-                  {canDelete && <th className="w-12 px-5 py-3">
+                  {(canDelete || canUpdate) && <th className="w-12 px-5 py-3">
                     <input
                       type="checkbox"
                       checked={allPageSelected}
@@ -1182,7 +1190,7 @@ const handleBulkDelete = async () => {
                     key={contact.id}
                     className="transition hover:bg-gray-50 dark:hover:bg-white/2"
                   >
-                    {canDelete && <td className="px-5 py-4">
+                    {(canDelete || canUpdate) && <td className="px-5 py-4">
                       <input
                         type="checkbox"
                         checked={selectedIds.includes(contact.id)}
@@ -1316,6 +1324,24 @@ const handleBulkDelete = async () => {
             {canDelete && <span>{selectedCount} selected</span>}
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
+            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+              Show
+              <select
+                value={entriesPerPage}
+                onChange={(event) => {
+                  setEntriesPerPage(Number(event.target.value));
+                  setPage(1);
+                }}
+                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300 dark:bg-gray-dark"
+              >
+                {[5, 10, 25, 50].map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+              entries
+            </label>
             <button
               type="button"
               disabled={currentPage === 1}
@@ -1371,74 +1397,20 @@ const handleBulkDelete = async () => {
           </div>
 
           <form onSubmit={reviewQuickRows}>
-            <div className="space-y-3 p-5 sm:p-6">
-              <div className="grid grid-cols-[minmax(0,1fr)_minmax(105px,170px)_36px] items-center gap-3 text-sm font-medium text-gray-700 dark:text-gray-300 sm:grid-cols-[minmax(0,1fr)_minmax(170px,240px)_40px]">
-                <span>Email</span>
-                <span>Tag</span>
-                <span aria-hidden="true" />
-              </div>
-              {quickRows.map((row, index) => (
-                <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(105px,170px)_36px] items-center gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(170px,240px)_40px]">
-                  <input
-                    type="email"
-                    value={row.email}
-                    onChange={(event) => setQuickRows((current) => current.map((item, rowIndex) => rowIndex === index ? { ...item, email: event.target.value } : item))}
-                    placeholder="name@example.com"
-                    aria-label={`Contact ${index + 1} email`}
-                    className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 text-sm text-gray-700 outline-none transition focus:border-brand-300 focus:bg-white focus:ring-3 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90"
-                  />
-                  <select
-                    value={row.tagId}
-                    onChange={(event) => setQuickRows((current) => current.map((item, rowIndex) => rowIndex === index ? { ...item, tagId: event.target.value } : item))}
-                    aria-label={`Contact ${index + 1} tag`}
-                    className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 text-sm text-gray-700 outline-none focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90"
-                  >
-                    <option value="">No tag</option>
-                    {tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
-                  </select>
-                  <button
-                    type="button"
-                    aria-label={`Remove contact row ${index + 1}`}
-                    onClick={() => setQuickRows((current) => current.length > 1 ? current.filter((_, rowIndex) => rowIndex !== index) : [{ email: "", tagId: "" }])}
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 hover:bg-error-50 hover:text-error-600 dark:hover:bg-error-500/10 sm:h-10 sm:w-10"
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
+            <div className="space-y-4 p-5 sm:p-6">
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300" htmlFor="quick-contact-lines">Email, first name <span className="font-normal text-gray-500">(one contact per line)</span></label>
+              <textarea id="quick-contact-lines" value={quickText} onChange={(event) => setQuickText(event.target.value)} rows={8} placeholder={"janesh@gmail.com, janesh\njustin@gmail.com, justin"} className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-3 font-mono text-sm text-gray-700 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-2 focus:ring-blue-100 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90" />
+              <div className="max-w-sm"><label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300" htmlFor="quick-contact-tag">Tag</label><select id="quick-contact-tag" value={quickTagId} onChange={(event) => setQuickTagId(event.target.value)} className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 text-sm text-gray-700 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90"><option value="">No tag</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select></div>
               {quickError && <p role="alert" className="text-sm text-error-600">{quickError}</p>}
             </div>
-            <div className="flex items-center justify-between gap-3 border-t border-gray-200 px-5 py-4 sm:px-6 dark:border-gray-800">
-              <button
-                type="button"
-                onClick={() => setQuickRows((current) => [...current, { email: "", tagId: "" }])}
-                className="inline-flex h-10 items-center gap-2 rounded-lg border border-gray-200 px-3.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
-              >
-                <Plus size={16} /> Add
-              </button>
+            <div className="flex justify-end gap-3 border-t border-gray-200 px-5 py-4 sm:px-6 dark:border-gray-800">
+              <button type="button" onClick={closeQuickForm} className="h-11 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 dark:border-gray-700 dark:text-gray-300">Cancel</button>
               <button type="submit" disabled={isSaving} className="inline-flex h-11 items-center rounded-lg bg-brand-500 px-5 text-sm font-semibold text-white shadow-theme-xs hover:bg-brand-600 disabled:cursor-wait disabled:opacity-60">
-                Review contacts
+                Add contacts
               </button>
             </div>
           </form>
         </section>
-      )}
-
-      {quickConfirmRows && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !isSaving) setQuickConfirmRows(null); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="quick-contact-confirm-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-theme-xl dark:bg-gray-dark">
-            <h3 id="quick-contact-confirm-title" className="text-lg font-semibold text-gray-800 dark:text-white/90">Add {quickConfirmRows.length === 1 ? "this contact" : `${quickConfirmRows.length} contacts` }?</h3>
-            <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">These contacts will be added to {currentWorkspace?.name}.</p>
-            <ul className="mt-4 max-h-44 space-y-2 overflow-y-auto text-sm text-gray-700 dark:text-gray-300">
-              {quickConfirmRows.map((row, index) => <li key={`${row.email}-${index}`} className="flex flex-wrap justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2 dark:bg-white/[0.03]"><span>{row.email}</span><span className="text-gray-500">{tags.find((tag) => tag.id === row.tagId)?.name ?? "No tag"}</span></li>)}
-            </ul>
-            {quickError && <p role="alert" className="mt-3 text-sm text-error-600">{quickError}</p>}
-            <div className="mt-5 flex justify-end gap-2">
-              <button type="button" disabled={isSaving} onClick={() => setQuickConfirmRows(null)} className="h-10 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300">Cancel</button>
-              <button type="button" disabled={isSaving} onClick={() => void submitQuickRows()} className="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-60">{isSaving ? "Adding…" : "Add contacts"}</button>
-            </div>
-          </section>
-        </div>
       )}
 
       {showForm && viewing && (

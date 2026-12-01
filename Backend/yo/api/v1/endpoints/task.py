@@ -13,8 +13,18 @@ from yo.schemas.requests.task import (
 )
 from yo.schemas.responses.task import TaskResponse
 from yo.services.task import TaskService
+from yo.models.user import User
+from yo.schemas.requests.activity_workflow import TaskAssigneeUpdateRequest
 
 router = APIRouter(prefix="/tasks", tags=["Tasks"])
+
+
+async def task_response(session, task):
+    owner = await session.get(User, task.task_owner_id)
+    owner_name = (" ".join(part for part in (owner.first_name, owner.last_name) if part).strip() or owner.username) if owner else "Former user"
+    reply_user = await session.get(User, task.reply_by) if task.reply_by else None
+    reply_user_name = (" ".join(part for part in (reply_user.first_name, reply_user.last_name) if part).strip() or reply_user.username) if reply_user else None
+    return TaskResponse.model_validate({**{key: getattr(task, key) for key in TaskResponse.model_fields if hasattr(task, key)}, "task_owner_name": owner_name, "reply_by_name": reply_user_name})
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_permission("tasks", "create"))])
@@ -25,7 +35,7 @@ async def create_task(payload: TaskCreateRequest,session: DatabaseSession,curren
     return SuccessResponse(
         success=True,
         message="Task created successfully",
-        data=TaskResponse.model_validate(task),
+        data=await task_response(session, task),
     )
 
 
@@ -36,7 +46,7 @@ async def list_tasks(session: DatabaseSession,current_user: CurrentUser, workspa
     return SuccessResponse(
         success=True,
         message="Tasks fetched successfully",
-        data=[TaskResponse.model_validate(task) for task in tasks],
+        data=[await task_response(session, task) for task in tasks],
     )
 
 
@@ -47,7 +57,7 @@ async def get_task(task_id: UUID,session: DatabaseSession,current_user: CurrentU
     return SuccessResponse(
         success=True,
         message="Task fetched successfully",
-        data=TaskResponse.model_validate(task),
+        data=await task_response(session, task),
     )
 
 
@@ -62,8 +72,19 @@ async def update_task(task_id: UUID,payload: TaskUpdateRequest,session: Database
     return SuccessResponse(
         success=True,
         message="Task updated successfully",
-        data=TaskResponse.model_validate(task),
+        data=await task_response(session, task),
     )
+
+
+@router.patch("/{task_id}/assignee-update")
+async def assignee_update_task(
+    task_id: UUID, payload: TaskAssigneeUpdateRequest, session: DatabaseSession,
+    current_user: CurrentUser, workspace_id: UUID | None = Query(default=None),
+):
+    task = await TaskService(TaskRepository(session, workspace_id), current_user.id).assignee_update(
+        task_id, payload.status, payload.reply, current_user.id,
+    )
+    return SuccessResponse(data={"task": await task_response(session, task)})
 
 
 @router.delete("/{task_id}", dependencies=[Depends(require_permission("tasks", "delete"))])

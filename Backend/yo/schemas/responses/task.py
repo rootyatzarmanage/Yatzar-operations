@@ -20,6 +20,11 @@ class TaskResponse(BaseModel):
     subject: str
     due_date: date | None = None
     task_owner_id: UUID
+    task_owner_name: str | None = None
+    reply: str | None = None
+    reply_by: UUID | None = None
+    reply_by_name: str | None = None
+    reply_at: datetime | None = None
     assigned_to: UUID | None = None
     contact_selection: ContactSelectionResponse
     account: str | None = None

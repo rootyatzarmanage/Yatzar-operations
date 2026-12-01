@@ -11,6 +11,7 @@ import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
+import { getVisiblePageNumbers } from "@/utils/pagination";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
@@ -38,7 +39,8 @@ type Call = {
   reminder: string;
   purpose: string;
   agenda: string;
-  followUp: string;
+  description: string;
+  followUpAt: string;
 };
 
 const callTypes: CallType[] = ["Outbound", "Inbound", "Missed"];
@@ -109,7 +111,8 @@ const emptyForm = {
   reminder: "None",
   purpose: "-None-",
   agenda: "",
-  followUp: "",
+  description: "",
+  followUpAt: "",
   otherPurpose: "",
   assignedTo: "",
 };
@@ -177,7 +180,8 @@ export default function Calls({ embed }: EmbedProps = {}) {
       reminder: call.reminder ?? "None",
       purpose: call.call_purpose?.startsWith("Other: ") ? "Other" : call.call_purpose ?? "-None-",
       agenda: call.call_agenda ?? "",
-      followUp: call.follow_up ?? "",
+      description: call.follow_up ?? "",
+      followUpAt: call.follow_up_at ? new Date(call.follow_up_at).toISOString().slice(0, 16) : "",
     };
   }
 
@@ -216,6 +220,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / entriesPerPage));
   const currentPage = Math.min(page, totalPages);
+  const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
   const start = (currentPage - 1) * entriesPerPage;
   const visible = filtered.slice(start, start + entriesPerPage);
   const visibleIds = visible.map((call) => call.id);
@@ -268,7 +273,8 @@ export default function Calls({ embed }: EmbedProps = {}) {
       purpose: call.purpose,
       otherPurpose: call.purpose.startsWith("Other: ") ? call.purpose.slice(7) : "",
       agenda: call.agenda,
-      followUp: call.followUp,
+      description: call.description,
+      followUpAt: call.followUpAt,
       assignedTo: call.assignedToId,
     });
     setView(call.kind);
@@ -328,7 +334,8 @@ export default function Calls({ embed }: EmbedProps = {}) {
         voice_recording: isSchedule ? null : form.voiceRecording.trim() || null,
         call_purpose: isOutbound ? (form.purpose === "Other" ? `Other: ${form.otherPurpose.trim()}` : form.purpose) : "-None-",
         call_agenda: isOutbound ? form.agenda.trim() || null : null,
-        follow_up: form.followUp.trim() || null,
+        follow_up: form.description.trim() || null,
+        follow_up_at: form.followUpAt ? new Date(form.followUpAt).toISOString() : null,
         reminder: isSchedule ? form.reminder : "None",
       };
       const savedApi = editingId
@@ -430,22 +437,6 @@ export default function Calls({ embed }: EmbedProps = {}) {
               placeholder="Search calls"
               className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-300 sm:max-w-xs dark:border-gray-800 dark:text-white/90"
             />
-            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-              Show
-              <select
-                value={entriesPerPage}
-                onChange={(e) => {
-                  setEntriesPerPage(Number(e.target.value));
-                  setPage(1);
-                }}
-                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
-              >
-                {[5, 10, 25, 50].map((n) => (
-                  <option key={n} value={n}>{n}</option>
-                ))}
-              </select>
-              entries
-            </label>
           </div>
 
           {canDelete && selectedIds.length > 0 && (
@@ -513,8 +504,29 @@ export default function Calls({ embed }: EmbedProps = {}) {
 
           <div className="flex items-center justify-between border-t border-gray-200 p-4 text-sm text-gray-500 sm:p-5 dark:border-gray-800 dark:text-gray-400">
             <span>Total Records <b className="text-gray-800 dark:text-white/90">{filtered.length}</b></span>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+                Show
+                <select
+                  value={entriesPerPage}
+                  onChange={(e) => {
+                    setEntriesPerPage(Number(e.target.value));
+                    setPage(1);
+                  }}
+                  className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                >
+                  {[5, 10, 25, 50].map((n) => (
+                    <option key={n} value={n}>{n}</option>
+                  ))}
+                </select>
+                entries
+              </label>
               <button type="button" aria-label="Previous page" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)} className="size-9 rounded-lg border border-gray-200 disabled:opacity-40 dark:border-gray-800">‹</button>
+              {pageNumbers.map((pageNumber) => (
+                <button key={pageNumber} type="button" onClick={() => setPage(pageNumber)} aria-current={currentPage === pageNumber ? "page" : undefined} className={`size-9 rounded-lg border text-sm ${currentPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"}`}>
+                  {pageNumber}
+                </button>
+              ))}
               <span>{filtered.length === 0 ? 0 : start + 1} to {Math.min(start + entriesPerPage, filtered.length)}</span>
               <button type="button" aria-label="Next page" disabled={currentPage === totalPages} onClick={() => setPage(currentPage + 1)} className="size-9 rounded-lg border border-gray-200 disabled:opacity-40 dark:border-gray-800">›</button>
             </div>
@@ -737,7 +749,10 @@ export default function Calls({ embed }: EmbedProps = {}) {
                 </div>
               </>
             )}
-            {!isSchedule && <div className="mt-5"><label htmlFor="call-follow-up" className={labelClass}>Follow up</label><input id="call-follow-up" value={form.followUp} onChange={(e) => setForm({ ...form, followUp: e.target.value })} placeholder="Enter follow up" className={inputClass} /></div>}
+            <div className="mt-5 grid gap-5 md:grid-cols-2">
+              <div><label htmlFor="call-description" className={labelClass}>Description</label><textarea id="call-description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Add call details" className={inputClass} rows={3} /></div>
+              <div><label htmlFor="call-follow-up" className={labelClass}>Follow up</label><input id="call-follow-up" type="datetime-local" value={form.followUpAt} onChange={(e) => setForm({ ...form, followUpAt: e.target.value })} className={inputClass} /></div>
+            </div>
           </div>
         </form>
       )}

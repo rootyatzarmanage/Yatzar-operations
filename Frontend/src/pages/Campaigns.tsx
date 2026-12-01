@@ -11,6 +11,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
+import { getVisiblePageNumbers } from "@/utils/pagination";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import {
   Eye,
@@ -225,6 +226,8 @@ export default function Campaign() {
   };
 
   const pageCount = Math.max(1, Math.ceil(total / perPage));
+  const currentPage = Math.min(page, pageCount);
+  const pageNumbers = getVisiblePageNumbers(currentPage, pageCount);
   const filteredCampaigns = useMemo(() => campaigns, [campaigns]);
   const visibleIds = filteredCampaigns.map((campaign) => campaign.id);
   const allSelected =
@@ -327,25 +330,6 @@ export default function Campaign() {
             />
           </div>
 
-          <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-            Show
-
-            <select
-              value={perPage}
-              onChange={(e) => {
-                setPerPage(Number(e.target.value));
-                setPage(1);
-              }}
-              className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 outline-none dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-300"
-            >
-              <option value="5">5</option>
-              <option value="10">10</option>
-              <option value="25">25</option>
-              <option value="50">50</option>
-            </select>
-
-            entries
-          </label>
         </div>
 {canDelete && selectedCount > 0 && (
             <div className="flex items-center justify-between border-b border-gray-200 bg-blue-50 px-5 py-3 text-sm dark:border-gray-800 dark:bg-white/5">
@@ -514,33 +498,56 @@ export default function Campaign() {
           <span>
             Showing{" "}
             <span className="font-medium text-gray-800 dark:text-white/90">
-              {total}
+            {total ? (currentPage - 1) * perPage + 1 : 0} to{" "}
+            {Math.min(currentPage * perPage, total)} of {total}
             </span>{" "}
             campaigns
           </span>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+              Show
+              <select
+                value={perPage}
+                onChange={(e) => {
+                  setPerPage(Number(e.target.value));
+                  setPage(1);
+                }}
+                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 outline-none dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-300"
+              >
+                <option value="5">5</option>
+                <option value="10">10</option>
+                <option value="25">25</option>
+                <option value="50">50</option>
+              </select>
+              entries
+            </label>
             <button
               type="button"
-              disabled={page === 1}
-              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              disabled={currentPage === 1}
+              onClick={() => setPage(currentPage - 1)}
               className="inline-flex h-9 items-center gap-1 rounded-lg border border-gray-200 px-3 text-sm text-gray-500 transition disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-800"
             >
               <ChevronLeft size={14} />
               Previous
             </button>
 
-            <button
-              type="button"
-              className="h-9 min-w-9 rounded-lg bg-brand-500 px-3 text-sm font-medium text-white"
-            >
-              {page}
-            </button>
+            {pageNumbers.map((pageNumber) => (
+              <button
+                key={pageNumber}
+                type="button"
+                onClick={() => setPage(pageNumber)}
+                aria-current={currentPage === pageNumber ? "page" : undefined}
+                className={`h-9 min-w-9 rounded-lg border px-3 text-sm font-medium ${currentPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"}`}
+              >
+                {pageNumber}
+              </button>
+            ))}
 
             <button
               type="button"
-              disabled={page >= pageCount}
-              onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
+              disabled={currentPage >= pageCount}
+              onClick={() => setPage(currentPage + 1)}
               className="inline-flex h-9 items-center gap-1 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-white/[0.03]"
             >
               Next

@@ -2,7 +2,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Plus, X } from "lucide-react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
-import { getEmailNotificationSettings, saveEmailNotificationSettings } from "@/api/controlPanel";
+import { getActivityMailSettings, getEmailNotificationSettings, saveActivityMailSettings, saveEmailNotificationSettings, type ActivityMailSettings } from "@/api/controlPanel";
+import RichTextEditor from "@/components/activities/RichTextEditor";
 
 type AddressGroupProps = {
   title: string;
@@ -42,31 +43,33 @@ export default function ControlPanel() {
     "<h2>Email marketing delivery summary</h2><p><strong>Campaign:</strong> {campaign_name}</p><p><strong>Subject:</strong> {campaign_subject}</p><p><strong>Sent on:</strong> {sent_on}</p><p>{successful_count} successful email(s) sent; {failed_count} unsuccessful.</p><p><strong>Successful:</strong> {successful_count}</p><p><strong>Unsuccessful recipients:</strong></p><ul>{failed_recipients}</ul>",
   );
   const [activeSection, setActiveSection] = useState<"recipients" | "summary">("recipients");
+  const [activitySettings, setActivitySettings] = useState<ActivityMailSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
   useEffect(() => {
-    getEmailNotificationSettings().then((settings) => {
+    Promise.all([getEmailNotificationSettings(), getActivityMailSettings()]).then(([settings, activity]) => {
       setToEmails(settings.to_emails);
       setCcEmails(settings.cc_emails);
       setSummarySubject(settings.summary_subject);
       setSummaryTemplate(settings.summary_template);
+      setActivitySettings(activity);
     }).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Unable to load settings.")).finally(() => setLoading(false));
   }, []);
 
   const save = async () => {
     setSaving(true); setError(""); setSuccess("");
     try {
-      const settings = await saveEmailNotificationSettings({
-        to_emails: toEmails,
-        cc_emails: ccEmails,
-        summary_subject: summarySubject,
-        summary_template: summaryTemplate,
-      });
-      setToEmails(settings.to_emails); setCcEmails(settings.cc_emails);
-      setSummarySubject(settings.summary_subject); setSummaryTemplate(settings.summary_template);
+      if (activeSection === "recipients") {
+        const settings = await saveEmailNotificationSettings({ to_emails: toEmails, cc_emails: ccEmails, summary_subject: summarySubject, summary_template: summaryTemplate });
+        setToEmails(settings.to_emails); setCcEmails(settings.cc_emails);
+      } else {
+        const settings = await saveEmailNotificationSettings({ to_emails: toEmails, cc_emails: ccEmails, summary_subject: summarySubject, summary_template: summaryTemplate });
+        setSummarySubject(settings.summary_subject); setSummaryTemplate(settings.summary_template);
+        if (activitySettings) setActivitySettings(await saveActivityMailSettings(activitySettings));
+      }
       setSuccess("Email notification settings saved.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to save settings.");
@@ -77,22 +80,23 @@ export default function ControlPanel() {
     <PageMeta title="Control Panel | Yatzar Operations" description="Configure email marketing delivery notifications" />
     <PageBreadcrumb pageTitle="Control Panel" />
     <section className="w-full rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
-      <header className="border-b border-gray-200 p-5 dark:border-gray-800"><h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Email marketing settings</h2><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Configure delivery summary recipients and the summary email structure.</p></header>
+      <header className="border-b border-gray-200 p-5 dark:border-gray-800"><h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Mail settings</h2><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Edit email summaries and activity reminders.</p></header>
       <div className="space-y-5 p-5">
         {error && <p role="alert" className="rounded-lg border border-error-200 bg-error-50 px-4 py-3 text-sm text-error-600">{error}</p>}
         {success && <p role="status" className="rounded-lg border border-success-200 bg-success-50 px-4 py-3 text-sm text-success-600">{success}</p>}
         {loading ? <p className="text-sm text-gray-500">Loading settings…</p> : <>
           <div className="flex gap-2 border-b border-gray-200 dark:border-gray-800" role="tablist" aria-label="Email marketing settings">
-            {([ ["recipients", "Notification recipients"], ["summary", "Summary email"] ] as const).map(([section, label]) => <button key={section} type="button" role="tab" aria-selected={activeSection === section} onClick={() => setActiveSection(section)} className={`border-b-2 px-4 py-3 text-sm font-medium ${activeSection === section ? "border-brand-500 text-brand-600 dark:text-brand-400" : "border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white"}`}>{label}</button>)}
+            {([["recipients", "Notification recipients"], ["summary", "Mail editor"]] as const).map(([section, label]) => <button key={section} type="button" role="tab" aria-selected={activeSection === section} onClick={() => setActiveSection(section)} className={`border-b-2 px-4 py-3 text-sm font-medium ${activeSection === section ? "border-brand-500 text-brand-600 dark:text-brand-400" : "border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white"}`}>{label}</button>)}
           </div>
           {activeSection === "recipients" ? <>
             <AddressGroup title="To" description="Add one or more administrators who receive campaign summaries." value={toEmails} onChange={setToEmails} />
             <AddressGroup title="Cc" description="Optionally copy additional recipients on each campaign summary." value={ccEmails} onChange={setCcEmails} />
-          </> : <section className="space-y-4 rounded-xl border border-gray-200 p-5 dark:border-gray-800">
-            <div><label htmlFor="summary-subject" className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Email subject</label><input id="summary-subject" value={summarySubject} onChange={(event) => setSummarySubject(event.target.value)} maxLength={500} className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 dark:border-gray-800 dark:text-white/90" /></div>
-            <div><label htmlFor="summary-template" className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Email body structure (HTML)</label><textarea id="summary-template" value={summaryTemplate} onChange={(event) => setSummaryTemplate(event.target.value)} rows={14} className="w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2.5 font-mono text-sm text-gray-800 dark:border-gray-800 dark:text-white/90" /></div>
-            <p className="text-xs text-gray-500 dark:text-gray-400">Available placeholders: {"{campaign_name}"}, {"{campaign_subject}"}, {"{sent_on}"}, {"{successful_count}"}, {"{failed_count}"}, {"{failed_recipients}"}.</p>
-          </section>}
+          </> : <>
+            <div className="grid gap-5 xl:grid-cols-2">
+              <section className="space-y-4 rounded-xl border border-gray-200 p-5 dark:border-gray-800"><h3 className="text-base font-semibold">Email marketing summary</h3><div><label htmlFor="summary-subject" className="mb-2 block text-sm font-medium">Email subject</label><input id="summary-subject" value={summarySubject} onChange={(event) => setSummarySubject(event.target.value)} maxLength={500} className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm" /></div><div><label className="mb-2 block text-sm font-medium">Email body</label><RichTextEditor value={summaryTemplate} onChange={setSummaryTemplate} /></div><p className="text-xs text-gray-500">Placeholders: {"{campaign_name}"}, {"{campaign_subject}"}, {"{sent_on}"}, {"{successful_count}"}, {"{failed_count}"}, {"{failed_recipients}"}.</p></section>
+              {activitySettings && (["calls", "meetings"] as const).map((kind) => <section key={kind} className="space-y-4 rounded-xl border border-gray-200 p-5 dark:border-gray-800"><h3 className="text-base font-semibold">{kind === "calls" ? "Calls reminder summary" : "Meetings reminder summary"}</h3><div className="flex flex-wrap items-center gap-4"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={activitySettings[kind].enabled} onChange={(event) => setActivitySettings({ ...activitySettings, [kind]: { ...activitySettings[kind], enabled: event.target.checked } })} />Enable reminder email</label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={activitySettings[kind].at_time_enabled} onChange={(event) => setActivitySettings({ ...activitySettings, [kind]: { ...activitySettings[kind], at_time_enabled: event.target.checked } })} />Send at event time</label><label className="flex items-center gap-2 text-sm">Minutes before<input type="number" min={0} max={10080} value={activitySettings[kind].lead_minutes} onChange={(event) => setActivitySettings({ ...activitySettings, [kind]: { ...activitySettings[kind], lead_minutes: Number(event.target.value) } })} className="h-10 w-20 rounded-lg border border-gray-200 px-2" /></label></div><div><label className="mb-2 block text-sm font-medium">Email subject</label><input value={activitySettings[kind].subject} onChange={(event) => setActivitySettings({ ...activitySettings, [kind]: { ...activitySettings[kind], subject: event.target.value } })} className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm" /></div><div><label className="mb-2 block text-sm font-medium">Email body</label><RichTextEditor value={activitySettings[kind].template} onChange={(template) => setActivitySettings({ ...activitySettings, [kind]: { ...activitySettings[kind], template } })} /></div><p className="text-xs text-gray-500">Placeholders: {"{title}"}, {"{when}"}, {"{details}"}, {"{location}"}, {"{meeting_link}"}.</p></section>)}
+            </div>
+          </>}
           <div className="flex justify-end"><button type="button" disabled={saving} onClick={() => void save()} className="h-11 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-60">{saving ? "Saving…" : "Save settings"}</button></div>
         </>}
       </div>

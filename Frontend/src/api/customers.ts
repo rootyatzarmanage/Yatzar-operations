@@ -73,6 +73,7 @@ function toPayload(values: RecordValues): ContactPayload {
     date_of_birth: null,
     description: null,
     tag_id: nullable(values, "tagId"),
+    tag_name: nullable(values, "tagName"),
     email_opt_out: false,
     purchased_products: purchasedProducts(values),
   };

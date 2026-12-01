@@ -18,6 +18,11 @@ class CallCreateRequest(BaseModel):
     def normalize_mail_time(cls, value):
         return aware(value)
 
+    @field_validator("follow_up_at")
+    @classmethod
+    def normalize_follow_up_time(cls, value):
+        return aware(value)
+
     workspace_id: UUID
     contact_id: UUID
     subject: str = Field(min_length=1, max_length=255)
@@ -31,6 +36,7 @@ class CallCreateRequest(BaseModel):
     call_purpose: str | None = None
     call_agenda: str | None = None
     follow_up: str | None = None
+    follow_up_at: datetime | None = None
     reminder: str | None = None
     assigned_to: UUID | None = None
 
@@ -68,6 +74,11 @@ class CallUpdateRequest(BaseModel):
     def normalize_mail_time(cls, value):
         return aware(value)
 
+    @field_validator("follow_up_at")
+    @classmethod
+    def normalize_follow_up_time(cls, value):
+        return aware(value)
+
     
     contact_id: UUID | None = None
     subject: str | None = Field(default=None, min_length=1, max_length=255)
@@ -81,6 +92,7 @@ class CallUpdateRequest(BaseModel):
     call_purpose: str | None = None
     call_agenda: str | None = None
     follow_up: str | None = None
+    follow_up_at: datetime | None = None
     reminder: str | None = None
     assigned_to: UUID | None = None
 
