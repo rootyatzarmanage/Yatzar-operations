@@ -6,6 +6,7 @@ import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
+import { getVisiblePageNumbers } from "@/utils/pagination";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
@@ -150,6 +151,9 @@ export default function Tasks({ embed }: EmbedProps = {}) {
   const [completeId, setCompleteId] = useState<string | null>(null);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverStatus, setDragOverStatus] = useState<TaskStatus | null>(null);
+  const [entriesPerPage, setEntriesPerPage] = useState(5);
+  const [page, setPage] = useState(1);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const openedTaskQuery = useRef("");
 
   const taskOwner = user?.display_name || user?.employee_name || user?.username || "";
@@ -256,8 +260,24 @@ export default function Tasks({ embed }: EmbedProps = {}) {
     );
   }, [participants, searchTerm, tasks]);
 
-  const visible = filtered;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / entriesPerPage));
+  const currentPage = Math.min(page, totalPages);
+  const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
+  const start = (currentPage - 1) * entriesPerPage;
+  const visible = filtered.slice(start, start + entriesPerPage);
+  const visibleIds = visible.map((task) => task.id);
+  const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
   const canEditTask = (task: Task) => canUpdate && task.ownerId === user?.id;
+  const bulkDelete = async () => {
+    if (!canDelete || !selectedIds.length || !window.confirm(`Delete ${selectedIds.length} tasks?`)) return;
+    try {
+      await Promise.all(selectedIds.map((id) => deleteTask(id)));
+      setTasks((current) => current.filter((task) => !selectedIds.includes(task.id)));
+      setSelectedIds([]);
+    } catch (error: unknown) {
+      setApiError(error instanceof Error ? error.message : "Unable to delete tasks.");
+    }
+  };
 
   const openAdd = () => {
     if (!canCreate) return;
@@ -472,12 +492,15 @@ export default function Tasks({ embed }: EmbedProps = {}) {
               value={searchTerm}
               onChange={(e) => {
                 setSearchTerm(e.target.value);
+                setPage(1);
               }}
               placeholder="Search tasks"
               className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-300 sm:max-w-xs dark:border-gray-800 dark:text-white/90"
             />
-            <span className="text-sm text-gray-500 dark:text-gray-400">Drag tasks between status columns.</span>
+            <div className="flex items-center gap-4"><span className="text-sm text-gray-500 dark:text-gray-400">Drag tasks between status columns.</span>{canDelete && <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300"><input type="checkbox" checked={allSelected} onChange={() => setSelectedIds((current) => allSelected ? current.filter((id) => !visibleIds.includes(id)) : [...new Set([...current, ...visibleIds])])} className="size-4 accent-brand-500" aria-label="Select tasks on this page" />Select page</label>}</div>
           </div>
+
+          {canDelete && selectedIds.length > 0 && <div className="flex items-center justify-between border-b border-gray-200 bg-blue-50 px-5 py-3 text-sm dark:border-gray-800 dark:bg-white/5"><span>{selectedIds.length} selected</span><div className="flex gap-2"><button type="button" onClick={() => setSelectedIds([])} className="rounded-lg border border-gray-200 bg-white px-3 py-2 dark:border-gray-700 dark:bg-transparent">Clear selection</button><button type="button" onClick={() => void bulkDelete()} className="rounded-lg bg-red-600 px-3 py-2 font-medium text-white">Delete {selectedIds.length}</button></div></div>}
 
           <div className="custom-scrollbar flex gap-4 overflow-x-auto p-5">
             {statuses.map((status) => {
@@ -485,7 +508,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
               return <section key={status} onDragEnter={(event) => { event.preventDefault(); setDragOverStatus(status); }} onDragOver={(event) => event.preventDefault()} onDragLeave={(event) => { if (event.currentTarget === event.target) setDragOverStatus(null); }} onDrop={(event) => { event.preventDefault(); if (draggedTaskId) void moveTask(draggedTaskId, status); setDraggedTaskId(null); setDragOverStatus(null); }} className={`min-h-80 w-64 shrink-0 rounded-xl border p-3 transition-colors dark:bg-white/2 ${dragOverStatus === status ? "border-2 border-dashed border-brand-400 bg-brand-50/70 ring-2 ring-brand-200 dark:bg-brand-500/10" : "border-gray-200 bg-gray-50/70 dark:border-gray-800"}`}>
                 <header className="mb-3 flex items-center justify-between rounded-lg bg-cyan-50 px-3 py-3 text-sm font-semibold text-gray-800 dark:bg-cyan-950/30 dark:text-gray-200"><span>{status}</span><span className="rounded-full bg-cyan-100 px-2 py-0.5 text-xs dark:bg-cyan-900">{columnTasks.length}</span></header>
                 <div className="space-y-3">{columnTasks.map((task) => <article key={task.id} draggable={canEditTask(task) || task.assignedToId === user?.id} onDragStart={() => setDraggedTaskId(task.id)} onDragEnd={() => { setDraggedTaskId(null); setDragOverStatus(null); }} className={`cursor-grab rounded-lg border border-gray-200 bg-white p-3 shadow-sm transition-opacity active:cursor-grabbing dark:border-gray-800 dark:bg-gray-dark ${draggedTaskId === task.id ? "opacity-40" : ""}`}>
-                  <div className="flex items-start justify-between gap-2"><h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">{task.subject}</h4><button type="button" title="View task" aria-label={`View ${task.subject}`} onClick={() => void openDetails(task)} className="rounded p-1 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10"><svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+                  <div className="flex items-start justify-between gap-2"><div className="flex min-w-0 items-start gap-1">{canDelete && <input type="checkbox" checked={selectedIds.includes(task.id)} onChange={() => setSelectedIds((current) => current.includes(task.id) ? current.filter((id) => id !== task.id) : [...current, task.id])} onClick={(event) => event.stopPropagation()} aria-label={`Select ${task.subject}`} className="mt-1 size-3.5 shrink-0 accent-brand-500" />}{(canEditTask(task) || task.assignedToId === user?.id) && <span title="Drag task" aria-hidden="true" className="mt-0.5 shrink-0 cursor-grab text-gray-400 active:cursor-grabbing"><svg viewBox="0 0 16 12" className="h-3 w-4" fill="currentColor"><circle cx="2" cy="2" r="1.25"/><circle cx="6" cy="2" r="1.25"/><circle cx="10" cy="2" r="1.25"/><circle cx="2" cy="8" r="1.25"/><circle cx="6" cy="8" r="1.25"/><circle cx="10" cy="8" r="1.25"/></svg></span>}<h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">{task.subject}</h4></div><button type="button" title="View task" aria-label={`View ${task.subject}`} onClick={() => void openDetails(task)} className="rounded p-1 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10"><svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
                   <p className="mt-2 text-xs text-gray-500">Due {formatDate(task.dueDate)} · {task.priority}</p><p className="mt-1 text-xs text-gray-500">Owner: {task.owner}</p>{task.assignedTo && <p className="mt-1 text-xs text-gray-500">Assigned: {task.assignedTo}</p>}
                 <div className="mt-3 flex items-center justify-between"><span className={`rounded-full px-2 py-1 text-[11px] ${statusBadge[task.status]}`}>{task.status}</span><span className="flex gap-1">{canEditTask(task) && <button type="button" onClick={() => openEdit(task)} aria-label="Edit task" title="Edit" className="rounded p-1 text-brand-500 hover:bg-brand-50">✎</button>}{(canEditTask(task) || task.assignedToId === user?.id) && task.status !== "Completed" && <button type="button" onClick={() => setCompleteId(task.id)} aria-label="Mark completed" title="Mark complete" className="rounded p-1 text-success-600">✓</button>}{canDelete && task.ownerId === user?.id && <button type="button" onClick={() => setDeleteId(task.id)} aria-label="Delete task" title="Delete" className="rounded p-1 text-error-500 hover:bg-error-50">×</button>}</span></div>
                 </article>)}{draggedTaskId && dragOverStatus === status && <div className="flex min-h-16 items-center justify-center rounded-lg border-2 border-dashed border-brand-400 bg-brand-50/60 text-sm font-medium text-brand-600 dark:bg-brand-500/10">Drop task here</div>}</div>
@@ -499,7 +522,35 @@ export default function Tasks({ embed }: EmbedProps = {}) {
             </div>
           )}
 
-          <div className="border-t border-gray-200 p-4 text-sm text-gray-500 dark:border-gray-800">Total tasks: <b className="text-gray-800 dark:text-white/90">{filtered.length}</b></div>
+          <div className="flex items-center justify-between border-t border-gray-200 p-4 text-sm text-gray-500 sm:p-5 dark:border-gray-800 dark:text-gray-400">
+            <span>Total Records <b className="text-gray-800 dark:text-white/90">{filtered.length}</b></span>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+                Show
+                <select
+                  value={entriesPerPage}
+                  onChange={(e) => {
+                    setEntriesPerPage(Number(e.target.value));
+                    setPage(1);
+                  }}
+                  className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                >
+                  {[5, 10, 25, 50].map((n) => (
+                    <option key={n} value={n}>{n}</option>
+                  ))}
+                </select>
+                entries
+              </label>
+              <button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)} className="size-9 rounded-lg border border-gray-200 disabled:opacity-40 dark:border-gray-800">‹</button>
+              {pageNumbers.map((pageNumber) => (
+                <button key={pageNumber} type="button" onClick={() => setPage(pageNumber)} aria-current={currentPage === pageNumber ? "page" : undefined} className={`size-9 rounded-lg border text-sm ${currentPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"}`}>
+                  {pageNumber}
+                </button>
+              ))}
+              <span>{filtered.length === 0 ? 0 : start + 1} to {Math.min(start + entriesPerPage, filtered.length)}</span>
+              <button type="button" disabled={currentPage === totalPages} onClick={() => setPage(currentPage + 1)} className="size-9 rounded-lg border border-gray-200 disabled:opacity-40 dark:border-gray-800">›</button>
+            </div>
+          </div>
         </section>
       )}
 

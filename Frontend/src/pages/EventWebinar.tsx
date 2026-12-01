@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { getCurrentUser } from "@/api/auth";
 import { hasPermission, useAuth } from "@/context/AuthContext";
+import { getVisiblePageNumbers } from "@/utils/pagination";
 
 type EventStatus = "Planning" | "Active" | "Complete";
 
@@ -223,6 +224,7 @@ export default function EventWebinar() {
 
   const totalPages = Math.max(1, Math.ceil(total / entriesPerPage));
   const currentPage = Math.min(page, totalPages);
+  const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
   const visibleEvents = filteredEvents;
   const visibleIds = visibleEvents.map((event) => event.id);
   const allSelected =
@@ -424,26 +426,6 @@ export default function EventWebinar() {
             />
           </div>
 
-          <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-            Show
-
-            <select
-              value={entriesPerPage}
-              onChange={(e) => {
-                setEntriesPerPage(Number(e.target.value));
-                setPage(1);
-              }}
-              className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 outline-none dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-300"
-            >
-              {[5, 10, 25, 50].map((count) => (
-                <option key={count} value={count}>
-                  {count}
-                </option>
-              ))}
-            </select>
-
-            entries
-          </label>
         </div>
         {canDelete && selectedCount > 0 && (
           <div className="flex items-center justify-between border-b border-gray-200 bg-blue-50 px-5 py-3 text-sm dark:border-gray-800 dark:bg-white/5">
@@ -623,7 +605,25 @@ export default function EventWebinar() {
             events
           </span>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+              Show
+              <select
+                value={entriesPerPage}
+                onChange={(e) => {
+                  setEntriesPerPage(Number(e.target.value));
+                  setPage(1);
+                }}
+                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 outline-none dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-300"
+              >
+                {[5, 10, 25, 50].map((count) => (
+                  <option key={count} value={count}>
+                    {count}
+                  </option>
+                ))}
+              </select>
+              entries
+            </label>
             <button
               type="button"
               disabled={currentPage === 1}
@@ -634,14 +634,17 @@ export default function EventWebinar() {
               Previous
             </button>
 
-            {filteredEvents.length > 0 && (
+            {pageNumbers.map((pageNumber) => (
               <button
+                key={pageNumber}
                 type="button"
-                className="h-9 min-w-9 rounded-lg bg-brand-500 px-3 text-sm font-medium text-white"
+                onClick={() => setPage(pageNumber)}
+                aria-current={currentPage === pageNumber ? "page" : undefined}
+                className={`h-9 min-w-9 rounded-lg border px-3 text-sm font-medium ${currentPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"}`}
               >
-                {currentPage}
+                {pageNumber}
               </button>
-            )}
+            ))}
 
             <button
               type="button"

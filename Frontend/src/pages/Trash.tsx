@@ -5,6 +5,7 @@ import PageMeta from "@/components/common/PageMeta";
 import { listDeletedContactStage, restoreDeletedContacts, type Contact, type ContactStage } from "@/api/contacts";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { hasPermission, useAuth } from "@/context/AuthContext";
+import { getVisiblePageNumbers } from "@/utils/pagination";
 
 const stageLabels: Record<ContactStage, string> = {
   contact: "Contact",
@@ -23,6 +24,8 @@ export default function Trash() {
   const [stage, setStage] = useState<ContactStage | "all">("all");
   const [records, setRecords] = useState<Contact[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [page, setPage] = useState(1);
+  const [entriesPerPage, setEntriesPerPage] = useState(5);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -39,6 +42,7 @@ export default function Trash() {
       ));
       setRecords(results.flat());
       setSelectedIds([]);
+      setPage(1);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to load deleted records.");
     } finally {
@@ -64,8 +68,18 @@ export default function Trash() {
     }
   };
 
-  const allSelected = records.length > 0 && records.every((record) => selectedIds.includes(record.id));
-  const toggleAll = () => setSelectedIds(allSelected ? [] : records.map((record) => record.id));
+  const totalPages = Math.max(1, Math.ceil(records.length / entriesPerPage));
+  const currentPage = Math.min(page, totalPages);
+  const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
+  const startIndex = (currentPage - 1) * entriesPerPage;
+  const visibleRecords = records.slice(startIndex, startIndex + entriesPerPage);
+  const allSelected = visibleRecords.length > 0 && visibleRecords.every((record) => selectedIds.includes(record.id));
+  const toggleAll = () => setSelectedIds((current) => {
+    const visibleIds = visibleRecords.map((record) => record.id);
+    return allSelected
+      ? current.filter((id) => !visibleIds.includes(id))
+      : [...new Set([...current, ...visibleIds])];
+  });
   const toggle = (id: string) => setSelectedIds((current) =>
     current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
   );
@@ -81,7 +95,7 @@ export default function Trash() {
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <label className="sr-only" htmlFor="trash-stage">Record type</label>
-          <select id="trash-stage" value={stage} onChange={(event) => setStage(event.target.value as ContactStage | "all")} className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300">
+          <select id="trash-stage" value={stage} onChange={(event) => { setStage(event.target.value as ContactStage | "all"); setPage(1); }} className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300">
             <option value="all">All available types</option>
             {availableStages.map((item) => <option key={item} value={item}>{stageLabels[item]}s</option>)}
           </select>
@@ -95,12 +109,12 @@ export default function Trash() {
       <div className="overflow-x-auto">
         <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-800">
           <thead className="bg-gray-50 dark:bg-white/[0.03]"><tr>
-            <th className="w-12 px-5 py-3 text-start"><input aria-label="Select all deleted records" type="checkbox" checked={allSelected} onChange={toggleAll} disabled={!records.length || loading} className="h-4 w-4 rounded border-gray-300 text-brand-500 focus:ring-brand-500" /></th>
+            <th className="w-12 px-5 py-3 text-start"><input aria-label="Select all deleted records on this page" type="checkbox" checked={allSelected} onChange={toggleAll} disabled={!visibleRecords.length || loading} className="h-4 w-4 rounded border-gray-300 text-brand-500 focus:ring-brand-500" /></th>
             {["Type", "Name", "Email", "Company", "Last updated"].map((label) => <th key={label} className="px-5 py-3 text-start text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">{label}</th>)}
             <th className="px-5 py-3 text-end text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">Action</th>
           </tr></thead>
           <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-            {records.map((record) => <tr key={record.id}>
+            {visibleRecords.map((record) => <tr key={record.id}>
               <td className="px-5 py-3"><input aria-label={`Select ${record.first_name ?? "deleted record"}`} type="checkbox" checked={selectedIds.includes(record.id)} onChange={() => toggle(record.id)} className="h-4 w-4 rounded border-gray-300 text-brand-500 focus:ring-brand-500" /></td>
               <td className="px-5 py-3 text-sm text-gray-600 dark:text-gray-300">{stageLabels[record.stage]}</td>
               <td className="px-5 py-3 text-sm font-medium text-gray-800 dark:text-white/90">{[record.first_name, record.last_name].filter(Boolean).join(" ") || "—"}</td>
@@ -114,6 +128,31 @@ export default function Trash() {
           </tbody>
         </table>
       </div>
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 px-5 py-4 dark:border-gray-800">
+        <span className="text-sm text-gray-500 dark:text-gray-400">
+          Showing {records.length ? startIndex + 1 : 0} to {Math.min(startIndex + entriesPerPage, records.length)} of {records.length}
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+            Show
+            <select
+              value={entriesPerPage}
+              onChange={(event) => { setEntriesPerPage(Number(event.target.value)); setPage(1); }}
+              className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
+            >
+              {[5, 10, 25, 50].map((size) => <option key={size} value={size}>{size}</option>)}
+            </select>
+            entries
+          </label>
+          <button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)} className="h-9 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 disabled:opacity-40 dark:border-gray-800 dark:text-gray-300">Previous</button>
+          {pageNumbers.map((pageNumber) => (
+            <button key={pageNumber} type="button" onClick={() => setPage(pageNumber)} aria-current={currentPage === pageNumber ? "page" : undefined} className={`size-9 rounded-lg border text-sm ${currentPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"}`}>
+              {pageNumber}
+            </button>
+          ))}
+          <button type="button" disabled={currentPage === totalPages} onClick={() => setPage(currentPage + 1)} className="h-9 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 disabled:opacity-40 dark:border-gray-800 dark:text-gray-300">Next</button>
+        </div>
+      </footer>
     </section>
   </>;
 }

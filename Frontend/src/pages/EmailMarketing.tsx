@@ -21,6 +21,7 @@ import { useWorkspace } from "@/context/WorkspaceContext";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import { hasPermission, useAuth } from "@/context/AuthContext";
+import { getVisiblePageNumbers } from "@/utils/pagination";
 import {
   Mail,
   X,
@@ -35,8 +36,8 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import RichTextEditor from "@/components/common/RichTextEditor";
-import EmailHtmlPreview from "@/components/common/EmailHtmlPreview";
+import RichTextEditor from "@/components/activities/RichTextEditor";
+import EmailHtmlPreview from "@/components/activities/EmailHtmlPreview";
 
 const isContentEmpty = (html: string) =>
   html.replace(/<[^>]*>/g, "").trim().length === 0 && !/<(img|hr|table)/.test(html);
@@ -180,6 +181,7 @@ function EmailListModal({
   );
 
   const currentPage = Math.min(page, totalPages);
+  const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
 
   const visibleContacts = contacts.slice(
     (currentPage - 1) * perPage,
@@ -250,25 +252,6 @@ function EmailListModal({
               </button>
             ))}
           </div>
-
-          <label className="mb-4 flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-            <select
-              value={perPage}
-              onChange={(event) => {
-                setPerPage(Number(event.target.value));
-                setPage(1);
-              }}
-              className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 dark:border-gray-800 dark:bg-gray-900"
-            >
-              {[10, 25, 50].map((size) => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </select>
-
-            entries per page
-          </label>
 
           <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800">
             <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-800">
@@ -356,7 +339,25 @@ function EmailListModal({
             of {contacts.length}
           </span>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+              Show
+              <select
+                value={perPage}
+                onChange={(event) => {
+                  setPerPage(Number(event.target.value));
+                  setPage(1);
+                }}
+                className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 dark:border-gray-800 dark:bg-gray-900"
+              >
+                {[5, 10, 25, 50].map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+              entries
+            </label>
             <button
               type="button"
               disabled={currentPage === 1}
@@ -365,7 +366,17 @@ function EmailListModal({
             >
               Previous
             </button>
-
+            {pageNumbers.map((pageNumber) => (
+              <button
+                key={pageNumber}
+                type="button"
+                onClick={() => setPage(pageNumber)}
+                aria-current={currentPage === pageNumber ? "page" : undefined}
+                className={`size-9 rounded-lg border text-sm ${currentPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-700 dark:border-gray-800 dark:text-gray-300"}`}
+              >
+                {pageNumber}
+              </button>
+            ))}
             <button
               type="button"
               disabled={currentPage === totalPages}
@@ -457,6 +468,23 @@ function ReportCampaignModal({
   report: EmailMarketingReport | null;
   onClose: () => void;
 }) {
+  const recipients = report?.recipients ?? [];
+  const [recipientsPage, setRecipientsPage] = useState(1);
+  const [recipientsPerPage, setRecipientsPerPage] = useState(5);
+  const recipientsTotalPages = Math.max(
+    1,
+    Math.ceil(recipients.length / recipientsPerPage),
+  );
+  const currentRecipientsPage = Math.min(recipientsPage, recipientsTotalPages);
+  const recipientPageNumbers = getVisiblePageNumbers(
+    currentRecipientsPage,
+    recipientsTotalPages,
+  );
+  const visibleRecipients = recipients.slice(
+    (currentRecipientsPage - 1) * recipientsPerPage,
+    currentRecipientsPage * recipientsPerPage,
+  );
+
   return (
     <div
       className="fixed inset-0 z-99999 flex items-center justify-center bg-gray-950/50 p-4"
@@ -505,7 +533,9 @@ function ReportCampaignModal({
         </div>
 
         <div className="border-t border-gray-200 px-6 py-5 dark:border-gray-800">
-          <h3 className="mb-3 text-sm font-semibold text-gray-800 dark:text-white/90">Recipient activity</h3>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold text-gray-800 dark:text-white/90">Recipient activity</h3>
+          </div>
           <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
             <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-800">
               <thead className="bg-gray-50 dark:bg-white/[0.03]">
@@ -516,7 +546,7 @@ function ReportCampaignModal({
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                {(report?.recipients ?? []).map((recipient) => (
+                {visibleRecipients.map((recipient) => (
                   <tr key={recipient.email}>
                     <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">{recipient.email}</td>
                     <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">{recipient.sent ? "Sent" : "Not sent"}</td>
@@ -524,9 +554,60 @@ function ReportCampaignModal({
                     <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">{recipient.clicks}</td>
                   </tr>
                 ))}
-                {!(report?.recipients.length) && <tr><td colSpan={4} className="px-4 py-8 text-center text-sm text-gray-500 dark:text-gray-400">No sent recipients to report yet.</td></tr>}
+                {!recipients.length && <tr><td colSpan={4} className="px-4 py-8 text-center text-sm text-gray-500 dark:text-gray-400">No sent recipients to report yet.</td></tr>}
               </tbody>
             </table>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm text-gray-500 dark:text-gray-400">
+            <span>
+              Showing {recipients.length ? (currentRecipientsPage - 1) * recipientsPerPage + 1 : 0} to{" "}
+              {Math.min(currentRecipientsPage * recipientsPerPage, recipients.length)} of {recipients.length}
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+                Show
+                <select
+                  value={recipientsPerPage}
+                  onChange={(event) => {
+                    setRecipientsPerPage(Number(event.target.value));
+                    setRecipientsPage(1);
+                  }}
+                  className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                >
+                  {[5, 10, 25, 50].map((size) => (
+                    <option key={size} value={size}>{size}</option>
+                  ))}
+                </select>
+                entries
+              </label>
+              <button
+                type="button"
+                disabled={currentRecipientsPage === 1}
+                onClick={() => setRecipientsPage(currentRecipientsPage - 1)}
+                className="h-9 rounded-lg border border-gray-200 px-3 text-sm disabled:opacity-40 dark:border-gray-800"
+              >
+                Previous
+              </button>
+              {recipientPageNumbers.map((pageNumber) => (
+                <button
+                  key={pageNumber}
+                  type="button"
+                  onClick={() => setRecipientsPage(pageNumber)}
+                  aria-current={currentRecipientsPage === pageNumber ? "page" : undefined}
+                  className={`size-9 rounded-lg border text-sm ${currentRecipientsPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-700 dark:border-gray-800 dark:text-gray-300"}`}
+                >
+                  {pageNumber}
+                </button>
+              ))}
+              <button
+                type="button"
+                disabled={currentRecipientsPage === recipientsTotalPages}
+                onClick={() => setRecipientsPage(currentRecipientsPage + 1)}
+                className="h-9 rounded-lg border border-gray-200 px-3 text-sm disabled:opacity-40 dark:border-gray-800"
+              >
+                Next
+              </button>
+            </div>
           </div>
         </div>
 
@@ -570,6 +651,8 @@ export default function EmailMarketing() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [pageError, setPageError] = useState("");
+  const [page, setPage] = useState(1);
+  const [entriesPerPage, setEntriesPerPage] = useState(5);
 
   const [campaignsByWorkspace, setCampaignsByWorkspace] =
     useState<Record<string, EmailCampaign[]>>({});
@@ -604,6 +687,14 @@ export default function EmailMarketing() {
       campaign.subject
         .toLowerCase()
         .includes(search.toLowerCase()),
+  );
+  const totalPages = Math.max(1, Math.ceil(filteredCampaigns.length / entriesPerPage));
+  const currentPage = Math.min(page, totalPages);
+  const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
+  const startIndex = (currentPage - 1) * entriesPerPage;
+  const visibleCampaigns = filteredCampaigns.slice(
+    startIndex,
+    startIndex + entriesPerPage,
   );
   const canEditCampaign = (campaign: EmailCampaign) =>
     canUpdate && (
@@ -890,33 +981,15 @@ export default function EmailMarketing() {
               <input
                 type="search"
                 value={search}
-                onChange={(event) =>
-                  setSearch(event.target.value)
-                }
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setPage(1);
+                }}
                 placeholder="Search emails"
                 className="h-11 w-full rounded-lg border border-gray-200 bg-transparent pl-9 pr-3 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-brand-300 focus:ring-2 focus:ring-brand-500/10 dark:border-gray-800 dark:text-white/90 dark:placeholder:text-gray-500"
               />
             </div>
 
-            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-              Show
-
-              <select className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 outline-none dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-300">
-                <option value="10">
-                  10
-                </option>
-
-                <option value="25">
-                  25
-                </option>
-
-                <option value="50">
-                  50
-                </option>
-              </select>
-
-              entries per page
-            </label>
           </div>
 
           {/* Table */}
@@ -940,14 +1013,14 @@ export default function EmailMarketing() {
               </thead>
 
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                {!isLoading && filteredCampaigns.map(
+                {!isLoading && visibleCampaigns.map(
                   (campaign, index) => (
                     <tr
                       key={campaign.id}
                       className="transition hover:bg-gray-50 dark:hover:bg-white/[0.02]"
                     >
                       <td className="px-3 py-4 text-sm text-gray-500 sm:px-5">
-                        {index + 1}
+                        {startIndex + index + 1}
                       </td>
 
                       <td className="px-3 py-4 sm:px-5">
@@ -1109,24 +1182,54 @@ export default function EmailMarketing() {
             <span>
               Showing{" "}
               <span className="font-medium text-gray-800 dark:text-white/90">
-                {filteredCampaigns.length}
+                {filteredCampaigns.length === 0 ? 0 : startIndex + 1} to{" "}
+                {Math.min(startIndex + entriesPerPage, filteredCampaigns.length)} of {filteredCampaigns.length}
               </span>{" "}
               campaigns
             </span>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+                Show
+                <select
+                  value={entriesPerPage}
+                  onChange={(event) => {
+                    setEntriesPerPage(Number(event.target.value));
+                    setPage(1);
+                  }}
+                  className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 outline-none dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-300"
+                >
+                  {[5, 10, 25, 50].map((size) => (
+                    <option key={size} value={size}>{size}</option>
+                  ))}
+                </select>
+                entries
+              </label>
               <button
                 type="button"
-                disabled
+                disabled={currentPage === 1}
+                onClick={() => setPage(currentPage - 1)}
                 className="inline-flex h-9 items-center gap-1 rounded-lg border border-gray-200 px-3 text-sm text-gray-500 transition disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-800"
               >
                 <ChevronLeft size={14} />
                 Previous
               </button>
+              {pageNumbers.map((pageNumber) => (
+                <button
+                  key={pageNumber}
+                  type="button"
+                  onClick={() => setPage(pageNumber)}
+                  aria-current={currentPage === pageNumber ? "page" : undefined}
+                  className={`size-9 rounded-lg border text-sm ${currentPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"}`}
+                >
+                  {pageNumber}
+                </button>
+              ))}
 
               <button
                 type="button"
-                disabled
+                disabled={currentPage === totalPages}
+                onClick={() => setPage(currentPage + 1)}
                 className="inline-flex h-9 items-center gap-1 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-800 dark:text-gray-300"
               >
                 Next

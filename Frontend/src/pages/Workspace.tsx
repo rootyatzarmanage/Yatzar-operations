@@ -19,6 +19,7 @@ import type {
 } from "@/api/workspaces";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { hasPermission, useAuth } from "@/context/AuthContext";
+import { getVisiblePageNumbers } from "@/utils/pagination";
 import { getEmployeeWorkspaceIds } from "@/utils/workspaceAccess";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
@@ -160,10 +161,7 @@ export default function Workspace() {
   const startIndex = (currentPage - 1) * entriesPerPage;
   const endIndex = startIndex + entriesPerPage;
   const paginatedWorkspaces = filteredWorkspaces.slice(startIndex, endIndex);
-  const pageNumbers = Array.from(
-    { length: totalPages },
-    (_, index) => index + 1,
-  );
+  const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
 
   // Selection is counted against the currently filtered list (all pages),
   // so the bulk bar and "Select all" always match what the search shows.
@@ -570,24 +568,6 @@ export default function Workspace() {
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 text-sm text-gray-500 dark:text-gray-400">
-              <label className="flex items-center gap-2">
-                Show
-                <select
-                  value={entriesPerPage}
-                  onChange={(event) => {
-                    setEntriesPerPage(Number(event.target.value));
-                    setPage(1);
-                  }}
-                  className="h-10 rounded-lg border border-gray-200 bg-transparent px-3 text-gray-700 dark:border-gray-800 dark:bg-gray-dark dark:text-gray-300"
-                >
-                  <option value={5}>5</option>
-                  <option value={10}>10</option>
-                  <option value={25}>25</option>
-                </select>
-                entries
-              </label>
-            </div>
           </div>
 
           {/* Bulk action bar */}
@@ -791,6 +771,22 @@ export default function Workspace() {
               </div>
             )}
             <div className="flex flex-wrap items-center justify-end gap-2">
+              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+                Show
+                <select
+                  value={entriesPerPage}
+                  onChange={(event) => {
+                    setEntriesPerPage(Number(event.target.value));
+                    setPage(1);
+                  }}
+                  className="h-10 rounded-lg border border-gray-200 bg-transparent px-3 text-gray-700 dark:border-gray-800 dark:bg-gray-dark dark:text-gray-300"
+                >
+                  <option value={5}>5</option>
+                  <option value={10}>10</option>
+                  <option value={25}>25</option>
+                </select>
+                entries
+              </label>
               <button
                 type="button"
                 disabled={currentPage === 1}

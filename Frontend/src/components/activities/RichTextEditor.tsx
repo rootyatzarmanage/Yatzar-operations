@@ -13,7 +13,7 @@ import {
   Image as ImageIcon, Video, Minus, Maximize2, Minimize2, Code2, HelpCircle, Highlighter,
 } from "lucide-react";
 import Swal from "sweetalert2";
-import EmailHtmlPreview from "@/components/common/EmailHtmlPreview";
+import EmailHtmlPreview from "@/components/activities/EmailHtmlPreview";
 
 const ResizableImage = Image.extend({
   addAttributes() {

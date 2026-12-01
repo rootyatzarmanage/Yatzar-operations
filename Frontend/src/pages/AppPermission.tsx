@@ -21,6 +21,7 @@ import {
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { hasPermission, useAuth } from "@/context/AuthContext";
+import { getVisiblePageNumbers } from "@/utils/pagination";
 
 type Permission = "create" | "view" | "update" | "delete";
 type PermissionMap = Record<string, Record<Permission, boolean>>;
@@ -88,6 +89,8 @@ export default function AppPermission() {
   const canDeleteRole = hasPermission(user, "App Permission", "delete");
   const [roles, setRoles] = useState<Role[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItem[]>(knownMenuItems);
+  const [menuPage, setMenuPage] = useState(1);
+  const [menuItemsPerPage, setMenuItemsPerPage] = useState(5);
   const [apiError, setApiError] = useState("");
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isReadOnly, setIsReadOnly] = useState(false);
@@ -97,9 +100,19 @@ export default function AppPermission() {
   const [deleteTarget, setDeleteTarget] = useState<Role | null>(null);
   const [roleName, setRoleName] = useState("");
   const [roleSearch, setRoleSearch] = useState("");
+  const [rolesPage, setRolesPage] = useState(1);
+  const [rolesPerPage, setRolesPerPage] = useState(5);
   const [permissions, setPermissions] =
     useState<PermissionMap>(createPermissions());
   const editingRole = roles.find((role) => role.id === editingRoleId);
+  const menuTotalPages = Math.max(1, Math.ceil(menuItems.length / menuItemsPerPage));
+  const currentMenuPage = Math.min(menuPage, menuTotalPages);
+  const menuPageNumbers = getVisiblePageNumbers(currentMenuPage, menuTotalPages);
+  const menuStartIndex = (currentMenuPage - 1) * menuItemsPerPage;
+  const visibleMenuItems = menuItems.slice(
+    menuStartIndex,
+    menuStartIndex + menuItemsPerPage,
+  );
 
   const roleFromApi = (record: RoleRecord, menuCatalog: MenuItem[]): Role => {
     const mappedPermissions = createPermissions(false, menuCatalog);
@@ -242,6 +255,14 @@ export default function AppPermission() {
   const filteredRoles = roles
     .filter((role) => role.name.toLowerCase().includes(roleSearch.toLowerCase()))
     .sort((first, second) => first.name.localeCompare(second.name));
+  const rolesTotalPages = Math.max(1, Math.ceil(filteredRoles.length / rolesPerPage));
+  const currentRolesPage = Math.min(rolesPage, rolesTotalPages);
+  const rolePageNumbers = getVisiblePageNumbers(currentRolesPage, rolesTotalPages);
+  const rolesStartIndex = (currentRolesPage - 1) * rolesPerPage;
+  const visibleRoles = filteredRoles.slice(
+    rolesStartIndex,
+    rolesStartIndex + rolesPerPage,
+  );
 
   return (
     <>
@@ -317,7 +338,7 @@ export default function AppPermission() {
                   </tr>
                 </thead>
                 <tbody>
-                  {menuItems.map(({ name, icon: Icon }) => (
+                  {visibleMenuItems.map(({ name, icon: Icon }) => (
                     <tr
                       key={name}
                       className="border-b border-gray-100 last:border-0 dark:border-gray-800/80"
@@ -354,6 +375,34 @@ export default function AppPermission() {
                 </tbody>
               </table>
             </div>
+            <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 px-5 py-4 text-sm text-gray-500 dark:border-gray-800 dark:text-gray-400">
+              <span>
+                Showing {menuItems.length ? menuStartIndex + 1 : 0} to {Math.min(menuStartIndex + menuItemsPerPage, menuItems.length)} of {menuItems.length} menu items
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+                  Show
+                  <select
+                    value={menuItemsPerPage}
+                    onChange={(event) => {
+                      setMenuItemsPerPage(Number(event.target.value));
+                      setMenuPage(1);
+                    }}
+                    className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                  >
+                    {[5, 10, 25, 50].map((size) => <option key={size} value={size}>{size}</option>)}
+                  </select>
+                  entries
+                </label>
+                <button type="button" disabled={currentMenuPage === 1} onClick={() => setMenuPage(currentMenuPage - 1)} className="h-9 rounded-lg border border-gray-200 px-3 text-sm disabled:opacity-40 dark:border-gray-800">Previous</button>
+                {menuPageNumbers.map((pageNumber) => (
+                  <button key={pageNumber} type="button" onClick={() => setMenuPage(pageNumber)} aria-current={currentMenuPage === pageNumber ? "page" : undefined} className={`size-9 rounded-lg border text-sm ${currentMenuPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"}`}>
+                    {pageNumber}
+                  </button>
+                ))}
+                <button type="button" disabled={currentMenuPage === menuTotalPages} onClick={() => setMenuPage(currentMenuPage + 1)} className="h-9 rounded-lg border border-gray-200 px-3 text-sm disabled:opacity-40 dark:border-gray-800">Next</button>
+              </div>
+            </footer>
           </section>
         )}
 
@@ -377,10 +426,10 @@ export default function AppPermission() {
                 Create role
               </button>}
             </div>
-            <div className="p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
               <input
                 value={roleSearch}
-                onChange={(event) => setRoleSearch(event.target.value)}
+                onChange={(event) => { setRoleSearch(event.target.value); setRolesPage(1); }}
                 className={`${tableInputClass} max-w-md`}
                 placeholder="Search roles"
                 aria-label="Search roles"
@@ -396,7 +445,7 @@ export default function AppPermission() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                  {filteredRoles.map((role) => {
+                  {visibleRoles.map((role) => {
                     const enabled = Object.values(role.permissions)
                       .flatMap((menu) => Object.values(menu))
                       .filter(Boolean).length;
@@ -435,6 +484,31 @@ export default function AppPermission() {
                 </tbody>
               </table>
             </div>
+            <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 px-4 py-4 text-sm text-gray-500 sm:px-5 dark:border-gray-800 dark:text-gray-400">
+              <span>
+                Showing {filteredRoles.length ? rolesStartIndex + 1 : 0} to {Math.min(rolesStartIndex + rolesPerPage, filteredRoles.length)} of {filteredRoles.length} roles
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+                  Show
+                  <select
+                    value={rolesPerPage}
+                    onChange={(event) => { setRolesPerPage(Number(event.target.value)); setRolesPage(1); }}
+                    className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                  >
+                    {[5, 10, 25, 50].map((size) => <option key={size} value={size}>{size}</option>)}
+                  </select>
+                  entries
+                </label>
+                <button type="button" disabled={currentRolesPage === 1} onClick={() => setRolesPage(currentRolesPage - 1)} className="h-9 rounded-lg border border-gray-200 px-3 text-sm disabled:opacity-40 dark:border-gray-800">Previous</button>
+                {rolePageNumbers.map((pageNumber) => (
+                  <button key={pageNumber} type="button" onClick={() => setRolesPage(pageNumber)} aria-current={currentRolesPage === pageNumber ? "page" : undefined} className={`size-9 rounded-lg border text-sm ${currentRolesPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"}`}>
+                    {pageNumber}
+                  </button>
+                ))}
+                <button type="button" disabled={currentRolesPage === rolesTotalPages} onClick={() => setRolesPage(currentRolesPage + 1)} className="h-9 rounded-lg border border-gray-200 px-3 text-sm disabled:opacity-40 dark:border-gray-800">Next</button>
+              </div>
+            </footer>
           </section>
         )}
       </div>
