@@ -15,6 +15,7 @@ import {
   getEmployeeWorkspaceIds,
   setEmployeeWorkspaceIds,
 } from "@/utils/workspaceAccess";
+import { getVisiblePageNumbers } from "@/utils/pagination";
 import { listCountries, listDistricts, listStates } from "@/api/locations";
 import {
   saveEmployeeDraft,
@@ -890,6 +891,7 @@ export default function Teams() {
     return sortDirection === "asc" ? comparison : -comparison;
   });
   const totalPages = Math.max(1, Math.ceil(sortedTeams.length / pageSize));
+  const pageNumbers = getVisiblePageNumbers(page, totalPages);
   const pagedTeams = sortedTeams.slice((page - 1) * pageSize, page * pageSize);
   const allVisibleSelected =
     pagedTeams.length > 0 &&
@@ -1591,19 +1593,17 @@ export default function Teams() {
               >
                 Previous
               </button>
-              {Array.from({ length: totalPages }, (_, index) => index + 1).map(
-                (pageNumber) => (
-                  <button
-                    key={pageNumber}
-                    type="button"
-                    onClick={() => setPage(pageNumber)}
-                    className={`size-9 rounded-lg border text-sm font-medium ${page === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-white/5"}`}
-                    aria-current={page === pageNumber ? "page" : undefined}
-                  >
-                    {pageNumber}
-                  </button>
-                ),
-              )}
+              {pageNumbers.map((pageNumber) => (
+                <button
+                  key={pageNumber}
+                  type="button"
+                  onClick={() => setPage(pageNumber)}
+                  className={`size-9 rounded-lg border text-sm font-medium ${page === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-white/5"}`}
+                  aria-current={page === pageNumber ? "page" : undefined}
+                >
+                  {pageNumber}
+                </button>
+              ))}
               <button
                 type="button"
                 disabled={page === totalPages}

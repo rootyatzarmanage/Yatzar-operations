@@ -25,6 +25,7 @@ import RecordView from "@/components/records/RecordView";
 import SpreadsheetBulkImport, { type SpreadsheetImportField } from "@/components/records/SpreadsheetBulkImport";
 import type { EmbedProps } from "@/components/records/embed";
 import { hasPermission, useAuth } from "@/context/AuthContext";
+import { getVisiblePageNumbers } from "@/utils/pagination";
 import { getEmployeeWorkspaceIds } from "@/utils/workspaceAccess";
 import { ChevronDown, FileText, Plus, Zap } from "lucide-react";
 import {
@@ -394,10 +395,7 @@ useClickOutside(addMenuRef, () => setAddMenuOpen(false));
     startIndex,
     startIndex + entriesPerPage,
   );
-  const pageNumbers = Array.from(
-    { length: totalPages },
-    (_, index) => index + 1,
-  );
+  const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
   const allPageSelected =
     paginatedContacts.length > 0 &&
     paginatedContacts.every(({ contact }) => selectedIds.includes(contact.id));

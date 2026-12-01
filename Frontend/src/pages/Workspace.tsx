@@ -19,6 +19,7 @@ import type {
 } from "@/api/workspaces";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { hasPermission, useAuth } from "@/context/AuthContext";
+import { getVisiblePageNumbers } from "@/utils/pagination";
 import { getEmployeeWorkspaceIds } from "@/utils/workspaceAccess";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
@@ -160,10 +161,7 @@ export default function Workspace() {
   const startIndex = (currentPage - 1) * entriesPerPage;
   const endIndex = startIndex + entriesPerPage;
   const paginatedWorkspaces = filteredWorkspaces.slice(startIndex, endIndex);
-  const pageNumbers = Array.from(
-    { length: totalPages },
-    (_, index) => index + 1,
-  );
+  const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
 
   // Selection is counted against the currently filtered list (all pages),
   // so the bulk bar and "Select all" always match what the search shows.
