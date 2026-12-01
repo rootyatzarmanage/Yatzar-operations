@@ -423,7 +423,11 @@ function ViewCampaignModal({
         </div>
 
         <div className="p-4 sm:p-6">
-          <EmailHtmlPreview content={campaign.content} height="h-[70vh] min-h-[420px]" />
+          <EmailHtmlPreview
+            content={campaign.content}
+            height="h-[70vh] min-h-[420px]"
+            showNavigationControls
+          />
         </div>
 
         <div className="flex justify-end border-t border-gray-200 px-6 py-4 dark:border-gray-800">
@@ -677,6 +681,8 @@ export default function EmailMarketing() {
         else await createEmailMarketingCampaign(payload);
       } else if (replicateCampaign) {
         await updateEmailMarketingCampaign(replicateCampaign.id, payload, saveAsDraft);
+      } else if (saveAsDraft) {
+        await createEmailMarketingCampaignDraft(payload);
       } else {
         await createEmailMarketingCampaign(payload);
       }
@@ -1417,7 +1423,7 @@ function EmailCampaignForm({
 
         {/* Form + Preview */}
 
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(340px,0.9fr)]">
+        <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(340px,0.9fr)]">
           <form
             onSubmit={handleSubmit}
             className="rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark"
@@ -1684,16 +1690,6 @@ function EmailCampaignForm({
             {/* Buttons */}
 
             <div className="mt-6 flex justify-end gap-3">
-  {isEditing && (
-    <button
-      type="button"
-      onClick={() => void handleSubmit(undefined, true)}
-      disabled={isSaving}
-      className="rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-white/[0.03]"
-    >
-      Save draft
-    </button>
-  )}
   {!isEditing && (
     <button
       type="button"
@@ -1715,6 +1711,15 @@ function EmailCampaignForm({
   )}
 
   <button
+    type="button"
+    onClick={() => void handleSubmit(undefined, true)}
+    disabled={isSaving}
+    className="rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-wait disabled:opacity-60 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-white/[0.03]"
+  >
+    {isSaving ? "Saving draft…" : "Save as draft"}
+  </button>
+
+  <button
     type="submit"
     disabled={isSaving}
     className="rounded-lg bg-success-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-success-700 disabled:cursor-wait disabled:opacity-60"
@@ -1726,13 +1731,13 @@ function EmailCampaignForm({
 
           {/* Preview */}
 
-          <section className="rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
+          <section className="min-w-0 rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
             <h2 className="border-b border-gray-200 pb-5 text-center text-lg font-semibold text-gray-800 dark:border-gray-800 dark:text-white/90">
               Preview
             </h2>
 
-            <div className="mt-5 overflow-x-auto rounded-xl bg-gray-100 p-3 sm:p-5 dark:bg-white/[0.03]">
-              <article className="mx-auto min-h-64 w-full max-w-lg overflow-hidden bg-white p-4 text-sm text-gray-600 sm:p-7 dark:bg-gray-900 dark:text-gray-300">
+            <div className="mt-5 min-w-0 overflow-x-hidden rounded-xl bg-gray-100 p-3 sm:p-5 dark:bg-white/[0.03]">
+              <article className="mx-auto min-h-64 w-full min-w-0 max-w-lg overflow-hidden bg-white p-4 text-sm text-gray-600 sm:p-7 dark:bg-gray-900 dark:text-gray-300">
                 <h3 className="mb-6 text-center font-semibold">
                   {campaignName ||
                     "Campaign preview"}
@@ -1741,7 +1746,7 @@ function EmailCampaignForm({
                 {isContentEmpty(content) ? (
                   <p>Your email content will appear here.</p>
                 ) : (
-                  <EmailHtmlPreview content={content} />
+                  <EmailHtmlPreview content={content} fitToWidth showNavigationControls />
                 )}
               </article>
             </div>
