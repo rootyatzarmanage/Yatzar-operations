@@ -4,7 +4,7 @@ import logging
 from uuid import UUID
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, File, Query, UploadFile, status
 from fastapi.responses import RedirectResponse, Response
 
 from yo.core.database import DatabaseSession
@@ -15,6 +15,7 @@ from yo.core.exceptions import AppException
 from yo.repositories.email_marketing import EmailMarketingRepository
 from yo.services.email_marketing import EmailMarketingService
 from yo.services.role import RoleService
+from yo.services.email_images import EmailImageService
 
 from yo.schemas.requests.email_marketing import (
     EmailMarketingCreateRequest,
@@ -38,6 +39,31 @@ router = APIRouter(
     prefix="/email-marketing",
     tags=["Email Marketing"],
 )
+
+@router.get("/images", response_model=SuccessResponse[list[dict[str, str]]])
+async def list_email_images(session: DatabaseSession, current_user: CurrentUser):
+    await RoleService(session).check_permission(current_user, "emailMarketing", "view")
+    return SuccessResponse(data=await EmailImageService(current_user.id).list_images())
+
+
+@router.post("/images", status_code=status.HTTP_201_CREATED)
+async def upload_email_image(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    file: UploadFile = File(...),
+):
+    await RoleService(session).check_permission(current_user, "emailMarketing", "create")
+    return SuccessResponse(
+        message="Image uploaded successfully",
+        data=await EmailImageService(current_user.id).upload(file),
+    )
+
+
+@router.delete("/images/{filename}")
+async def delete_email_image(filename: str, session: DatabaseSession, current_user: CurrentUser):
+    await RoleService(session).check_permission(current_user, "emailMarketing", "delete")
+    await EmailImageService(current_user.id).delete(filename)
+    return SuccessResponse(message="Image deleted successfully", data={"deleted": filename})
 
 TRANSPARENT_GIF = base64.b64decode(
     "R0lGODlhAQABAIAAAAAAAP///"

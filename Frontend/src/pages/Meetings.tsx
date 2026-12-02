@@ -123,11 +123,17 @@ function formatDateTime(value: string) {
 }
 
 function toFormDateTime(value: string) {
-  return value ? value.slice(0, 16) : "";
+  if (!value) return "";
+  if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return value.slice(0, 16);
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value.slice(0, 16);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function toApiDateTime(value: string, allDay: boolean) {
-  return allDay ? `${value.slice(0, 10)}T00:00:00` : value;
+  const localDateTime = allDay ? `${value.slice(0, 10)}T00:00` : value;
+  const date = new Date(localDateTime);
+  return Number.isNaN(date.getTime()) ? localDateTime : date.toISOString();
 }
 
 export default function Meetings({ embed }: EmbedProps = {}) {
@@ -164,6 +170,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
   const [pickerTagId, setPickerTagId] = useState("");
 
   useEffect(() => {
+    let active = true;
     setPeople([]);
     setMeetings([]);
     const fail =
@@ -173,9 +180,12 @@ export default function Meetings({ embed }: EmbedProps = {}) {
           error instanceof Error ? error.message : `Unable to load ${label}.`,
         );
 
-    void listContacts()
-      .then((items) =>
-        items.map<Person>((c) => ({
+    const peoplePromise = Promise.all([
+      listContacts().catch((error: unknown) => { fail("contacts")(error); return []; }),
+      listLeads().catch((error: unknown) => { fail("leads")(error); return []; }),
+      listCustomers().catch((error: unknown) => { fail("customers")(error); return []; }),
+    ]).then(([contacts, leads, customers]) => [
+      ...contacts.map<Person>((c) => ({
           key: `contact:${c.id}`,
           type: "contact",
           name:
@@ -185,18 +195,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
           email: c.email ?? "",
           tagId: c.tag_id,
         })),
-      )
-      .then((items) =>
-        setPeople((cur) => [
-          ...cur.filter((p) => p.type !== "contact"),
-          ...items,
-        ]),
-      )
-      .catch(fail("contacts"));
-
-    void listLeads()
-      .then((items) =>
-        items.map<Person>((r) => ({
+      ...leads.map<Person>((r) => ({
           key: `lead:${r.id}`,
           type: "lead",
           name:
@@ -206,18 +205,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
           email: String(r.email ?? ""),
           tagId: String(r.tagId ?? "") || null,
         })),
-      )
-      .then((items) =>
-        setPeople((cur) => [
-          ...cur.filter((p) => p.type !== "lead"),
-          ...items,
-        ]),
-      )
-      .catch(fail("leads"));
-
-    void listCustomers()
-      .then((items) =>
-        items.map<Person>((r) => ({
+      ...customers.map<Person>((r) => ({
           key: `customer:${r.id}`,
           type: "customer",
           name:
@@ -227,20 +215,18 @@ export default function Meetings({ embed }: EmbedProps = {}) {
           email: String(r.email ?? ""),
           tagId: String(r.tagId ?? "") || null,
         })),
-      )
-      .then((items) =>
-        setPeople((cur) => [
-          ...cur.filter((p) => p.type !== "customer"),
-          ...items,
-        ]),
-      )
-      .catch(fail("customers"));
+    ]);
+    void peoplePromise.then((availablePeople) => {
+      if (!active) return;
+      setPeople(availablePeople);
+      return listMeetings({ page: 1, perPage: 100 })
+        .then((result) => {
+          if (active) setMeetings(result.items.map((meeting) => fromApiMeeting(meeting, availablePeople)));
+        })
+        .catch(fail("meetings"));
+    });
 
-    void listMeetings({ page: 1, perPage: 100 })
-      .then((result) =>
-        setMeetings(result.items.map((meeting) => fromApiMeeting(meeting, []))),
-      )
-      .catch(fail("meetings"));
+    return () => { active = false; };
   }, [currentWorkspace?.id]);
 
   useEffect(() => { void listTags().then(setTags).catch(() => setTags([])); }, [currentWorkspace?.id]);
@@ -267,7 +253,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
           person ?? {
             key,
             type: participant.type,
-            name: `Unknown ${sourceLabels[participant.type].toLowerCase()}`,
+            name: `Unavailable ${sourceLabels[participant.type].toLowerCase()} (${participant.id.slice(0, 8)})`,
             email: "",
           }
         );

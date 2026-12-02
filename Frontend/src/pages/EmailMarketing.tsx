@@ -10,6 +10,7 @@ import {
   getEmailMarketingCampaign,
   getEmailMarketingReport,
   listEmailMarketingCampaigns,
+  uploadEmailImage,
   updateEmailMarketingCampaign,
   type EmailMarketingCampaign as ApiEmailCampaign,
   type EmailMarketingCreatePayload,
@@ -1793,7 +1794,7 @@ function EmailCampaignForm({
 
             <div className="mt-5">
               <span className={labelClass}>Content</span>
-              <RichTextEditor value={content} onChange={setContent} />
+              <RichTextEditor value={content} onChange={setContent} onUploadImage={async (file) => (await uploadEmailImage(file)).url} />
             </div>
 
             <label className="mt-5 block">

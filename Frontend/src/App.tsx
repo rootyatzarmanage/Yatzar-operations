@@ -18,6 +18,7 @@ import Meetings from "./pages/Meetings";
 import Calls from "./pages/Calls";
 import Calendar from "./pages/Calendar";
 import EmailMarketing from "./pages/EmailMarketing";
+import EmailImages from "./pages/EmailImages";
 import Campaign from "./pages/Campaigns";
 import EventWebinar from "./pages/EventWebinar";
 import ControlPanel from "./pages/ControlPanel";
@@ -203,6 +204,7 @@ export default function App() {
               <Route path="calls" element={<PermissionRoute menu="Calls"><Calls /></PermissionRoute>} />
               <Route path="calendar" element={<PermissionRoute menu={["Tasks", "Meetings", "Calls", "Event Webinar"]}><Calendar /></PermissionRoute>} />
               <Route path="email-marketing" element={<PermissionRoute menu="Email Marketing"><EmailMarketing /></PermissionRoute>} />
+              <Route path="email-marketing/images" element={<PermissionRoute menu="Email Marketing"><EmailImages /></PermissionRoute>} />
               <Route path="campaigns" element={<PermissionRoute menu="Campaigns"><Campaign /></PermissionRoute>} />
               <Route path="event-webinar" element={<PermissionRoute menu="Event Webinar"><EventWebinar /></PermissionRoute>} />
               <Route path="tags" element={<MenuPermissionRoute menu="Tags" requireWorkspace><Tags /></MenuPermissionRoute>} />

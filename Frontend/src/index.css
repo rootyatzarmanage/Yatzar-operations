@@ -312,7 +312,7 @@
 .email-editor h3, .email-content h3 { font-size: 1.15rem; font-weight: 700; }
 .email-editor a, .email-content a { color: #465fff; text-decoration: underline; }
 .email-editor img, .email-content img { max-width: 100%; height: auto; }
-.email-editor img { display: inline-block; min-width: 24px; min-height: 24px; resize: both; overflow: auto; cursor: nwse-resize; }
+.email-editor img { display: inline-block; min-width: 24px; min-height: 24px; resize: both; overflow: auto; cursor: grab; }
 .email-editor img.ProseMirror-selectednode { outline: 2px solid #465fff; outline-offset: 2px; }
 .email-content { max-width: 100%; overflow-wrap: anywhere; }
 .email-content table { width: 100% !important; max-width: 100% !important; table-layout: fixed; }

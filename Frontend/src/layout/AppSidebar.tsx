@@ -53,6 +53,7 @@ function permissionMenuForPath(path: string): string | null {
     "/calls": "Calls",
     "/campaigns": "Campaigns",
     "/email-marketing": "Email Marketing",
+    "/email-marketing/images": "Email Marketing",
     "/event-webinar": "Event Webinar",
   };
   return menuByPath[workspacePath] ?? menuByPath[path] ?? null;
@@ -136,6 +137,7 @@ const workspaceNavItems: NavItem[] = [
     subItems: [
       { name: "Campaigns", path: "/campaigns" },
       { name: "Email marketing", path: "/email-marketing" },
+      { name: "Image Upload", path: "/email-marketing/images" },
       { name: "Event webinar", path: "/event-webinar" },
     ],
   },
@@ -206,6 +208,12 @@ const AppSidebar: React.FC = () => {
   const isActive = useCallback(
     (path: string) => location.pathname === path || location.pathname.startsWith(`${path}/`),
     [location.pathname],
+  );
+  const isActiveSubItem = useCallback(
+    (path: string) => path.replace(/^\/workspace\/[^/]+/, "") === "/email-marketing"
+      ? location.pathname === path
+      : isActive(path),
+    [isActive, location.pathname],
   );
 
   useEffect(() => {
@@ -365,7 +373,7 @@ const AppSidebar: React.FC = () => {
                       to={subItem.path}
                       target={subItem.target}
                       className={`menu-dropdown-item ${
-                        isActive(subItem.path)
+                        isActiveSubItem(subItem.path)
                           ? "menu-dropdown-item-active"
                           : "menu-dropdown-item-inactive"
                       }`}
@@ -378,7 +386,7 @@ const AppSidebar: React.FC = () => {
                         {subItem.new && (
                           <span
                             className={`ms-auto ${
-                              isActive(subItem.path)
+                              isActiveSubItem(subItem.path)
                                 ? "menu-dropdown-badge-active"
                                 : "menu-dropdown-badge-inactive"
                             } menu-dropdown-badge`}
@@ -389,7 +397,7 @@ const AppSidebar: React.FC = () => {
                         {subItem.pro && (
                           <span
                             className={`ms-auto ${
-                              isActive(subItem.path)
+                              isActiveSubItem(subItem.path)
                                 ? "menu-dropdown-badge-pro-active"
                                 : "menu-dropdown-badge-pro-inactive"
                             } menu-dropdown-badge-pro`}
