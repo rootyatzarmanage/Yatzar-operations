@@ -4,7 +4,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import select, or_
 
 from yo.core.auth.dependencies import CurrentUser
 from yo.core.config import settings
@@ -37,6 +37,7 @@ async def calendar_overview(
     counts = defaultdict(lambda: {"task_count": 0, "meeting_count": 0, "call_count": 0})
     tasks = await session.scalars(select(Task).where(
         Task.workspace_id.in_(ids), Task.deleted_at.is_(None),
+        or_(Task.task_owner_id == current_user.id, Task.assigned_to == current_user.id),
         Task.due_date >= date_from, Task.due_date <= date_to,
     ))
     for task in tasks:

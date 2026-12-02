@@ -5,6 +5,7 @@ import { getCurrentUser, loginRequest, logoutRequest, getAuthToken, setAuthToken
 type AuthContextValue = {
   user: AuthUser | null;
   isLoading: boolean;
+  refreshUser: () => Promise<void>;
   signIn: (identifier: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
 };
@@ -82,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, isLoading, refreshUser, signIn, signOut }}>
       {children}
     </AuthContext.Provider>
   );

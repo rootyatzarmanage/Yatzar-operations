@@ -1,6 +1,8 @@
 from contextlib import asynccontextmanager
 import asyncio
 import logging
+import re
+from uuid import UUID
 
 from yo.core.logging_config import configure_logging
 
@@ -24,6 +26,7 @@ from fastapi.responses import FileResponse
 from yo.core.auth.dependencies import CurrentUser
 from yo.core.database import DatabaseSession
 from yo.models.contact import Contact
+from yo.models.employee import Employee
 from yo.repositories.contact import ContactRepository
 from yo.repositories.workspace import WorkspaceRepository
 from yo.services.role import RoleService
@@ -64,6 +67,17 @@ app = FastAPI(
 )
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 
+@app.get("/storage/teams/{owner_id}/uploads/{filename}", include_in_schema=False)
+async def public_email_image(owner_id: UUID, filename: str):
+    if not re.fullmatch(r"image-[0-9a-fA-F-]{36}\.(jpg|png|gif|webp)", filename):
+        raise AppException("Image not found.", 404)
+    directory = (STORAGE_DIR / "teams" / str(owner_id) / "uploads").resolve()
+    destination = (directory / filename).resolve()
+    if not destination.is_relative_to(directory) or not destination.is_file():
+        raise AppException("Image not found.", 404)
+    return FileResponse(destination, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
 @app.get("/storage/{file_path:path}", include_in_schema=False)
 async def contact_image(file_path: str, session: DatabaseSession, current_user: CurrentUser):
     destination = (STORAGE_DIR / file_path).resolve()
@@ -77,9 +91,22 @@ async def contact_image(file_path: str, session: DatabaseSession, current_user: 
         workspace_id = await WorkspaceRepository(session).get_id_by_image(
             f"storage/{file_path}", current_user.id,
         )
-        if workspace_id is None:
-            raise AppException("Image not found.", 404)
-        await RoleService(session).check_permission(current_user, "workspace", "view")
+        if workspace_id is not None:
+            await RoleService(session).check_permission(current_user, "workspace", "view")
+        else:
+            employee_file = f"storage/{file_path}"
+            employee_result = await session.execute(select(Employee.id, Employee.user_id).where(
+                Employee.deleted_at.is_(None),
+                (Employee.photo == employee_file)
+                | (Employee.resume_file == employee_file)
+                | (Employee.offer_letter_file == employee_file)
+                | (Employee.id_proof_file == employee_file),
+            ).limit(1))
+            employee = employee_result.first()
+            if employee is None:
+                raise AppException("Image not found.", 404)
+            if employee.user_id != current_user.id:
+                await RoleService(session).check_permission(current_user, "teams", "view")
     return FileResponse(destination, headers={"Cache-Control": "private, no-store"})
 
 

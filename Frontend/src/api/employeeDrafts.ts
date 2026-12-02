@@ -9,18 +9,28 @@ export type EmployeeDraft = {
 export function listEmployeeDrafts(): Promise<EmployeeDraft[]> {
   return request<{ items: Array<Record<string, unknown>> }>("/employees/drafts").then(
     ({ items }) =>
-      items.map((item) => ({
-        id: String(item.id),
-        data: Object.fromEntries(
+      items.map((item) => {
+        const data = Object.fromEntries(
           Object.entries(item).filter(
             ([key, value]) =>
               !["id", "updated_at", "created_at", "status"].includes(key) &&
               value !== null &&
               value !== undefined,
           ),
-        ) as Record<string, string>,
-        updated_at: String(item.updated_at ?? ""),
-      })),
+        ) as Record<string, string>;
+        const workspaces = item.workspaces;
+        if (Array.isArray(workspaces)) {
+          data.workspace_ids = workspaces
+            .map((workspace) => String((workspace as { id?: string }).id ?? ""))
+            .filter(Boolean)
+            .join(",");
+        }
+        return {
+          id: String(item.id),
+          data,
+          updated_at: String(item.updated_at ?? ""),
+        };
+      }),
   );
 }
 
@@ -28,8 +38,6 @@ export function saveEmployeeDraft(
   data: Record<string, string>,
   draftId?: string,
 ): Promise<{ id: string; data: Record<string, string> }> {
-  // Drafts are created through POST /employees/draft. PUT /employees/{id}
-  // is the saved-employee update route, not a draft update route.
   const draftFields = new Set([
     "employee_name",
     "display_name",
@@ -86,13 +94,11 @@ export function saveEmployeeDraft(
       .filter(Boolean);
   }
 
-  return request<Record<string, unknown>>("/employees/draft", {
-    method: "POST",
+  const path = draftId ? `/employees/${draftId}` : "/employees/draft";
+  return request<Record<string, unknown>>(path, {
+    method: draftId ? "PUT" : "POST",
     body: JSON.stringify(payload),
-  }).then(async (item) => {
-    // The backend has no draft-update route, so replace an existing draft only
-    // after the new draft has been created successfully.
-    if (draftId) await deleteEmployeeDraft(draftId).catch(() => {});
+  }).then((item) => {
     return { id: String(item.id), data };
   });
 }

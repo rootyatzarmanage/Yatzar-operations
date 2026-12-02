@@ -22,7 +22,11 @@ import { addContactToLeads } from "@/api/leads";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import RecordView from "@/components/records/RecordView";
-import SpreadsheetBulkImport, { type SpreadsheetImportField } from "@/components/records/SpreadsheetBulkImport";
+import SpreadsheetBulkImport, {
+  SpreadsheetImportSummaryView,
+  type SpreadsheetImportField,
+  type SpreadsheetImportSummary,
+} from "@/components/records/SpreadsheetBulkImport";
 import type { EmbedProps } from "@/components/records/embed";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
@@ -206,6 +210,7 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const { t } = useTranslation();
   const { currentWorkspace } = useWorkspace();
   const [contacts, setContacts] = useState<LocalContact[]>([]);
+  const [contactImportSummary, setContactImportSummary] = useState<SpreadsheetImportSummary | null>(null);
   const [leadSources, setLeadSources] = useState<string[]>(defaultLeadSources);
   const [tags, setTags] = useState<Tag[]>([]);
   const [, setLeadSourcesLoading] = useState(true);
@@ -229,6 +234,7 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [bulkDeleteIds, setBulkDeleteIds] = useState<string[] | null>(null);
   const [moveRequest, setMoveRequest] = useState<{
     id: string;
     to: MoveTarget;
@@ -956,19 +962,19 @@ const clearSelection = () => {
   setSelectedIds([]);
 };
 
-const handleBulkDelete = async () => {
+const requestBulkDelete = () => {
   if (!canDelete) return;
   const idsToDelete = selectedIds.filter((id) =>
     contacts.some((contact) => contact.id === id)
   );
 
   if (idsToDelete.length === 0 || isSaving) return;
+  setBulkDeleteIds(idsToDelete);
+};
 
-  const confirmed = window.confirm(
-    `Are you sure you want to delete ${idsToDelete.length} selected contact(s)?`
-  );
-
-  if (!confirmed) return;
+const confirmBulkDelete = async () => {
+  if (!canDelete || !bulkDeleteIds?.length || isSaving) return;
+  const idsToDelete = bulkDeleteIds;
 
   setIsSaving(true);
   setPageError("");
@@ -986,7 +992,9 @@ const handleBulkDelete = async () => {
     );
 
     setNotice(`${result.deleted} contact(s) deleted successfully.`);
+    setBulkDeleteIds(null);
   } catch (error) {
+    setBulkDeleteIds(null);
     setPageError(
       error instanceof Error
         ? error.message
@@ -1069,20 +1077,21 @@ const handleBulkTag = async () => {
               label="Contact"
               fileName="contacts"
               fields={contactBulkImportFields}
+              showSummary={false}
+              onSummaryChange={setContactImportSummary}
               onImportRow={async (row) => {
                 const values = { ...emptyForm, ...row, workspace: currentWorkspace?.id ?? "" } as ContactFields;
-                const created = fromApiContact(await createContact({
+                await createContact({
                   ...toContactPayload(values),
                   tag_name: String(row.tagName ?? "").trim() || null,
-                }));
-                setContacts((current) => [created, ...current]);
-                setPage(1);
+                });
               }}
               onImportComplete={async () => {
                 const items = (await listContacts()).map(fromApiContact);
                 setContacts(currentWorkspace
                   ? items.filter((contact) => contact.workspace === currentWorkspace.id)
                   : items);
+                setPage(1);
               }}
             />}
             {canCreate && currentWorkspace?.id && <div ref={addMenuRef} className="relative">
@@ -1151,7 +1160,7 @@ const handleBulkTag = async () => {
 
       <button
         type="button"
-        onClick={() => void handleBulkDelete()}
+        onClick={requestBulkDelete}
         disabled={isSaving}
         className="h-10 rounded-lg bg-red-600 px-4 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
       >
@@ -1381,6 +1390,11 @@ const handleBulkTag = async () => {
               : "No contacts match your search."}
           </div>
         )}
+        {contactImportSummary && (
+          <div className="border-t border-gray-200 p-4 sm:p-5 dark:border-gray-800">
+            <SpreadsheetImportSummaryView summary={contactImportSummary} label="Contact" />
+          </div>
+        )}
         </section>
       )}
 
@@ -1399,7 +1413,7 @@ const handleBulkTag = async () => {
           <form onSubmit={reviewQuickRows}>
             <div className="space-y-4 p-5 sm:p-6">
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300" htmlFor="quick-contact-lines">Email, first name <span className="font-normal text-gray-500">(one contact per line)</span></label>
-              <textarea id="quick-contact-lines" value={quickText} onChange={(event) => setQuickText(event.target.value)} rows={8} placeholder={"janesh@gmail.com, janesh\njustin@gmail.com, justin"} className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-3 font-mono text-sm text-gray-700 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-2 focus:ring-blue-100 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90" />
+              <textarea id="quick-contact-lines" value={quickText} onChange={(event) => setQuickText(event.target.value)} rows={8} className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-3 font-mono text-sm text-gray-700 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-2 focus:ring-blue-100 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90" placeholder={"johndoe@gmail.com, John Doe\npeterparker@gmail.com, Peter Parker"}/>
               <div className="max-w-sm"><label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300" htmlFor="quick-contact-tag">Tag</label><select id="quick-contact-tag" value={quickTagId} onChange={(event) => setQuickTagId(event.target.value)} className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 text-sm text-gray-700 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90"><option value="">No tag</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select></div>
               {quickError && <p role="alert" className="text-sm text-error-600">{quickError}</p>}
             </div>
@@ -1841,6 +1855,45 @@ const handleBulkTag = async () => {
               <button
                 type="button"
                 onClick={confirmDelete}
+                disabled={isSaving}
+                className="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-red-500 disabled:opacity-50"
+              >
+                {isSaving ? "Deleting…" : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {bulkDeleteIds !== null && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 p-4">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="bulk-delete-contacts-title"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl dark:bg-gray-dark"
+          >
+            <h3
+              id="bulk-delete-contacts-title"
+              className="text-xl font-semibold text-gray-800 dark:text-white/90"
+            >
+              Confirm delete
+            </h3>
+            <p className="mt-3 text-sm text-gray-600 dark:text-gray-400">
+              Are you sure you want to delete {bulkDeleteIds.length} selected contact{bulkDeleteIds.length === 1 ? "" : "s"}?
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setBulkDeleteIds(null)}
+                disabled={isSaving}
+                className="rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50 dark:border-gray-800 dark:bg-transparent dark:text-gray-300 dark:hover:bg-white/5"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmBulkDelete()}
                 disabled={isSaving}
                 className="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-red-500 disabled:opacity-50"
               >

@@ -16,6 +16,7 @@ export type CustomerRecord = StoredRecord & {
   firstName: string;
   lastName: string;
   email: string;
+  tagId: string;
   phone: string;
   department: string;
   leadSource: string;

@@ -1,10 +1,16 @@
 import logging
+from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, HTTPException, UploadFile
+from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
 
 from yo.core.auth.dependencies import CurrentUser
 from yo.core.database import DatabaseSession
 from yo.core.exceptions import AppException
+from yo.core.storage import STORAGE_DIR, read_image
+from yo.models.employee import Employee
+from yo.repositories.employee import EmployeeRepository
 from yo.core.schemas.responses import SuccessResponse
 from yo.repositories.user import UserRepository
 from yo.schemas.requests.profile import ChangePasswordRequest, ProfileUpdateRequest
@@ -13,6 +19,46 @@ from yo.services.profile import ProfileService
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/profile", tags=["Profile"])
+
+
+@router.post("/photo", response_model=SuccessResponse[dict[str, str]])
+async def upload_profile_photo(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    file: UploadFile = File(...),
+):
+    employee = await session.scalar(
+        select(Employee).where(
+            Employee.user_id == current_user.id,
+            Employee.deleted_at.is_(None),
+        )
+    )
+    if employee is None:
+        raise AppException("A team profile is required to save a profile photo.", 404)
+    content, extension = await read_image(file)
+    directory = STORAGE_DIR / "teams" / str(current_user.id) / "profile-photo"
+    filename = f"{uuid4()}{extension}"
+    destination = directory / filename
+    photo_path = f"storage/teams/{current_user.id}/profile-photo/{filename}"
+    await run_in_threadpool(directory.mkdir, parents=True, exist_ok=True)
+    await run_in_threadpool(destination.write_bytes, content)
+    old_photo = employee.photo
+    try:
+        await EmployeeRepository(session).update_employee(
+            employee,
+            {"photo": photo_path, "updated_by": current_user.id},
+        )
+    except Exception:
+        await run_in_threadpool(destination.unlink, missing_ok=True)
+        raise
+    if old_photo and old_photo.startswith(f"storage/teams/{current_user.id}/profile-photo/"):
+        old_file = (STORAGE_DIR.parent / old_photo).resolve()
+        if old_file.is_relative_to(directory.resolve()):
+            await run_in_threadpool(old_file.unlink, missing_ok=True)
+    return SuccessResponse(
+        message="Profile photo updated successfully",
+        data={"photo": photo_path},
+    )
 
 
 @router.get("", response_model=SuccessResponse[ProfileResponse])

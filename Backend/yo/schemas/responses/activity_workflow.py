@@ -40,9 +40,19 @@ class ActivityMailSettingResponse(BaseModel):
     template: str
 
 
+class TaskMailSettingResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    activity_type: str = "tasks"
+    enabled: bool
+    popup_lead_minutes: int
+    subject: str
+    template: str
+
+
 class ActivityMailSettingsResponse(BaseModel):
     calls: ActivityMailSettingResponse
     meetings: ActivityMailSettingResponse
+    tasks: TaskMailSettingResponse
 
 
 class CalendarOverviewItem(BaseModel):

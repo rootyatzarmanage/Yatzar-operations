@@ -10,10 +10,19 @@ class ActivityMailSettingRequest(BaseModel):
     template: str = Field(min_length=1, max_length=100000)
 
 
+class TaskMailSettingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
+    popup_lead_minutes: int = Field(ge=0, le=10080)
+    subject: str = Field(min_length=1, max_length=500)
+    template: str = Field(min_length=1, max_length=100000)
+
+
 class ActivityMailSettingsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     calls: ActivityMailSettingRequest
     meetings: ActivityMailSettingRequest
+    tasks: TaskMailSettingRequest
 
 
 class TaskAssigneeUpdateRequest(BaseModel):

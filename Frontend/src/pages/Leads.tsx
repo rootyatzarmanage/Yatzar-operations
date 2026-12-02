@@ -169,6 +169,10 @@ export default function Leads({ embed }: EmbedProps = {}) {
       searchText={(r) => [leadName(r), text(r.company), text(r.email), text(r.phone), text(r.leadSource), text(r.leadOwner)]}
       recordName={leadName}
       store={store}
+      filters={[
+        { label: "Lead Source", get: (record) => text(record.leadSource) },
+        { label: "Lead Status", get: (record) => text(record.leadStatus) },
+      ]}
       bulkImportFields={bulkImportFields}
       bulkTagOptions={tags}
       onBulkTag={async (ids, tagId) => { await Promise.all(ids.map((id) => updateContact(id, { tag_id: tagId }))); }}

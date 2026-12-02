@@ -58,9 +58,18 @@ type ApiEnvelope<T> = {
 };
 
 type ApiError = {
-  detail?: string | { msg: string }[];
+  detail?: string | { loc?: (string | number)[]; msg: string }[];
   message?: string;
 };
+
+export class ApiValidationError extends Error {
+  readonly fields: Record<string, string>;
+
+  constructor(fields: Record<string, string>, message: string) {
+    super(message);
+    this.fields = fields;
+  }
+}
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getAuthToken();
@@ -174,12 +183,17 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
 
     const detail = "detail" in body ? body.detail : undefined;
+    if (Array.isArray(detail)) {
+      const fields = Object.fromEntries(detail.map((item) => {
+        const name = item.loc?.at(-1);
+        return [String(name ?? "form"), item.msg.replace(/^Value error, /, "")];
+      }));
+      throw new ApiValidationError(fields, "Please correct the highlighted fields and try again.");
+    }
     const message =
       typeof detail === "string"
         ? detail
-        : Array.isArray(detail)
-          ? detail.map((item) => item.msg).join("; ")
-          : "message" in body && body.message
+        : "message" in body && body.message
             ? body.message
             : `Request failed (${response.status})`;
 

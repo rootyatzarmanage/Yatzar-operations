@@ -73,24 +73,19 @@ class TaskService:
             "contact_ids": [str(contact_id) for contact_id in contact_ids],
         }
 
-    async def _references_accessible(self, task, user_id: UUID) -> bool:
-        ids = list({UUID(value) for value in task.contact_selection.get("contact_ids", [])})
-        return len(await self.repository.get_customers(ids, user_id, workspace_id=task.workspace_id)) == len(ids)
-
     async def list_tasks(self, user_id: UUID, search: str | None = None):
         if self.repository.workspace_id is not None:
             await WorkspaceService(self.repository.session).ensure_access(
                 self.user_id, self.repository.workspace_id,
             )
-        tasks = await self.repository.list_tasks(user_id, search)
-        return [task for task in tasks if await self._references_accessible(task, user_id)]
+        return await self.repository.list_tasks(user_id, search)
 
     async def get_task(self, task_id: UUID, user_id: UUID):
         await WorkspaceService(self.repository.session).ensure_access(
             self.user_id, self.repository.workspace_id,
         )
         task = await self.repository.get_by_id(task_id, user_id)
-        if not task or not await self._references_accessible(task, user_id):
+        if not task:
             raise HTTPException(404, "Task not found.")
         return task
 

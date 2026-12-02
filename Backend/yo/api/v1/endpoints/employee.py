@@ -1,11 +1,15 @@
 import logging
-from uuid import UUID
+from pathlib import Path
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from starlette.concurrency import run_in_threadpool
 
 from yo.core.auth.dependencies import CurrentUser
 from yo.core.auth.permissions import require_permission, require_workspace_admin, is_workspace_admin
 from yo.core.database.dependencies import DatabaseSession
+from yo.core.exceptions import AppException
+from yo.core.storage import STORAGE_DIR
 from yo.core.schemas.responses import SuccessResponse
 from yo.repositories.employee import EmployeeRepository
 from yo.schemas.requests.employee import (
@@ -19,9 +23,17 @@ from yo.schemas.responses.employee import (
     EmployeeResponse,
 )
 from yo.services.employee import EmployeeService
+from yo.services.role import RoleService
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/employees", tags=["Employees"])
+
+FILE_FIELDS = {
+    "profile-photo": "photo",
+    "resume": "resume_file",
+    "offerletter": "offer_letter_file",
+    "id-proof": "id_proof_file",
+}
 
 
 def get_service(session: DatabaseSession) -> EmployeeService:
@@ -193,6 +205,52 @@ async def save_employee_draft(
     except Exception:
         logger.exception("Failed to save employee draft")
         raise HTTPException(status_code=500, detail="Failed to save employee draft")
+
+
+@router.post("/{employee_id}/files/{file_type}", status_code=status.HTTP_201_CREATED)
+async def upload_employee_file(
+    employee_id: UUID, file_type: str, session: DatabaseSession,
+    current_user: CurrentUser, file: UploadFile = File(...),
+):
+    field_name = FILE_FIELDS.get(file_type)
+    if field_name is None:
+        raise HTTPException(422, "Choose a valid employee document type.")
+    employee = await get_service(session).get_employee(employee_id=employee_id)
+    roles = RoleService(session)
+    if employee.status == 0:
+        await roles.check_permission(current_user, "teams", "create")
+    else:
+        try:
+            await roles.check_permission(current_user, "teams", "update")
+        except AppException:
+            if employee.created_by != current_user.id:
+                raise
+            await roles.check_permission(current_user, "teams", "create")
+    content = await file.read(20 * 1024 * 1024 + 1)
+    if not content or len(content) > 20 * 1024 * 1024:
+        raise HTTPException(413, "Choose a non-empty file smaller than 20 MB.")
+    suffix = Path(file.filename or "").suffix.lower()
+    if not suffix or len(suffix) > 15 or not suffix[1:].isalnum():
+        suffix = ".bin"
+    directory_id = employee.user_id or employee.id
+    destination = STORAGE_DIR / "teams" / str(directory_id) / file_type
+    filename = f"{uuid4()}{suffix}"
+    path = f"storage/teams/{directory_id}/{file_type}/{filename}"
+    await run_in_threadpool(destination.mkdir, parents=True, exist_ok=True)
+    await run_in_threadpool((destination / filename).write_bytes, content)
+    old_path = getattr(employee, field_name)
+    try:
+        employee = await EmployeeRepository(session).update_employee(
+            employee, {field_name: path, "updated_by": current_user.id},
+        )
+    except Exception:
+        await run_in_threadpool((destination / filename).unlink, missing_ok=True)
+        raise
+    if old_path and old_path.startswith("storage/teams/"):
+        old_file = (STORAGE_DIR.parent / old_path).resolve()
+        if old_file.is_relative_to(STORAGE_DIR.resolve() / "teams" / str(directory_id)):
+            await run_in_threadpool(old_file.unlink, missing_ok=True)
+    return SuccessResponse(success=True, message="Employee file uploaded successfully", data={"path": path})
 
 
 @router.delete("/{employee_id}", response_model=SuccessResponse[dict[str, str]], dependencies=[Depends(require_permission("teams", "delete"))])

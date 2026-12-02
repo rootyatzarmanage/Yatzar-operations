@@ -15,7 +15,7 @@ function createSrcDoc(content: string, editable: boolean) {
     img,video{height:auto}
     table{width:100%!important;max-width:100%!important;table-layout:fixed}
     td,th{overflow-wrap:anywhere}
-    ${editable ? ".email-editor-image-selected{outline:2px solid #465fff!important;outline-offset:2px;cursor:pointer!important}" : ""}
+    ${editable ? ".email-editor-image-selected{outline:2px solid #465fff!important;outline-offset:2px;cursor:grab!important}.email-editor-image-selected:active{cursor:grabbing!important}" : ""}
   </style>`;
   return isFullDocument
     ? safeContent.replace(/<\/head\s*>/i, `${responsiveStyles}</head>`)

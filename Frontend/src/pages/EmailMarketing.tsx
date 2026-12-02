@@ -10,6 +10,7 @@ import {
   getEmailMarketingCampaign,
   getEmailMarketingReport,
   listEmailMarketingCampaigns,
+  uploadEmailImage,
   updateEmailMarketingCampaign,
   type EmailMarketingCampaign as ApiEmailCampaign,
   type EmailMarketingCreatePayload,
@@ -219,7 +220,7 @@ function EmailListModal({
               {activeTag?.name}
             </p>
           </div>
-
+          
           <button
             type="button"
             onClick={onClose}
@@ -326,21 +327,7 @@ function EmailListModal({
         </div>
 
         <footer className="flex items-center justify-between border-t border-gray-200 px-6 py-4 dark:border-gray-800">
-          <span className="text-sm text-gray-500 dark:text-gray-400">
-            Showing{" "}
-            {contacts.length
-              ? (currentPage - 1) * perPage + 1
-              : 0}{" "}
-            to{" "}
-            {Math.min(
-              currentPage * perPage,
-              contacts.length,
-            )}{" "}
-            of {contacts.length}
-          </span>
-
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+          <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
               Show
               <select
                 value={perPage}
@@ -358,13 +345,15 @@ function EmailListModal({
               </select>
               entries
             </label>
+
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
               disabled={currentPage === 1}
               onClick={() => setPage(currentPage - 1)}
               className="rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-700 disabled:opacity-40 dark:border-gray-800 dark:text-gray-300"
             >
-              Previous
+              Prev
             </button>
             {pageNumbers.map((pageNumber) => (
               <button
@@ -385,6 +374,7 @@ function EmailListModal({
             >
               Next
             </button>
+            <button className="bg-[#465fff] rounded-md py-2 px-4 text-white text-sm" onClick={onClose}>Submit</button>
           </div>
         </footer>
       </section>
@@ -1804,7 +1794,7 @@ function EmailCampaignForm({
 
             <div className="mt-5">
               <span className={labelClass}>Content</span>
-              <RichTextEditor value={content} onChange={setContent} />
+              <RichTextEditor value={content} onChange={setContent} onUploadImage={async (file) => (await uploadEmailImage(file)).url} />
             </div>
 
             <label className="mt-5 block">

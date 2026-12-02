@@ -27,7 +27,7 @@ const participantSourceLabels: Record<ParticipantType, string> = {
 type Task = {
   id: string;
   subject: string;
-  dueDate: string; // yyyy-mm-dd
+  dueDate: string; 
   status: TaskStatus;
   priority: TaskPriority;
   owner: string;
@@ -37,7 +37,7 @@ type Task = {
   contactMode: ContactMode;
   tagId: string;
   contactIds: string[];
-  contactLabel: string; // text shown in the table
+  contactLabel: string; 
   reminder: boolean;
   reminderDate: string;
   reminderTime: string;
@@ -75,7 +75,7 @@ const emptyForm = {
   reminder: false,
   reminderDate: "",
   reminderTime: "",
-  reminderNotify: "Email",
+  reminderNotify: "Popup",
   repeat: false,
   description: "",
   assignedTo: "",
@@ -241,7 +241,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
       reminder: task.reminder_enabled,
       reminderDate: task.reminder_at?.slice(0, 10) ?? "",
       reminderTime: task.reminder_at?.slice(11, 16) ?? "",
-      reminderNotify: task.reminder_type ?? "Email",
+      reminderNotify: task.reminder_type ?? "Popup",
       repeat: task.repeat_enabled,
       description: task.description ?? "",
       reply: task.reply ?? "",
@@ -497,7 +497,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
               placeholder="Search tasks"
               className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-300 sm:max-w-xs dark:border-gray-800 dark:text-white/90"
             />
-            <div className="flex items-center gap-4"><span className="text-sm text-gray-500 dark:text-gray-400">Drag tasks between status columns.</span>{canDelete && <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300"><input type="checkbox" checked={allSelected} onChange={() => setSelectedIds((current) => allSelected ? current.filter((id) => !visibleIds.includes(id)) : [...new Set([...current, ...visibleIds])])} className="size-4 accent-brand-500" aria-label="Select tasks on this page" />Select page</label>}</div>
+            <div className="flex items-center gap-4">{canDelete && <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300"><input type="checkbox" checked={allSelected} onChange={() => setSelectedIds((current) => allSelected ? current.filter((id) => !visibleIds.includes(id)) : [...new Set([...current, ...visibleIds])])} className="size-4 accent-brand-500" aria-label="Select tasks on this page" />Select page</label>}</div>
           </div>
 
           {canDelete && selectedIds.length > 0 && <div className="flex items-center justify-between border-b border-gray-200 bg-blue-50 px-5 py-3 text-sm dark:border-gray-800 dark:bg-white/5"><span>{selectedIds.length} selected</span><div className="flex gap-2"><button type="button" onClick={() => setSelectedIds([])} className="rounded-lg border border-gray-200 bg-white px-3 py-2 dark:border-gray-700 dark:bg-transparent">Clear selection</button><button type="button" onClick={() => void bulkDelete()} className="rounded-lg bg-red-600 px-3 py-2 font-medium text-white">Delete {selectedIds.length}</button></div></div>}
@@ -506,9 +506,9 @@ export default function Tasks({ embed }: EmbedProps = {}) {
             {statuses.map((status) => {
               const columnTasks = visible.filter((task) => task.status === status);
               return <section key={status} onDragEnter={(event) => { event.preventDefault(); setDragOverStatus(status); }} onDragOver={(event) => event.preventDefault()} onDragLeave={(event) => { if (event.currentTarget === event.target) setDragOverStatus(null); }} onDrop={(event) => { event.preventDefault(); if (draggedTaskId) void moveTask(draggedTaskId, status); setDraggedTaskId(null); setDragOverStatus(null); }} className={`min-h-80 w-64 shrink-0 rounded-xl border p-3 transition-colors dark:bg-white/2 ${dragOverStatus === status ? "border-2 border-dashed border-brand-400 bg-brand-50/70 ring-2 ring-brand-200 dark:bg-brand-500/10" : "border-gray-200 bg-gray-50/70 dark:border-gray-800"}`}>
-                <header className="mb-3 flex items-center justify-between rounded-lg bg-cyan-50 px-3 py-3 text-sm font-semibold text-gray-800 dark:bg-cyan-950/30 dark:text-gray-200"><span>{status}</span><span className="rounded-full bg-cyan-100 px-2 py-0.5 text-xs dark:bg-cyan-900">{columnTasks.length}</span></header>
+                <header className="mb-3 flex items-center justify-between rounded-lg bg-brand-50 px-3 py-3 text-sm font-semibold text-brand-900 dark:bg-brand-500/10 dark:text-brand-100"><span>{status}</span><span className="rounded-full bg-brand-100 px-2 py-0.5 text-xs text-brand-700 dark:bg-brand-500/25 dark:text-brand-100">{columnTasks.length}</span></header>
                 <div className="space-y-3">{columnTasks.map((task) => <article key={task.id} draggable={canEditTask(task) || task.assignedToId === user?.id} onDragStart={() => setDraggedTaskId(task.id)} onDragEnd={() => { setDraggedTaskId(null); setDragOverStatus(null); }} className={`cursor-grab rounded-lg border border-gray-200 bg-white p-3 shadow-sm transition-opacity active:cursor-grabbing dark:border-gray-800 dark:bg-gray-dark ${draggedTaskId === task.id ? "opacity-40" : ""}`}>
-                  <div className="flex items-start justify-between gap-2"><div className="flex min-w-0 items-start gap-1">{canDelete && <input type="checkbox" checked={selectedIds.includes(task.id)} onChange={() => setSelectedIds((current) => current.includes(task.id) ? current.filter((id) => id !== task.id) : [...current, task.id])} onClick={(event) => event.stopPropagation()} aria-label={`Select ${task.subject}`} className="mt-1 size-3.5 shrink-0 accent-brand-500" />}{(canEditTask(task) || task.assignedToId === user?.id) && <span title="Drag task" aria-hidden="true" className="mt-0.5 shrink-0 cursor-grab text-gray-400 active:cursor-grabbing"><svg viewBox="0 0 16 12" className="h-3 w-4" fill="currentColor"><circle cx="2" cy="2" r="1.25"/><circle cx="6" cy="2" r="1.25"/><circle cx="10" cy="2" r="1.25"/><circle cx="2" cy="8" r="1.25"/><circle cx="6" cy="8" r="1.25"/><circle cx="10" cy="8" r="1.25"/></svg></span>}<h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">{task.subject}</h4></div><button type="button" title="View task" aria-label={`View ${task.subject}`} onClick={() => void openDetails(task)} className="rounded p-1 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10"><svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+                  <div className="flex items-start justify-between gap-2"><div className="flex min-w-0 items-start gap-1">{canDelete && <input type="checkbox" checked={selectedIds.includes(task.id)} onChange={() => setSelectedIds((current) => current.includes(task.id) ? current.filter((id) => id !== task.id) : [...current, task.id])} onClick={(event) => event.stopPropagation()} aria-label={`Select ${task.subject}`} className="mt-1 size-3.5 shrink-0 accent-brand-500" />}{(canEditTask(task) || task.assignedToId === user?.id) && <span title="Drag task" aria-hidden="true" className="mt-0.5 shrink-0 cursor-grab text-gray-400 active:cursor-grabbing"><svg viewBox="0 0 16 12" className="h-3 w-4" fill="currentColor"></svg></span>}<h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">{task.subject}</h4></div><button type="button" title="View task" aria-label={`View ${task.subject}`} onClick={() => void openDetails(task)} className="rounded p-1 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10"><svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
                   <p className="mt-2 text-xs text-gray-500">Due {formatDate(task.dueDate)} · {task.priority}</p><p className="mt-1 text-xs text-gray-500">Owner: {task.owner}</p>{task.assignedTo && <p className="mt-1 text-xs text-gray-500">Assigned: {task.assignedTo}</p>}
                 <div className="mt-3 flex items-center justify-between"><span className={`rounded-full px-2 py-1 text-[11px] ${statusBadge[task.status]}`}>{task.status}</span><span className="flex gap-1">{canEditTask(task) && <button type="button" onClick={() => openEdit(task)} aria-label="Edit task" title="Edit" className="rounded p-1 text-brand-500 hover:bg-brand-50">✎</button>}{(canEditTask(task) || task.assignedToId === user?.id) && task.status !== "Completed" && <button type="button" onClick={() => setCompleteId(task.id)} aria-label="Mark completed" title="Mark complete" className="rounded p-1 text-success-600">✓</button>}{canDelete && task.ownerId === user?.id && <button type="button" onClick={() => setDeleteId(task.id)} aria-label="Delete task" title="Delete" className="rounded p-1 text-error-500 hover:bg-error-50">×</button>}</span></div>
                 </article>)}{draggedTaskId && dragOverStatus === status && <div className="flex min-h-16 items-center justify-center rounded-lg border-2 border-dashed border-brand-400 bg-brand-50/60 text-sm font-medium text-brand-600 dark:bg-brand-500/10">Drop task here</div>}</div>
@@ -547,7 +547,6 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                   {pageNumber}
                 </button>
               ))}
-              <span>{filtered.length === 0 ? 0 : start + 1} to {Math.min(start + entriesPerPage, filtered.length)}</span>
               <button type="button" disabled={currentPage === totalPages} onClick={() => setPage(currentPage + 1)} className="size-9 rounded-lg border border-gray-200 disabled:opacity-40 dark:border-gray-800">›</button>
             </div>
           </div>
@@ -645,7 +644,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                 </select>
               </div>
               <div className="relative">
-                <label className={labelClass}>Reminder</label>
+                <label className={labelClass}>Optional custom reminder</label>
                 <div className="flex items-center gap-3">
                   <Toggle
                     checked={form.reminder}
@@ -681,11 +680,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                     </div>
                     <div className="flex items-center gap-4 text-sm text-gray-700">
                       Notify
-                      <select value={form.reminderNotify} onChange={(e) => setForm({ ...form, reminderNotify: e.target.value })} className={inputClass}>
-                        <option>Email</option>
-                        <option>Popup</option>
-                        <option>Email and Popup</option>
-                      </select>
+                      <select value={form.reminderNotify} onChange={(e) => setForm({ ...form, reminderNotify: e.target.value })} className={inputClass} aria-label="Reminder delivery"><option>Email</option><option>Popup</option><option>Email and Popup</option></select>
                     </div>
                     <div className="flex justify-end gap-3">
                       <button type="button" onClick={() => { setReminderOpen(false); setForm({ ...form, reminder: false, repeat: false }); }} className="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-700">Cancel</button>
@@ -832,13 +827,13 @@ export default function Tasks({ embed }: EmbedProps = {}) {
 
       {detailsTask && (
         <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-gray-900/45 p-4">
-          <div role="dialog" aria-modal="true" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl dark:bg-gray-dark">
-            <div className="flex items-start justify-between"><div><h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">{detailsTask.subject}</h3><p className="mt-1 text-sm text-gray-500">{currentWorkspace?.name} · {formatDate(detailsTask.dueDate)}</p></div><button type="button" onClick={() => setDetailsTask(null)} className="rounded p-2 text-gray-500" aria-label="Close task details">×</button></div>
-            <div className="mt-5 grid gap-3 rounded-xl bg-gray-50 p-4 text-sm dark:bg-white/5 sm:grid-cols-2"><p><b>Current status:</b> {detailsTask.status}</p><p><b>Priority:</b> {detailsTask.priority}</p><p><b>Task owner:</b> {detailsTask.owner}</p><p><b>Assigned to:</b> {detailsTask.assignedTo || "—"}</p><p className="sm:col-span-2"><b>Participants:</b> {selectionLabel(detailsTask.contactMode, detailsTask.contactIds) || "—"}</p><p className="sm:col-span-2"><b>Description:</b> {detailsTask.description || "—"}</p></div>
-            <h4 className="mt-5 font-semibold text-gray-800 dark:text-white/90">Replies</h4>
-            <div className="mt-2 rounded-xl border border-gray-200 p-3 dark:border-gray-800">{detailsTask.reply ? <article className="text-sm"><p>{detailsTask.reply}</p><p className="mt-1 text-xs text-gray-500">{detailsTask.replyBy || "Workspace member"}{detailsTask.replyAt ? ` · ${new Date(detailsTask.replyAt).toLocaleString()}` : ""}</p></article> : <p className="text-sm text-gray-500">No reply yet.</p>}</div>
+          <div role="dialog" aria-modal="true" className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-8 shadow-xl dark:bg-gray-dark">
+            <div className="flex items-start justify-between"><div><h3 className="text-xl font-semibold text-gray-800 dark:text-white/90">{detailsTask.subject}</h3><p className="mt-2 text-sm text-gray-500">{currentWorkspace?.name} · {formatDate(detailsTask.dueDate)}</p></div><button type="button" onClick={() => setDetailsTask(null)} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10" aria-label="Close task details">×</button></div>
+            <div className="mt-6 grid gap-x-8 gap-y-4 rounded-xl bg-gray-50 p-6 text-sm leading-6 dark:bg-white/5 sm:grid-cols-2"><p><b>Current status:</b> {detailsTask.status}</p><p><b>Priority:</b> {detailsTask.priority}</p><p><b>Task owner:</b> {detailsTask.owner}</p><p><b>Assigned to:</b> {detailsTask.assignedTo || "—"}</p><p className="sm:col-span-2"><b>Participants:</b> {selectionLabel(detailsTask.contactMode, detailsTask.contactIds) || "—"}</p><p className="sm:col-span-2"><b>Description:</b> {detailsTask.description || "—"}</p></div>
+            <h4 className="mt-6 font-semibold text-gray-800 dark:text-white/90">Replies</h4>
+            <div className="mt-3 min-h-14 rounded-xl border border-gray-200 p-4 dark:border-gray-800">{detailsTask.reply ? <article className="text-sm"><p>{detailsTask.reply}</p><p className="mt-2 text-xs text-gray-500">{detailsTask.replyBy || "Workspace member"}{detailsTask.replyAt ? ` · ${new Date(detailsTask.replyAt).toLocaleString()}` : ""}</p></article> : <p className="text-sm text-gray-500">No reply yet.</p>}</div>
             {detailsTask.assignedToId === user?.id && detailsTask.ownerId !== user?.id && <div className="mt-4 space-y-3"><label className={labelClass}>Update status</label><select value={detailsTask.status} onChange={(event) => setDetailsTask({ ...detailsTask, status: event.target.value as TaskStatus })} className={inputClass}>{statuses.map((status) => <option key={status}>{status}</option>)}</select><label className={labelClass} htmlFor="task-reply">Reply</label><textarea id="task-reply" value={replyDraft} onChange={(event) => setReplyDraft(event.target.value)} maxLength={10000} rows={3} className={inputClass} placeholder="Add a reply for the task owner" /></div>}
-            <div className="mt-6 flex justify-end gap-3"><button type="button" onClick={() => setDetailsTask(null)} className="rounded-lg border border-gray-200 px-4 py-2 text-sm">Close</button>{detailsTask.status !== "Completed" && (canEditTask(detailsTask) || detailsTask.assignedToId === user?.id) && <button type="button" onClick={() => setCompleteId(detailsTask.id)} className="rounded-lg border border-emerald-200 px-4 py-2 text-sm text-emerald-700">Mark as completed</button>}{detailsTask.assignedToId === user?.id && detailsTask.ownerId !== user?.id && <button type="button" onClick={() => void saveAssigneeUpdate()} className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white">Save update</button>}{canEditTask(detailsTask) && <button type="button" onClick={() => { const selected = detailsTask; setDetailsTask(null); openEdit(selected); }} className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white">Edit task</button>}</div>
+            <div className="mt-8 flex flex-wrap justify-end gap-3"><button type="button" onClick={() => setDetailsTask(null)} className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm">Close</button>{detailsTask.status !== "Completed" && (canEditTask(detailsTask) || detailsTask.assignedToId === user?.id) && <button type="button" onClick={() => setCompleteId(detailsTask.id)} className="rounded-lg border border-emerald-200 px-5 py-2.5 text-sm text-emerald-700">Mark as completed</button>}{detailsTask.assignedToId === user?.id && detailsTask.ownerId !== user?.id && <button type="button" onClick={() => void saveAssigneeUpdate()} className="rounded-lg bg-brand-500 px-5 py-2.5 text-sm font-medium text-white">Save update</button>}{canEditTask(detailsTask) && <button type="button" onClick={() => { const selected = detailsTask; setDetailsTask(null); openEdit(selected); }} className="rounded-lg bg-brand-500 px-5 py-2.5 text-sm font-medium text-white">Edit task</button>}</div>
           </div>
         </div>
       )}

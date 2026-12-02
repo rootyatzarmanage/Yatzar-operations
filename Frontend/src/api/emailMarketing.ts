@@ -1,5 +1,26 @@
 import { request } from "@/api/client";
 
+export type EmailImage = { filename: string; url: string };
+
+export function listEmailImages(): Promise<EmailImage[]> {
+  return request<EmailImage[]>("/email-marketing/images");
+}
+
+export function uploadEmailImage(file: File): Promise<EmailImage> {
+  const formData = new FormData();
+  formData.append("file", file);
+  return request<EmailImage>("/email-marketing/images", {
+    method: "POST",
+    body: formData,
+  });
+}
+
+export function deleteEmailImage(filename: string): Promise<{ deleted: string }> {
+  return request<{ deleted: string }>(`/email-marketing/images/${encodeURIComponent(filename)}`, {
+    method: "DELETE",
+  });
+}
+
 export type EmailMarketingCampaign = {
   id: string;
   workspace_id: string;

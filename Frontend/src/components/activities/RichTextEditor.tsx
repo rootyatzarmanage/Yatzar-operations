@@ -173,11 +173,13 @@ function HtmlEmailToolbar({
 }) {
   const savedRange = useRef<Range | null>(null);
   const selectedImage = useRef<HTMLImageElement | null>(null);
+  const draggedImage = useRef<HTMLImageElement | null>(null);
   const [, refreshSelection] = useState(0);
 
   useEffect(() => {
     if (!htmlDocument) return;
     selectedImage.current = null;
+    htmlDocument.querySelectorAll("img").forEach((image) => { image.draggable = true; });
     const saveSelection = () => {
       const selection = htmlDocument.getSelection();
       if (selection?.rangeCount && htmlDocument.body.contains(selection.anchorNode)) {
@@ -192,14 +194,95 @@ function HtmlEmailToolbar({
         : null;
       selectedImage.current?.classList.remove("email-editor-image-selected");
       selectedImage.current = nextImage;
+      if (nextImage) nextImage.draggable = true;
       selectedImage.current?.classList.add("email-editor-image-selected");
       refreshSelection((value) => value + 1);
     };
+    const startImageDrag = (event: Event) => {
+      const ImageElement = htmlDocument.defaultView?.HTMLImageElement;
+      const image = ImageElement && event.target instanceof ImageElement ? event.target : null;
+      if (!image || !htmlDocument.body.contains(image)) return;
+      const dragEvent = event as DragEvent;
+      image.draggable = true;
+      draggedImage.current = image;
+      selectedImage.current?.classList.remove("email-editor-image-selected");
+      selectedImage.current = image;
+      image.classList.add("email-editor-image-selected");
+      if (dragEvent.dataTransfer) {
+        dragEvent.dataTransfer.effectAllowed = "move";
+        dragEvent.dataTransfer.setData("text/plain", "email-editor-image");
+      }
+    };
+    const allowImageDrop = (event: Event) => {
+      if (!draggedImage.current) return;
+      event.preventDefault();
+      const transfer = (event as DragEvent).dataTransfer;
+      if (transfer) transfer.dropEffect = "move";
+    };
+    const dropImage = (event: Event) => {
+      const dragEvent = event as DragEvent;
+      const image = draggedImage.current;
+      if (!image) return;
+      dragEvent.preventDefault();
+      const documentWithCaret = htmlDocument as Document & {
+        caretRangeFromPoint?: (x: number, y: number) => Range | null;
+        caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+      };
+      let range = documentWithCaret.caretRangeFromPoint?.(dragEvent.clientX, dragEvent.clientY) ?? null;
+      if (!range) {
+        const position = documentWithCaret.caretPositionFromPoint?.(dragEvent.clientX, dragEvent.clientY);
+        if (position) {
+          range = htmlDocument.createRange();
+          range.setStart(position.offsetNode, position.offset);
+          range.collapse(true);
+        }
+      }
+      if (!range) {
+        const target = htmlDocument.elementFromPoint(dragEvent.clientX, dragEvent.clientY);
+        const block = target?.closest("p,div,li,td,th") ?? null;
+        if (block && htmlDocument.body.contains(block)) {
+          range = htmlDocument.createRange();
+          const bounds = block.getBoundingClientRect();
+          range.setStart(block, dragEvent.clientX > bounds.left + bounds.width / 2 ? block.childNodes.length : 0);
+          range.collapse(true);
+        } else if (target && htmlDocument.body.contains(target)) {
+          range = htmlDocument.createRange();
+          range.setStart(htmlDocument.body, htmlDocument.body.childNodes.length);
+          range.collapse(true);
+        }
+      }
+      if (range && htmlDocument.body.contains(range.startContainer) && !image.contains(range.startContainer)) {
+        image.remove();
+        range.insertNode(image);
+        const selection = htmlDocument.getSelection();
+        const afterImage = htmlDocument.createRange();
+        afterImage.setStartAfter(image);
+        afterImage.collapse(true);
+        selection?.removeAllRanges();
+        selection?.addRange(afterImage);
+        savedRange.current = afterImage.cloneRange();
+        selectedImage.current?.classList.remove("email-editor-image-selected");
+        selectedImage.current = image;
+        image.classList.add("email-editor-image-selected");
+        notifyInput();
+        refreshSelection((value) => value + 1);
+      }
+      draggedImage.current = null;
+    };
+    const endImageDrag = () => { draggedImage.current = null; };
     htmlDocument.addEventListener("selectionchange", saveSelection);
     htmlDocument.body.addEventListener("click", rememberImage);
+    htmlDocument.body.addEventListener("dragstart", startImageDrag);
+    htmlDocument.body.addEventListener("dragover", allowImageDrop);
+    htmlDocument.body.addEventListener("drop", dropImage);
+    htmlDocument.body.addEventListener("dragend", endImageDrag);
     return () => {
       htmlDocument.removeEventListener("selectionchange", saveSelection);
       htmlDocument.body.removeEventListener("click", rememberImage);
+      htmlDocument.body.removeEventListener("dragstart", startImageDrag);
+      htmlDocument.body.removeEventListener("dragover", allowImageDrop);
+      htmlDocument.body.removeEventListener("drop", dropImage);
+      htmlDocument.body.removeEventListener("dragend", endImageDrag);
     };
   }, [htmlDocument]);
 
@@ -240,6 +323,7 @@ function HtmlEmailToolbar({
     const lastImage = inserted.item(inserted.length - 1);
     if (lastImage) {
       if (image.alt) lastImage.alt = image.alt;
+      lastImage.draggable = true;
       selectedImage.current = lastImage;
       lastImage.classList.add("email-editor-image-selected");
       notifyInput();
@@ -369,6 +453,29 @@ function HtmlEmailToolbar({
         }}
       >
         <option value="" disabled>Image size</option>{[120, 180, 240, 300, 420, 560].map((width) => <option key={width} value={width}>{width}px</option>)}
+      </select>
+      <select
+        className={sel}
+        title="Image alignment"
+        aria-label="Image alignment"
+        value={selectedImage.current ? selectedImage.current.dataset.emailAlign ?? "left" : ""}
+        disabled={!selectedImage.current}
+        onChange={(event) => {
+          const image = selectedImage.current;
+          if (!image) return;
+          image.dataset.emailAlign = event.target.value;
+          image.style.display = "block";
+          image.style.float = "none";
+          image.style.marginLeft = event.target.value === "right" || event.target.value === "center" ? "auto" : "0";
+          image.style.marginRight = event.target.value === "left" || event.target.value === "center" ? "auto" : "0";
+          notifyInput();
+          refreshSelection((value) => value + 1);
+        }}
+      >
+        <option value="" disabled>Image position</option>
+        <option value="left">Image left</option>
+        <option value="center">Image center</option>
+        <option value="right">Image right</option>
       </select>
     </div>
   );

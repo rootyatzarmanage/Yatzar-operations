@@ -20,3 +20,12 @@ export function updateProfile(profile: UserProfile) {
     body: JSON.stringify(profile),
   });
 }
+
+export function uploadProfilePhoto(file: File) {
+  const formData = new FormData();
+  formData.append("file", file);
+  return request<{ photo: string }>("/profile/photo", {
+    method: "POST",
+    body: formData,
+  });
+}

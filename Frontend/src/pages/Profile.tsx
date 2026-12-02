@@ -4,8 +4,8 @@ import PageMeta from "@/components/common/PageMeta";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import { useAuth } from "@/context/AuthContext";
 import { request } from "@/api/client";
-import { getProfile, updateProfile } from "@/api/profile";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { getProfile, updateProfile, uploadProfilePhoto } from "@/api/profile";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 type ProfileForm = {
   firstName: string;
@@ -31,7 +31,8 @@ function splitName(name: string | null | undefined) {
 }
 
 export default function Profile() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const name = user?.display_name || user?.employee_name || user?.username || "";
   const initialName = useMemo(() => splitName(name), [name]);
   const [form, setForm] = useState<ProfileForm>({
@@ -54,6 +55,8 @@ export default function Profile() {
   const [passwordError, setPasswordError] = useState("");
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [showPasswordDialog, setShowPasswordDialog] = useState(false);
+  const [photoSaving, setPhotoSaving] = useState(false);
+  const [photoError, setPhotoError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -145,6 +148,25 @@ export default function Profile() {
     void persistProfile("address");
   };
 
+  const changePhoto = async (file?: File) => {
+    if (!file) return;
+    setPhotoError("");
+    if (!file.type.startsWith("image/")) {
+      setPhotoError("Choose a JPG, PNG, GIF, or WEBP image.");
+      return;
+    }
+    setPhotoSaving(true);
+    try {
+      await uploadProfilePhoto(file);
+      await refreshUser();
+    } catch (error) {
+      setPhotoError(error instanceof Error ? error.message : "Unable to update profile photo.");
+    } finally {
+      setPhotoSaving(false);
+      if (photoInputRef.current) photoInputRef.current.value = "";
+    }
+  };
+
   const changePassword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setPasswordSaving(true);
@@ -177,8 +199,9 @@ export default function Profile() {
               <div className="flex h-28 w-28 items-center justify-center overflow-hidden rounded-lg border border-gray-200 bg-gray-100 text-3xl font-semibold text-gray-500 dark:border-gray-700 dark:bg-white/5 dark:text-gray-300">
                 {user?.photo ? <img src={user.photo} alt={`${displayName} profile`} className="h-full w-full object-cover" /> : initials || "U"}
               </div>
-              <button type="button" className="absolute -bottom-2 left-1/2 -translate-x-1/2 rounded-full border border-gray-200 bg-white px-2 py-1 text-[10px] font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300" aria-label="Edit profile photo">
-                Edit ✎
+              <input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" className="hidden" onChange={(event) => void changePhoto(event.target.files?.[0])} />
+              <button type="button" disabled={photoSaving} onClick={() => photoInputRef.current?.click()} className="absolute -bottom-2 left-1/2 -translate-x-1/2 rounded-full border border-gray-200 bg-white px-2 py-1 text-[10px] font-medium text-gray-700 shadow-sm hover:bg-gray-50 disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300" aria-label="Edit profile photo">
+                {photoSaving ? "Saving..." : "Edit ✎"}
               </button>
             </div>
             <div className="flex min-w-0 flex-1 flex-col justify-center gap-2">
@@ -190,6 +213,7 @@ export default function Profile() {
             </div>
             <p className="self-end text-xs text-gray-600 sm:self-center dark:text-gray-400">{form.state}, {form.country}</p>
           </div>
+          {photoError && <p role="alert" className="mt-3 text-xs text-red-600">{photoError}</p>}
         </section>
 
         <section className={cardClass}>

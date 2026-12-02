@@ -16,6 +16,7 @@ export type LeadRecord = StoredRecord & {
   firstName: string;
   lastName: string;
   email: string;
+  tagId: string;
   phone: string;
   tagId: string;
 };

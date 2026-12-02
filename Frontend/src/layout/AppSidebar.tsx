@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import {
   ChevronDownIcon,
-  ContactsIcon,
   GridIcon,
   HorizontaLDots,
   ShieldIcon,
@@ -53,6 +52,7 @@ function permissionMenuForPath(path: string): string | null {
     "/calls": "Calls",
     "/campaigns": "Campaigns",
     "/email-marketing": "Email Marketing",
+    "/email-marketing/images": "Email Marketing",
     "/event-webinar": "Event Webinar",
   };
   return menuByPath[workspacePath] ?? menuByPath[path] ?? null;
@@ -91,17 +91,6 @@ const navItems: NavItem[] = [
     key: "workspace",
     path: "/workspace",
   },
-  {
-    icon: <ContactsIcon fontSize={24} />,
-    name: "Contacts",
-    key: "contacts",
-    path: "/contacts",
-  },
-  // {
-  //   icon: <Settings fontSize={24} />,
-  //   name: "Settings",
-  //   path: "/settings",
-  // },
   {
     icon: <User fontSize={24} />,
     name: "Profile",
@@ -147,6 +136,7 @@ const workspaceNavItems: NavItem[] = [
     subItems: [
       { name: "Campaigns", path: "/campaigns" },
       { name: "Email marketing", path: "/email-marketing" },
+      { name: "Image Upload", path: "/email-marketing/images" },
       { name: "Event webinar", path: "/event-webinar" },
     ],
   },
@@ -170,34 +160,38 @@ const AppSidebar: React.FC = () => {
   const navigate = useNavigate();
   const { currentWorkspace, leaveWorkspace } = useWorkspace();
   const { user } = useAuth();
+  const workspaceRouteId = location.pathname.match(/^\/workspace\/([^/]+)(?:\/|$)/)?.[1];
+  const activeWorkspace = workspaceRouteId && currentWorkspace?.id === workspaceRouteId
+    ? currentWorkspace
+    : null;
   const sidebarContentVisible = Boolean(
-    currentWorkspace || isExpanded || isHovered || isMobileOpen,
+    activeWorkspace || isExpanded || isHovered || isMobileOpen,
   );
   const activeNavItems = useMemo(
-    () => (currentWorkspace ? workspaceNavItems : navItems)
+    () => (activeWorkspace ? workspaceNavItems : navItems)
       .map((item) => item.subItems
         ? { ...item, subItems: item.subItems
-          .map((subItem) => currentWorkspace
-            ? { ...subItem, path: `/workspace/${currentWorkspace.id}${subItem.path}` }
+          .map((subItem) => activeWorkspace
+            ? { ...subItem, path: `/workspace/${activeWorkspace.id}${subItem.path}` }
             : subItem)
           .filter((subItem) => canViewPath(user, subItem.path)) }
-        : currentWorkspace && item.path?.startsWith("/") && !item.path.startsWith("/workspace/")
-          ? { ...item, path: `/workspace/${currentWorkspace.id}${item.path}` }
+        : activeWorkspace && item.path?.startsWith("/") && !item.path.startsWith("/workspace/")
+          ? { ...item, path: `/workspace/${activeWorkspace.id}${item.path}` }
         : item)
       .filter((item) => {
         if (
-          !currentWorkspace &&
+          !activeWorkspace &&
           item.path === "/contacts" &&
           user?.role !== "Super Admin"
         ) {
           return false;
         }
-        if (!currentWorkspace && item.path === "/control-panel" && user?.role !== "Super Admin") return false;
+        if (!activeWorkspace && item.path === "/control-panel" && user?.role !== "Super Admin") return false;
         return item.subItems
           ? item.subItems.length > 0
           : !item.path || canViewPath(user, item.path);
       }),
-    [currentWorkspace, user],
+    [activeWorkspace, user],
   );
   const [openSubmenus, setOpenSubmenus] = useState<string[]>([]);
   const [subMenuHeight, setSubMenuHeight] = useState<Record<string, number>>(
@@ -217,6 +211,12 @@ const AppSidebar: React.FC = () => {
   const isActive = useCallback(
     (path: string) => location.pathname === path || location.pathname.startsWith(`${path}/`),
     [location.pathname],
+  );
+  const isActiveSubItem = useCallback(
+    (path: string) => path.replace(/^\/workspace\/[^/]+/, "") === "/email-marketing"
+      ? location.pathname === path
+      : isActive(path),
+    [isActive, location.pathname],
   );
 
   useEffect(() => {
@@ -243,7 +243,7 @@ const AppSidebar: React.FC = () => {
         }));
       }
     });
-  }, [openSubmenus, isExpanded, isHovered, isMobileOpen, currentWorkspace]);
+  }, [openSubmenus, isExpanded, isHovered, isMobileOpen, activeWorkspace]);
 
   const handleSubmenuToggle = (index: number, menuType: "main" | "others") => {
     const key = `${menuType}-${index}`;
@@ -259,7 +259,7 @@ const AppSidebar: React.FC = () => {
     <ul className="flex flex-col gap-1">
       {items.map((nav, index) => (
         <li key={nav.name}>
-          {nav.subItems ? (currentWorkspace ? (
+          {nav.subItems ? (activeWorkspace ? (
             <div className="group menu-item menu-item-inactive cursor-default xl:justify-start">
               <span className="menu-item-icon-size menu-item-icon-inactive">{nav.icon}</span>
               {sidebarContentVisible && (
@@ -359,10 +359,10 @@ const AppSidebar: React.FC = () => {
                 subMenuRefs.current[`${menuType}-${index}`] = el;
               }}
               className={
-                currentWorkspace ? "" : "overflow-hidden transition-all duration-300"
+                activeWorkspace ? "" : "overflow-hidden transition-all duration-300"
               }
               style={{
-                height: currentWorkspace
+                height: activeWorkspace
                   ? "auto"
                   : openSubmenus.includes(`${menuType}-${index}`)
                     ? `${subMenuHeight[`${menuType}-${index}`]}px`
@@ -376,7 +376,7 @@ const AppSidebar: React.FC = () => {
                       to={subItem.path}
                       target={subItem.target}
                       className={`menu-dropdown-item ${
-                        isActive(subItem.path)
+                        isActiveSubItem(subItem.path)
                           ? "menu-dropdown-item-active"
                           : "menu-dropdown-item-inactive"
                       }`}
@@ -389,7 +389,7 @@ const AppSidebar: React.FC = () => {
                         {subItem.new && (
                           <span
                             className={`ms-auto ${
-                              isActive(subItem.path)
+                              isActiveSubItem(subItem.path)
                                 ? "menu-dropdown-badge-active"
                                 : "menu-dropdown-badge-inactive"
                             } menu-dropdown-badge`}
@@ -400,7 +400,7 @@ const AppSidebar: React.FC = () => {
                         {subItem.pro && (
                           <span
                             className={`ms-auto ${
-                              isActive(subItem.path)
+                              isActiveSubItem(subItem.path)
                                 ? "menu-dropdown-badge-pro-active"
                                 : "menu-dropdown-badge-pro-inactive"
                             } menu-dropdown-badge-pro`}
@@ -424,7 +424,7 @@ const AppSidebar: React.FC = () => {
     <aside
       className={cn(
         "fixed inset-s-0 top-0 z-[99999] flex h-screen flex-col border-e border-gray-200 bg-white px-5 text-gray-900 transition-all duration-300 ease-in-out xl:translate-x-0 xl:rtl:translate-x-0 dark:border-gray-800 dark:bg-gray-900",
-        currentWorkspace || isExpanded || isMobileOpen ? "w-72.5" : isHovered ? "w-72.5" : "w-22.5",
+        activeWorkspace || isExpanded || isMobileOpen ? "w-72.5" : isHovered ? "w-72.5" : "w-22.5",
         isMobileOpen
           ? "translate-x-0"
           : "-translate-x-full rtl:translate-x-full",
@@ -496,7 +496,7 @@ const AppSidebar: React.FC = () => {
                 }`}
               >
                 {sidebarContentVisible ? (
-                  currentWorkspace ? (
+                  activeWorkspace ? (
                     "Workspace menu"
                   ) : (
                     t("sidebar.groups.menu")
@@ -505,7 +505,7 @@ const AppSidebar: React.FC = () => {
                   <HorizontaLDots className="size-6" />
                 )}
               </h2>
-              {currentWorkspace && (
+              {activeWorkspace && (
                 <div className="mb-4 flex flex-col gap-2">
                   <button
                     type="button"
@@ -525,7 +525,7 @@ const AppSidebar: React.FC = () => {
                   {sidebarContentVisible && (
                     <div className="flex items-center gap-2 rounded-lg bg-brand-50 px-3 py-2 text-sm font-semibold tracking-wide text-brand-500 uppercase dark:bg-white/5 dark:text-brand-400">
                       <WorkspaceIcon className="size-5 shrink-0" />
-                      <span className="truncate">{currentWorkspace.name}</span>
+                      <span className="truncate">{activeWorkspace.name}</span>
                     </div>
                   )}
                 </div>
