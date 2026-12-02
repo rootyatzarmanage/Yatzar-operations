@@ -98,10 +98,10 @@ export default function Tags() {
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Manage tags for {currentWorkspace?.name ?? "this workspace"}.</p>
         </div>
         <div className="p-5">
-          {(canCreate || (canUpdate && editingId !== null)) && <div className="flex flex-col gap-3 sm:flex-row">
+          {(canCreate || (canUpdate && editingId !== null)) && <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="flex flex-col gap-3 sm:flex-row">
             <input value={value} onChange={(event) => setValue(event.target.value)} className="h-11 min-w-0 flex-1 rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 dark:border-gray-800 dark:text-white/90" placeholder="Enter tag" />
-            <button type="button" onClick={() => void save()} className="h-11 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600">{editingId ? "Update" : "Add"}</button>
-          </div>}
+            <button type="submit" className="h-11 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600">{editingId ? "Update" : "Add"}</button>
+          </form>}
           <div className="mt-5 divide-y divide-gray-100 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
             {visibleTags.map((tag) => <div key={tag.id} className={`flex items-center justify-between gap-3 px-4 py-3 ${selectedTagId === tag.id ? "bg-brand-50 dark:bg-brand-500/10" : ""}`}>
               <button type="button" onClick={() => { setSelectedTagId(tag.id); setMemberPage(1); }} className="text-left text-sm text-gray-700 dark:text-gray-300">{tag.name}</button>
