@@ -3,16 +3,16 @@ import asyncio
 import logging
 import re
 from uuid import UUID
-
+ 
 from yo.core.logging_config import configure_logging
-
+ 
 configure_logging()
 logger = logging.getLogger(__name__)
-
+ 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-
+ 
 from yo.api.v1.router import api_v1_router
 from yo.core.config import settings
 from yo.core.database import engine
@@ -33,13 +33,13 @@ from yo.services.role import RoleService
 from sqlalchemy import select
 from yo.services.mail_worker import run_mail_worker
 import logging
-
+ 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
-
-
+ 
+ 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
     logger.info("Starting %s", settings.PROJECT_NAME)
@@ -57,8 +57,8 @@ async def lifespan(application: FastAPI):
             await worker
         await engine.dispose()
         logger.info("Stopped %s", settings.PROJECT_NAME)
-
-
+ 
+ 
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version="1.0.0",
@@ -66,7 +66,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
-
+ 
 @app.get("/storage/teams/{owner_id}/uploads/{filename}", include_in_schema=False)
 async def public_email_image(owner_id: UUID, filename: str):
     if not re.fullmatch(r"image-[0-9a-fA-F-]{36}\.(jpg|png|gif|webp)", filename):
@@ -76,9 +76,18 @@ async def public_email_image(owner_id: UUID, filename: str):
     if not destination.is_relative_to(directory) or not destination.is_file():
         raise AppException("Image not found.", 404)
     return FileResponse(destination, headers={"Cache-Control": "public, max-age=31536000, immutable"})
-
-
-@app.get("/storage/{file_path:path}", include_in_schema=False)
+ 
+@app.get("/storage/workspaces/{workspace_id}/{filename}", include_in_schema=False)
+async def public_workspace_image(workspace_id: UUID, filename: str):
+    if not re.fullmatch(r"workspace_image_[0-9a-fA-F]{32}\.(jpg|jpeg|png|gif|webp)", filename):
+        raise AppException("Image not found.", 404)
+    directory = (STORAGE_DIR / "workspaces" / str(workspace_id)).resolve()
+    destination = (directory / filename).resolve()
+    if not destination.is_relative_to(directory) or not destination.is_file():
+        raise AppException("Image not found.", 404)
+    return FileResponse(destination, headers={"Cache-Control": "public, max-age=3600"})
+ 
+@app.get("/storage/workspaces/{file_path:path}", include_in_schema=False)
 async def contact_image(file_path: str, session: DatabaseSession, current_user: CurrentUser):
     destination = (STORAGE_DIR / file_path).resolve()
     if not destination.is_relative_to(STORAGE_DIR.resolve()) or not destination.is_file():
@@ -108,8 +117,8 @@ async def contact_image(file_path: str, session: DatabaseSession, current_user: 
             if employee.user_id != current_user.id:
                 await RoleService(session).check_permission(current_user, "teams", "view")
     return FileResponse(destination, headers={"Cache-Control": "private, no-store"})
-
-
+ 
+ 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin.strip() for origin in settings.FRONTEND_ORIGINS.split(",") if origin.strip()],
@@ -118,8 +127,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
+ 
+ 
 @app.exception_handler(AppException)
 async def app_exception_handler(request: Request, exception: AppException):
     return JSONResponse(
@@ -129,11 +138,11 @@ async def app_exception_handler(request: Request, exception: AppException):
             errors=exception.errors,
         ).model_dump(),
     )
-
-
+ 
+ 
 app.include_router(api_v1_router, prefix=settings.API_V1_PREFIX)
-
-
+ 
+ 
 @app.get("/", tags=["Health"])
 async def root():
     return {

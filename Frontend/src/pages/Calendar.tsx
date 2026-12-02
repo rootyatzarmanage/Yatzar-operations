@@ -958,7 +958,7 @@ export default function Calendar() {
       {/* ---------------- quick "Add to calendar" modal ---------------- */}
       {ev && (
         <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-gray-900/50 p-4">
-          <form onSubmit={(e) => void evSubmit(e)} noValidate className="my-4 w-full max-w-lg space-y-4 rounded-2xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-700 dark:bg-gray-900">
+          <form onSubmit={(e) => void evSubmit(e)} noValidate className={`my-4 max-h-[90vh] w-full space-y-4 overflow-y-auto rounded-2xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-700 dark:bg-gray-900 ${ro ? "max-w-3xl" : "max-w-lg"}`}>
             <div className="flex items-center justify-between"><h2 className="text-lg font-semibold text-gray-900 dark:text-white">{ro ? "Event details" : ev.editId ? "Edit event" : "Add to calendar"}</h2>{ro && evCanEdit && <button type="button" title="Edit event" aria-label="Edit event" onClick={() => setEvEditing(true)} className="rounded-lg border border-gray-200 p-2 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200"><Pencil size={16} /></button>}</div>
             <fieldset disabled={ro} className="m-0 min-w-0 space-y-4 border-0 p-0">
               <div className="grid grid-cols-2 gap-4">
@@ -1104,7 +1104,109 @@ export default function Calendar() {
         const details = selectedItem.k === "tasks" ? (record as TaskApi | undefined)?.description
           : selectedItem.k === "meetings" ? (record as MeetingApi | undefined)?.description
           : (record as CallApi | undefined)?.call_agenda || (record as CallApi | undefined)?.follow_up;
-        return <div className="fixed inset-0 z-50 grid place-items-center bg-gray-900/50 p-4" onClick={() => setSelectedItem(null)}><section role="dialog" aria-modal="true" aria-label={`${selectedItem.y} details`} onClick={(e) => e.stopPropagation()} className="w-full max-w-2xl space-y-6 rounded-2xl border border-gray-200 bg-white p-8 shadow-xl dark:border-gray-700 dark:bg-gray-900"><div className="flex items-center justify-between"><h2 className="text-xl font-semibold text-gray-900 dark:text-white">{selectedItem.y} details</h2>{editable && <button type="button" title="Edit" aria-label="Edit" onClick={editSelectedItem} className="rounded-lg border border-gray-200 p-2 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200"><Pencil size={18} /></button>}</div><div className="space-y-3 rounded-xl bg-gray-50 p-5 dark:bg-white/5"><p className="text-base font-semibold text-gray-900 dark:text-white">{selectedItem.t}</p><p className="text-sm leading-6 text-gray-600 dark:text-gray-300">{when}</p><p className="text-sm leading-6 text-gray-600 dark:text-gray-300">Status: {(record as { status?: string } | undefined)?.status || "—"}</p>{details && <p className="whitespace-pre-wrap text-sm leading-6 text-gray-700 dark:text-gray-200">{details}</p>}</div><div className="flex justify-end"><button type="button" onClick={() => setSelectedItem(null)} className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm dark:border-gray-700">Close</button></div></section></div>;
+        const formatDateTime = (value?: string | null) => {
+          if (!value) return "—";
+          if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+            return new Date(`${value}T12:00:00`).toLocaleDateString();
+          }
+          const date = new Date(value);
+          return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+        };
+        const callRecord = record as CallApi | undefined;
+        const callDuration = [
+          callRecord?.duration_minutes !== null && callRecord?.duration_minutes !== undefined
+            ? `${callRecord.duration_minutes} min`
+            : "",
+          callRecord?.duration_seconds !== null && callRecord?.duration_seconds !== undefined
+            ? `${callRecord.duration_seconds} sec`
+            : "",
+        ].filter(Boolean).join(" ") || "—";
+        const detailFields: { label: string; value: unknown }[] = selectedItem.k === "tasks"
+          ? [
+            { label: "Subject", value: (record as TaskApi | undefined)?.subject },
+            { label: "Status", value: (record as TaskApi | undefined)?.status },
+            { label: "Priority", value: (record as TaskApi | undefined)?.priority },
+            { label: "Due date", value: formatDateTime((record as TaskApi | undefined)?.due_date) },
+            { label: "Task owner", value: (record as TaskApi | undefined)?.task_owner_name || (record as TaskApi | undefined)?.task_owner_id },
+            { label: "Assigned to", value: (record as TaskApi | undefined)?.assigned_to },
+            { label: "Account", value: (record as TaskApi | undefined)?.account },
+            { label: "Reminder", value: (record as TaskApi | undefined)?.reminder_enabled ? formatDateTime((record as TaskApi | undefined)?.reminder_at) : "Disabled" },
+          ]
+          : selectedItem.k === "meetings"
+            ? [
+              { label: "Title", value: (record as MeetingApi | undefined)?.title },
+              { label: "Starts", value: formatDateTime((record as MeetingApi | undefined)?.starts_at) },
+              { label: "Ends", value: formatDateTime((record as MeetingApi | undefined)?.ends_at) },
+              { label: "Venue", value: (record as MeetingApi | undefined)?.venue },
+              { label: "Location", value: (record as MeetingApi | undefined)?.location },
+              { label: "Meeting link", value: (record as MeetingApi | undefined)?.meeting_link },
+              { label: "Provider", value: (record as MeetingApi | undefined)?.meeting_provider },
+              { label: "Participants", value: `${(record as MeetingApi | undefined)?.participants.length ?? 0}` },
+              { label: "Repeat", value: (record as MeetingApi | undefined)?.repeat_frequency },
+              { label: "Reminder", value: (record as MeetingApi | undefined)?.reminder },
+            ]
+            : [
+              { label: "Subject", value: (record as CallApi | undefined)?.subject },
+              { label: "Call type", value: (record as CallApi | undefined)?.call_type },
+              { label: "Status", value: (record as CallApi | undefined)?.call_status },
+              { label: "Call time", value: formatDateTime((record as CallApi | undefined)?.call_start_time) },
+              { label: "Duration", value: callDuration },
+              { label: "Contact", value: (record as CallApi | undefined)?.contact_id },
+              { label: "Purpose", value: (record as CallApi | undefined)?.call_purpose },
+              { label: "Follow-up time", value: formatDateTime((record as CallApi | undefined)?.follow_up_at) },
+            ];
+        const displayValue = (value: unknown) => {
+          if (typeof value === "boolean") return value ? "Yes" : "No";
+          if (value === null || value === undefined || value === "") return "—";
+          return String(value);
+        };
+        return (
+          <div className="fixed inset-0 z-50 grid place-items-center bg-gray-900/50 p-4" onClick={() => setSelectedItem(null)}>
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-label={`${selectedItem.y} details`}
+              onClick={(event) => event.stopPropagation()}
+              className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900"
+            >
+              <header className="flex items-center justify-between border-b border-gray-200 p-6 dark:border-gray-700">
+                <div>
+                  <h2 className="text-xl font-semibold text-gray-900 dark:text-white">{selectedItem.y} details</h2>
+                  <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{selectedItem.t}</p>
+                </div>
+                {editable && <button type="button" title="Edit" aria-label={`Edit ${selectedItem.y}`} onClick={editSelectedItem} className="rounded-lg border border-gray-200 p-2 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200"><Pencil size={18} /></button>}
+              </header>
+              <div className="space-y-6 overflow-y-auto p-6" aria-readonly="true">
+                <section>
+                  <h3 className="mb-4 border-b border-gray-100 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-800 dark:text-white/90">Information</h3>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {detailFields.map((field) => (
+                      <div key={field.label}>
+                        <span className="mb-1.5 block text-xs font-medium text-gray-500 dark:text-gray-400">{field.label}</span>
+                        <div className="min-h-11 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">
+                          {displayValue(field.value)}
+                        </div>
+                      </div>
+                    ))}
+                    <div>
+                      <span className="mb-1.5 block text-xs font-medium text-gray-500 dark:text-gray-400">Calendar date</span>
+                      <div className="min-h-11 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{when}</div>
+                    </div>
+                  </div>
+                </section>
+                {details && (
+                  <section>
+                    <h3 className="mb-3 border-b border-gray-100 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-800 dark:text-white/90">Description / notes</h3>
+                    <div className="min-h-20 whitespace-pre-wrap rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm leading-6 text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{details}</div>
+                  </section>
+                )}
+              </div>
+              <footer className="flex justify-end border-t border-gray-200 p-4 dark:border-gray-700">
+                <button type="button" onClick={() => setSelectedItem(null)} className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">Close</button>
+              </footer>
+            </section>
+          </div>
+        );
       })()}
 
       {/* ---------------- real page forms (Contact, Lead, Customer, Task, Meeting, Call) ---------------- */}

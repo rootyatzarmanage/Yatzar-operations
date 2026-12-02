@@ -61,7 +61,13 @@ async def upload_email_image(
 
 @router.delete("/images/{filename}")
 async def delete_email_image(filename: str, session: DatabaseSession, current_user: CurrentUser):
-    await RoleService(session).check_permission(current_user, "emailMarketing", "delete")
+    roles = RoleService(session)
+    try:
+        await roles.check_permission(current_user, "emailMarketing", "delete")
+    except AppException as error:
+        if error.status_code != 403:
+            raise
+        await roles.check_permission(current_user, "emailMarketing", "create")
     await EmailImageService(current_user.id).delete(filename)
     return SuccessResponse(message="Image deleted successfully", data={"deleted": filename})
 
