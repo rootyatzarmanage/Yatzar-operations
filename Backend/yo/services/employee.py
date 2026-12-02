@@ -1,10 +1,12 @@
 from datetime import datetime
-from uuid import UUID
+from shutil import move
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 
 from yo.core.security import hash_password
+from yo.core.storage import STORAGE_DIR
 from yo.models.employee import Employee
 from yo.models.user import User
 from yo.repositories.employee import EmployeeRepository
@@ -99,7 +101,7 @@ class EmployeeService:
         await self._ensure_unique_user(payload.username, str(payload.login_email))
         role = await self._get_role(payload.role)
         return User(
-            username=payload.username, email=str(payload.login_email),
+            id=uuid4(), username=payload.username, email=str(payload.login_email),
             password_hash=hash_password(payload.password), role=role,
             is_active=payload.is_active, created_by=user_id, updated_by=user_id,
         )
@@ -203,6 +205,8 @@ class EmployeeService:
         if employee.status == 1:
             raise HTTPException(409, "Employee is already saved.")
         user = await self._new_user(payload, user_id)
+        draft_root = STORAGE_DIR / "teams" / str(employee.id)
+        user_root = STORAGE_DIR / "teams" / str(user.id)
         values = payload.model_dump(
             exclude=self.ACCOUNT_FIELDS | {"status", "workspace_ids"},
         )
@@ -210,7 +214,21 @@ class EmployeeService:
             values["workspaces"] = await self._get_workspaces(payload.workspace_ids)
         user.workspaces = values.get("workspaces", employee.workspaces)
         values.update(user=user, status=1, updated_by=user_id)
-        return await self._persist(values, employee)
+        saved = await self._persist(values, employee)
+        if draft_root.exists():
+            for field_name in ("photo", "resume_file", "id_proof_file", "offer_letter_file"):
+                old_path = getattr(saved, field_name)
+                if not old_path or f"storage/teams/{employee.id}/" not in old_path:
+                    continue
+                suffix = old_path.split(f"storage/teams/{employee.id}/", 1)[1]
+                source = (STORAGE_DIR.parent / old_path).resolve()
+                target = (user_root / suffix).resolve()
+                if source.is_relative_to(draft_root.resolve()) and target.is_relative_to(user_root.resolve()):
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    move(str(source), str(target))
+                    setattr(saved, field_name, f"storage/teams/{user.id}/{suffix}")
+            await self.repository.update_employee(saved, {})
+        return saved
 
     async def delete_employee(self, employee_id: UUID, user_id: UUID):
         employee = await self.get_employee(employee_id=employee_id)

@@ -2,10 +2,12 @@ import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import {
   createEmployee,
+  saveEmployeeDraftAsEmployee,
   deleteEmployee,
   getEmployee,
   listEmployees,
   updateEmployee,
+  uploadEmployeeFile,
   type EmployeeRecord,
 } from "@/api/employees";
 import { listRoles } from "@/api/roles";
@@ -38,6 +40,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { hasPermission, useAuth } from "@/context/AuthContext";
+import { ApiValidationError } from "@/api/client";
 import { Eye, EyeOff } from "lucide-react";
 
 type Field = {
@@ -111,13 +114,13 @@ const fieldGroups: {
       {
         name: "marital_status",
         label: "Marital status",
-        options: ["Single", "Married", "Divorced", "Widowed"],
+        options: ["Unmarried", "Single", "Married", "Divorced", "Widowed"],
       },
       {
         name: "photo",
         label: "Profile",
         type: "file",
-        description: "Upload reference / path",
+        description: "Upload a profile photo in any file format.",
       },
     ],
   },
@@ -264,19 +267,19 @@ const fieldGroups: {
         name: "resume_file",
         label: "Resume file",
         type: "file",
-        description: "Upload reference / path",
+        description: "Upload a resume in any file format.",
       },
       {
         name: "id_proof_file",
         label: "ID proof file",
         type: "file",
-        description: "Upload reference / path",
+        description: "Upload an ID proof in any file format.",
       },
       {
         name: "offer_letter_file",
         label: "Offer letter",
         type: "file",
-        description: "Upload reference / path",
+        description: "Upload an offer letter in any file format.",
       },
       {
         name: "experience",
@@ -493,6 +496,8 @@ function FieldControl({
   field,
   value = "",
   onValueChange,
+  selectedFile,
+  onFileChange,
   isDifferentAddress = false,
   onDifferentAddressChange,
   hasError = false,
@@ -505,6 +510,8 @@ function FieldControl({
   field: Field;
   value?: string;
   onValueChange: (value: string) => void;
+  selectedFile?: File | null;
+  onFileChange?: (file: File | null) => void;
   isDifferentAddress?: boolean;
   onDifferentAddressChange?: (value: boolean) => void;
   hasError?: boolean;
@@ -514,7 +521,6 @@ function FieldControl({
   onAddressValueChange?: (name: string, value: string) => void;
   workspaceOptions?: WorkspaceOption[];
 }) {
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isWorkspaceMenuOpen, setIsWorkspaceMenuOpen] = useState(false);
   const [workspaceQuery, setWorkspaceQuery] = useState("");
@@ -524,10 +530,8 @@ function FieldControl({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const readProfilePhoto = (file: File | undefined) => {
     if (!file) return;
-    setSelectedFile(file);
-    const reader = new FileReader();
-    reader.onload = () => onValueChange(String(reader.result));
-    reader.readAsDataURL(file);
+    onFileChange?.(file);
+    onValueChange(file.name);
   };
   const fieldClass = hasError
     ? "border-error-500 focus:border-error-500 focus:ring-error-500/10"
@@ -684,7 +688,7 @@ function FieldControl({
           Drag &amp; Drop Files Here
         </p>
         <p className="mt-2 max-w-sm text-sm leading-5 text-gray-600 dark:text-gray-400">
-          Drag and drop your PNG, JPG, WebP, SVG images here or browse
+          Drag and drop a file here or browse. Any file format is supported.
         </p>
         <button
           type="button"
@@ -698,9 +702,15 @@ function FieldControl({
             Selected: {selectedFile.name}
           </p>
         )}
+        {!selectedFile && value && (
+          <p className="mt-4 max-w-full truncate text-xs text-gray-500 dark:text-gray-400">
+            Current file: {value.split("/").pop()}
+          </p>
+        )}
         <input
           ref={fileInputRef}
           type="file"
+          accept="*/*"
           onChange={(event) => readProfilePhoto(event.target.files?.[0])}
           className="hidden"
         />
@@ -708,7 +718,7 @@ function FieldControl({
           <button
             type="button"
             onClick={() => {
-              setSelectedFile(null);
+              onFileChange?.(null);
               onValueChange("");
               if (fileInputRef.current) fileInputRef.current.value = "";
             }}
@@ -856,8 +866,11 @@ export default function Teams() {
     number | null
   >(null);
   const [isDifferentAddress, setIsDifferentAddress] = useState(false);
+  const [selectedFiles, setSelectedFiles] = useState<Record<string, File>>({});
+  const [isSaving, setIsSaving] = useState(false);
+  const saveLock = useRef(false);
   const [validationErrors, setValidationErrors] = useState<
-    Record<string, boolean>
+    Record<string, string>
   >({});
   const [sortKey, setSortKey] = useState<keyof Team>("name");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
@@ -866,6 +879,7 @@ export default function Teams() {
   const [selectedCodes, setSelectedCodes] = useState<string[]>([]);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Team | null>(null);
+  const [confirmAction, setConfirmAction] = useState<"create" | "update" | "draft" | null>(null);
   const [departments, setDepartments] = useState<string[]>([]);
   const [reportingManagers, setReportingManagers] = useState<string[]>([]);
   const [roleOptions, setRoleOptions] = useState<string[]>([]);
@@ -880,6 +894,16 @@ export default function Teams() {
   // Draft support
   const [drafts, setDrafts] = useState<EmployeeDraft[]>([]);
   const [draftId, setDraftId] = useState<string | null>(null);
+  const [pendingEmployeeId, setPendingEmployeeId] = useState<string | null>(null);
+
+  const updateFile = (name: string, file: File | null) => {
+    setSelectedFiles((current) => {
+      const next = { ...current };
+      if (file) next[name] = file;
+      else delete next[name];
+      return next;
+    });
+  };
 
   const filteredTeams = teams.filter((team) =>
     Object.values(team).some((value) =>
@@ -1042,7 +1066,11 @@ export default function Teams() {
         : {}),
       ...(name === "permanent_state" ? { permanent_district: "" } : {}),
     }));
-    setValidationErrors((current) => ({ ...current, [name]: false }));
+    setValidationErrors((current) => {
+      const next = { ...current };
+      delete next[name];
+      return next;
+    });
   };
   const handleSort = (key: keyof Team) => {
     setPage(1);
@@ -1057,9 +1085,10 @@ export default function Teams() {
   const nextEmployeeCode = () =>
     `EMP-${new Date().getFullYear()}-${String(nextEmployeeCodeNumber ?? 1).padStart(4, "0")}`;
 
-  const handleCreate = async () => {
+  const handleCreate = async (confirmed = false) => {
+    if (saveLock.current) return;
     if (editingCode ? !canUpdate : !canCreate) return;
-    const requiredErrors: Record<string, boolean> = {};
+    const requiredErrors: Record<string, string> = {};
     fieldGroups.forEach((group) => {
       group.fields.forEach((field) => {
         if (!field.required || field.name === "employee_code") return;
@@ -1075,16 +1104,16 @@ export default function Teams() {
               "permanent_pincode",
             ].forEach((name) => {
               if (!formValues[name]?.trim()) {
-                requiredErrors[name] = true;
+                requiredErrors[name] = "This field is required.";
                 hasPermanentAddressError = true;
               }
             });
-            if (hasPermanentAddressError) requiredErrors[field.name] = true;
+            if (hasPermanentAddressError) requiredErrors[field.name] = "Complete the permanent address.";
           }
           return;
         }
         if (!formValues[field.name]?.trim() && field.name !== "is_active")
-          requiredErrors[field.name] = true;
+          requiredErrors[field.name] = "This field is required.";
       });
     });
     setValidationErrors(requiredErrors);
@@ -1095,9 +1124,17 @@ export default function Teams() {
       setActiveTab(firstInvalidTab);
       return;
     }
+    if (!confirmed) {
+      setConfirmAction(editingCode ? "update" : "create");
+      return;
+    }
+    setConfirmAction(null);
+    saveLock.current = true;
+    setIsSaving(true);
     try {
+      const allowedFields = new Set(fieldGroups.flatMap((group) => group.fields.map((field) => field.name)).filter((name) => name !== "employee_code" && name !== "permanent_address"));
       const payload: Record<string, unknown> = {
-        ...formValues,
+        ...Object.fromEntries(Object.entries(formValues).filter(([name]) => allowedFields.has(name))),
         is_active: formValues.is_active === "true",
       };
       const workspaceIds = (formValues.workspace_ids ?? "")
@@ -1110,8 +1147,11 @@ export default function Teams() {
       // while permanent_address is represented by the individual address fields.
       payload.workspace_ids = workspaceIds;
       delete payload.permanent_address;
+      Object.keys(selectedFiles).forEach((name) => delete payload[name]);
       let savedEmployee: EmployeeRecord;
-      if (editingCode) {
+      if (pendingEmployeeId) {
+        savedEmployee = await updateEmployee(pendingEmployeeId, payload);
+      } else if (editingCode) {
         const employee = teams.find((team) => team.code === editingCode);
         if (!employee?.id) throw new Error("Employee id is missing.");
         if (!payload.password) delete payload.password;
@@ -1119,21 +1159,30 @@ export default function Teams() {
         savedEmployee = await updateEmployee(employee.id, payload);
       } else {
         delete payload.employee_code;
-        savedEmployee = await createEmployee(payload);
-        // The employee is saved, so the draft is no longer needed
-        if (draftId) {
-          await deleteEmployeeDraft(draftId).catch(() => {});
-          setDraftId(null);
-          await refreshDrafts();
-        }
+        savedEmployee = draftId
+          ? await saveEmployeeDraftAsEmployee(draftId, payload)
+          : await createEmployee(payload);
       }
+      const employee = editingCode
+        ? teams.find((team) => team.code === editingCode)
+        : savedEmployee;
+      const employeeId = editingCode ? employee?.id : savedEmployee.id;
+      if (!employeeId) throw new Error("Employee id is missing.");
+      setPendingEmployeeId(employeeId);
+      for (const [fieldName, file] of Object.entries(selectedFiles)) {
+        const fileType = fieldName === "photo" ? "profile-photo" : fieldName === "resume_file" ? "resume" : fieldName === "offer_letter_file" ? "offerletter" : "id-proof";
+        await uploadEmployeeFile(employeeId, fileType, file);
+      }
+      if (draftId && !editingCode) await refreshDrafts();
       if (!savedEmployee.employee_code) {
         throw new Error("The server did not return an employee code.");
       }
       await refreshEmployees();
       setEditingCode(null);
       setDraftId(null);
+      setPendingEmployeeId(null);
       setFormValues({});
+      setSelectedFiles({});
       setIsDifferentAddress(false);
       setValidationErrors({});
       setIsCreating(false);
@@ -1145,21 +1194,54 @@ export default function Teams() {
       );
     } catch (error) {
       setSuccessMessage("");
+      if (error instanceof ApiValidationError) {
+        const fields: Record<string, string> = {};
+        const tabs = new Set<number>();
+        for (const [name, message] of Object.entries(error.fields)) {
+          if (fieldGroups.some((group) => group.fields.some((field) => field.name === name))) {
+            fields[name] = message;
+            tabs.add(fieldGroups.findIndex((group) => group.fields.some((field) => field.name === name)));
+          } else {
+            setApiError(`The server rejected “${name}”. Please check the form value and try again.`);
+          }
+        }
+        setValidationErrors(fields);
+        if (tabs.size) setActiveTab(Math.min(...tabs));
+        if (Object.keys(fields).length) setApiError(error.message);
+        return;
+      }
       setApiError(
         error instanceof Error ? error.message : "Unable to save employee.",
       );
+    } finally {
+      saveLock.current = false;
+      setIsSaving(false);
     }
   };
 
-  const handleSaveDraft = async () => {
-    if (!canCreate) return;
+  const handleSaveDraft = async (confirmed = false) => {
+    if (!canCreate || saveLock.current) return;
+    if (!confirmed) {
+      setConfirmAction("draft");
+      return;
+    }
+    setConfirmAction(null);
+    saveLock.current = true;
+    setIsSaving(true);
     try {
       // Keep the password and the preview employee code out of the draft
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { employee_code, password, ...safeValues } = formValues;
-      await saveEmployeeDraft(safeValues, draftId ?? undefined);
+      Object.keys(selectedFiles).forEach((name) => delete safeValues[name]);
+      const savedDraft = await saveEmployeeDraft(safeValues, draftId ?? undefined);
+      setDraftId(savedDraft.id);
+      for (const [fieldName, file] of Object.entries(selectedFiles)) {
+        const fileType = fieldName === "photo" ? "profile-photo" : fieldName === "resume_file" ? "resume" : fieldName === "offer_letter_file" ? "offerletter" : "id-proof";
+        await uploadEmployeeFile(savedDraft.id, fileType, file);
+      }
       await refreshDrafts();
       setFormValues({});
+      setSelectedFiles({});
       setDraftId(null);
       setIsDifferentAddress(false);
       setValidationErrors({});
@@ -1170,6 +1252,9 @@ export default function Teams() {
       setApiError(
         error instanceof Error ? error.message : "Unable to save draft.",
       );
+    } finally {
+      saveLock.current = false;
+      setIsSaving(false);
     }
   };
 
@@ -1633,8 +1718,10 @@ export default function Teams() {
                 onClick={() => {
                   setIsCreating(false);
                   setDraftId(null);
+                  setPendingEmployeeId(null);
                   setEditingCode(null);
                   setFormValues({});
+                  setSelectedFiles({});
                   setIsDifferentAddress(false);
                   setValidationErrors({});
                 }}
@@ -1642,22 +1729,23 @@ export default function Teams() {
               >
                 ← Back to table
               </button>
-              {!editingCode && canCreate && (
+              {!editingCode && canCreate && !pendingEmployeeId && (
                 <button
                   type="button"
                   onClick={() => void handleSaveDraft()}
+                  disabled={isSaving}
                   className="h-10 flex-1 rounded-lg border border-brand-200 px-3 text-sm font-medium text-brand-600 hover:bg-brand-50 sm:flex-none sm:px-4 dark:border-brand-500/30 dark:text-brand-400 dark:hover:bg-brand-500/10"
                 >
-                  Save as draft
+                  {isSaving ? "Saving..." : "Save as draft"}
                 </button>
               )}
               {(editingCode ? canUpdate : canCreate) && <button
                 type="button"
-                onClick={handleCreate}
-                disabled={isLoadingEmployee}
+                onClick={() => void handleCreate()}
+                disabled={isLoadingEmployee || isSaving}
                 className="h-10 flex-1 rounded-lg bg-brand-500 px-3 text-sm font-medium text-white hover:bg-brand-600 sm:flex-none sm:px-4"
               >
-                {isLoadingEmployee ? "Loading..." : "Submit"}
+                {isLoadingEmployee ? "Loading..." : isSaving ? "Saving..." : "Submit"}
               </button>}
             </div>
           </div>
@@ -1710,6 +1798,8 @@ export default function Teams() {
                   <FieldControl
                     field={field}
                     value={formValues[field.name]}
+                    selectedFile={selectedFiles[field.name]}
+                    onFileChange={(file) => updateFile(field.name, file)}
                     onValueChange={(value) =>
                       updateFormValue(field.name, value)
                     }
@@ -1754,7 +1844,7 @@ export default function Teams() {
                   />
                   {validationErrors[field.name] && (
                     <span className="mt-1.5 block text-xs text-error-500">
-                      This field is required.
+                      {validationErrors[field.name]}
                     </span>
                   )}
                   {field.description && (
@@ -1782,6 +1872,55 @@ export default function Teams() {
             )}
           </div>
         </section>
+      )}
+      {confirmAction && (
+        <div
+          className="fixed inset-0 z-9999 flex items-center justify-center bg-gray-950/45 p-4 backdrop-blur-[2px]"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setConfirmAction(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-xl dark:border-gray-800 dark:bg-gray-dark"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="team-confirm-title"
+            aria-describedby="team-confirm-description"
+          >
+            <h3 id="team-confirm-title" className="text-lg font-semibold text-gray-800 dark:text-white/90">
+              {confirmAction === "draft" ? "Save as draft?" : confirmAction === "update" ? "Update employee?" : "Create employee?"}
+            </h3>
+            <p id="team-confirm-description" className="mt-2 text-sm leading-6 text-gray-500 dark:text-gray-400">
+              {confirmAction === "draft"
+                ? "Save your current details as a draft so you can continue later."
+                : confirmAction === "update"
+                  ? "Save the changes made to this employee?"
+                  : "Create this employee and their login account with the details you entered?"}
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmAction(null)}
+                className="h-10 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-white/5"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const action = confirmAction;
+                  setConfirmAction(null);
+                  if (action === "draft") void handleSaveDraft(true);
+                  else void handleCreate(true);
+                }}
+                className="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600"
+              >
+                {confirmAction === "draft" ? "Save draft" : confirmAction === "update" ? "Save changes" : "Create employee"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {deleteTarget && (
         <div

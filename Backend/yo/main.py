@@ -24,6 +24,7 @@ from fastapi.responses import FileResponse
 from yo.core.auth.dependencies import CurrentUser
 from yo.core.database import DatabaseSession
 from yo.models.contact import Contact
+from yo.models.employee import Employee
 from yo.repositories.contact import ContactRepository
 from yo.repositories.workspace import WorkspaceRepository
 from yo.services.role import RoleService
@@ -78,9 +79,20 @@ async def contact_image(file_path: str, session: DatabaseSession, current_user: 
         workspace_id = await WorkspaceRepository(session).get_id_by_image(
             f"storage/{file_path}", current_user.id,
         )
-        if workspace_id is None:
-            raise AppException("Image not found.", 404)
-        await RoleService(session).check_permission(current_user, "workspace", "view")
+        if workspace_id is not None:
+            await RoleService(session).check_permission(current_user, "workspace", "view")
+        else:
+            employee_file = f"storage/{file_path}"
+            employee_id = await session.scalar(select(Employee.id).where(
+                Employee.deleted_at.is_(None),
+                (Employee.photo == employee_file)
+                | (Employee.resume_file == employee_file)
+                | (Employee.offer_letter_file == employee_file)
+                | (Employee.id_proof_file == employee_file),
+            ).limit(1))
+            if employee_id is None:
+                raise AppException("Image not found.", 404)
+            await RoleService(session).check_permission(current_user, "teams", "view")
     return FileResponse(destination, headers={"Cache-Control": "private, no-store"})
 
 
