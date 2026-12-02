@@ -46,6 +46,18 @@ type PlatformFormValues = Omit<WorkspacePlatformPayload, "mail_mailer"> & {
   mail_mailer: string;
 };
 
+type WorkspaceValidationField =
+  | "name"
+  | "description"
+  | "platform_name"
+  | "mail_host"
+  | "mail_port"
+  | "mail_username"
+  | "mail_password"
+  | "mail_from_address"
+  | "mail_from_name";
+type WorkspaceFieldErrors = Partial<Record<WorkspaceValidationField, string>>;
+
 const emptyPlatform: PlatformFormValues = {
   platform_name: "",
   mail_mailer: "smtp",
@@ -58,6 +70,50 @@ const emptyPlatform: PlatformFormValues = {
   mail_from_name: "",
   mail_status: "Enabled",
 };
+
+function validateWorkspaceForm(
+  form: WorkspaceFormValues,
+  platform: PlatformFormValues,
+  requirePassword: boolean,
+): WorkspaceFieldErrors {
+  const errors: WorkspaceFieldErrors = {};
+  const name = form.name.trim();
+  const description = form.description.trim();
+  const platformName = platform.platform_name.trim();
+  const host = platform.mail_host.trim();
+  const username = platform.mail_username.trim();
+  const fromAddress = platform.mail_from_address.trim();
+  const fromName = platform.mail_from_name.trim();
+
+  if (!name) errors.name = "Workspace name is required.";
+  else if (name.length > 150) errors.name = "Workspace name must be 150 characters or fewer.";
+  if (!description) errors.description = "Description is required.";
+  else if (description.length > 2000) errors.description = "Description must be 2000 characters or fewer.";
+  if (!platformName) errors.platform_name = "Platform name is required.";
+  else if (platformName.length > 150) errors.platform_name = "Platform name must be 150 characters or fewer.";
+  if (!host) errors.mail_host = "Host is required.";
+  else if (host.length > 255) errors.mail_host = "Host must be 255 characters or fewer.";
+  if (!Number.isInteger(platform.mail_port) || platform.mail_port < 1 || platform.mail_port > 65535) {
+    errors.mail_port = "Enter a valid port from 1 to 65535.";
+  }
+  if (!username) errors.mail_username = "Username is required.";
+  else if (username.length > 320) errors.mail_username = "Username must be 320 characters or fewer.";
+  if (requirePassword && !platform.mail_password.trim()) {
+    errors.mail_password = "Password is required.";
+  } else if (platform.mail_password.length > 500) {
+    errors.mail_password = "Password must be 500 characters or fewer.";
+  }
+  if (!fromAddress) errors.mail_from_address = "From address is required.";
+  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fromAddress)) {
+    errors.mail_from_address = "Enter a valid email address.";
+  } else if (fromAddress.length > 320) {
+    errors.mail_from_address = "From address must be 320 characters or fewer.";
+  }
+  if (!fromName) errors.mail_from_name = "From name is required.";
+  else if (fromName.length > 150) errors.mail_from_name = "From name must be 150 characters or fewer.";
+
+  return errors;
+}
 
 const IMAGE_WIDTH = 640;
 const IMAGE_HEIGHT = 360;
@@ -97,8 +153,10 @@ export default function Workspace() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [showForm, setShowForm] = useState(false);
+  const [activeFormTab, setActiveFormTab] = useState<"workspace" | "platforms">("workspace");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formValues, setFormValues] = useState<WorkspaceFormValues>(emptyForm);
+  const [fieldErrors, setFieldErrors] = useState<WorkspaceFieldErrors>({});
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [removeImage, setRemoveImage] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -110,6 +168,34 @@ export default function Workspace() {
   const [entriesPerPage, setEntriesPerPage] = useState(5);
   const [platformValues, setPlatformValues] = useState<PlatformFormValues>(emptyPlatform);
   const [showPassword, setShowPassword] = useState(false);
+  const existingWorkspace = workspaces.find((workspace) => workspace.id === editingId);
+  const requireSmtpPassword = editingId === null || !existingWorkspace?.has_mail_password;
+  const validationErrors = validateWorkspaceForm(
+    formValues,
+    platformValues,
+    requireSmtpPassword,
+  );
+  const canSubmit = Object.keys(validationErrors).length === 0 && !isSaving;
+  const workspaceDetailsErrors: WorkspaceFieldErrors = {};
+  if (!formValues.name.trim()) workspaceDetailsErrors.name = "Workspace name is required.";
+  else if (formValues.name.trim().length > 150) workspaceDetailsErrors.name = "Workspace name must be 150 characters or fewer.";
+  if (!formValues.description.trim()) workspaceDetailsErrors.description = "Description is required.";
+  else if (formValues.description.trim().length > 2000) workspaceDetailsErrors.description = "Description must be 2000 characters or fewer.";
+  const canContinue = Object.keys(workspaceDetailsErrors).length === 0;
+  const showFieldValidationError = (field: WorkspaceValidationField) => {
+    const errors = validateWorkspaceForm(formValues, platformValues, requireSmtpPassword);
+    setFieldErrors((current) => ({ ...current, [field]: errors[field] }));
+  };
+  const fieldInputClass = (field: WorkspaceValidationField) =>
+    fieldErrors[field]
+      ? `${fieldClass} border-red-500 focus:border-red-500`
+      : fieldClass;
+  const renderFieldError = (field: WorkspaceValidationField) =>
+    fieldErrors[field] ? (
+      <p id={`workspace-field-error-${field}`} className="mt-1 text-xs text-red-600">
+        {fieldErrors[field]}
+      </p>
+    ) : null;
 
   useEffect(() => {
     let active = true;
@@ -180,6 +266,9 @@ export default function Workspace() {
     value: string,
   ) => {
     setFormValues((current) => ({ ...current, [field]: value }));
+    if (field === "name" || field === "description") {
+      setFieldErrors((current) => ({ ...current, [field]: undefined }));
+    }
   };
 
   const handlePlatformChange = <K extends keyof PlatformFormValues>(
@@ -187,12 +276,25 @@ export default function Workspace() {
     value: PlatformFormValues[K],
   ) => {
     setPlatformValues((current) => ({ ...current, [field]: value }));
+    if (
+      field === "platform_name" ||
+      field === "mail_host" ||
+      field === "mail_port" ||
+      field === "mail_username" ||
+      field === "mail_password" ||
+      field === "mail_from_address" ||
+      field === "mail_from_name"
+    ) {
+      setFieldErrors((current) => ({ ...current, [field]: undefined }));
+    }
   };
 
   const resetForm = () => {
     setShowForm(false);
+    setActiveFormTab("workspace");
     setEditingId(null);
     setFormValues(emptyForm);
+    setFieldErrors({});
     setSelectedImage(null);
     setRemoveImage(false);
     setFormError("");
@@ -203,9 +305,11 @@ export default function Workspace() {
 
   const handleAddNew = () => {
     if (!canCreate) return;
+    setActiveFormTab("workspace");
     setSelectedImage(null);
     setRemoveImage(false);
     setFormValues(emptyForm);
+    setFieldErrors({});
     setEditingId(null);
     setFormError("");
     setApiError("");
@@ -216,9 +320,11 @@ export default function Workspace() {
 
   const handleEdit = (workspace: WorkspaceItem) => {
     if (!canUpdate) return;
+    setActiveFormTab("workspace");
     setSelectedImage(null);
     setRemoveImage(false);
     setEditingId(workspace.id);
+    setFieldErrors({});
     setFormValues({
       name: workspace.name,
       description: workspace.description,
@@ -295,13 +401,19 @@ export default function Workspace() {
   const handleSave = async () => {
     const trimmedName = formValues.name.trim();
     const trimmedDescription = formValues.description.trim();
-
-    if (!trimmedName || !trimmedDescription || !formValues.status) {
-      setFormError("Please fill in all required fields.");
+    const platform = platformValues;
+    const errors = validationErrors;
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      setActiveFormTab(
+        Object.keys(errors).some((field) => field !== "name" && field !== "description")
+          ? "platforms"
+          : "workspace",
+      );
+      setFormError("");
       return;
     }
 
-    const platform = platformValues;
     setFormError("");
     setApiError("");
     setIsSaving(true);
@@ -841,24 +953,46 @@ export default function Workspace() {
               >
                 ← Back to table
               </button>
-              {(editingId === null ? canCreate : canUpdate) && (
-                <button
-                  type="button"
-                  onClick={() => void handleSave()}
-                  disabled={isSaving}
-                  className="h-10 flex-1 rounded-lg bg-brand-500 px-3 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50 sm:flex-none sm:px-4"
-                >
-                  {isSaving
-                    ? "Saving…"
-                    : editingId !== null
-                      ? "Save changes"
-                      : "Submit"}
-                </button>
-              )}
             </div>
           </div>
 
-          <div className="border-t border-gray-200 p-6 sm:p-7 dark:border-gray-800">
+          <div className="flex gap-6 overflow-x-auto border-y border-gray-200 px-4 sm:px-6 dark:border-gray-800" role="tablist" aria-label="Workspace sections">
+            <button
+              type="button"
+              role="tab"
+              id="workspace-details-tab"
+              aria-selected={activeFormTab === "workspace"}
+              aria-controls="workspace-details-panel"
+              onClick={() => setActiveFormTab("workspace")}
+              className={`relative flex shrink-0 items-center gap-2 border-b-2 py-4 text-sm font-medium transition ${activeFormTab === "workspace" ? "border-brand-500 text-brand-600 dark:text-brand-400" : "border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white"}`}
+            >
+              <LayoutIcon className="size-4" />
+              Add workspace
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="workspace-platforms-tab"
+              aria-selected={activeFormTab === "platforms"}
+              aria-controls="workspace-platforms-panel"
+              onClick={() => setActiveFormTab("platforms")}
+              className={`relative flex shrink-0 items-center gap-2 border-b-2 py-4 text-sm font-medium transition ${activeFormTab === "platforms" ? "border-brand-500 text-brand-600 dark:text-brand-400" : "border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white"}`}
+            >
+              <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <rect x="2.75" y="2.75" width="5.5" height="5.5" rx="1" />
+                <rect x="11.75" y="2.75" width="5.5" height="5.5" rx="1" />
+                <rect x="2.75" y="11.75" width="5.5" height="5.5" rx="1" />
+                <rect x="11.75" y="11.75" width="5.5" height="5.5" rx="1" />
+              </svg>
+              Platforms
+            </button>
+          </div>
+          {formError && (
+            <p className="px-6 pt-4 text-sm text-red-600" role="alert">{formError}</p>
+          )}
+
+          {activeFormTab === "workspace" && (
+          <div id="workspace-details-panel" role="tabpanel" aria-labelledby="workspace-details-tab" className="p-6 sm:p-7">
             <div className="grid gap-6 md:grid-cols-2">
               {/* Workspace image */}
               <div className="flex items-center gap-4 md:col-span-2">
@@ -922,12 +1056,16 @@ export default function Workspace() {
                   required
                   type="text"
                   value={formValues.name}
+                  onBlur={() => showFieldValidationError("name")}
                   onChange={(event) =>
                     handleFieldChange("name", event.target.value)
                   }
                   placeholder="Enter workspace name"
-                  className={fieldClass}
+                  className={fieldInputClass("name")}
+                  aria-invalid={Boolean(fieldErrors.name)}
+                  aria-describedby={fieldErrors.name ? "workspace-field-error-name" : undefined}
                 />
+                {renderFieldError("name")}
               </div>
 
               <div className="md:col-span-1">
@@ -957,31 +1095,31 @@ export default function Workspace() {
                 <textarea
                   required
                   value={formValues.description}
+                  onBlur={() => showFieldValidationError("description")}
                   onChange={(event) =>
                     handleFieldChange("description", event.target.value)
                   }
                   rows={4}
                   placeholder="Enter description"
-                  className={fieldClass}
+                  className={fieldInputClass("description")}
+                  aria-invalid={Boolean(fieldErrors.description)}
+                  aria-describedby={fieldErrors.description ? "workspace-field-error-description" : undefined}
                 />
+                {renderFieldError("description")}
               </div>
             </div>
 
-            {formError && (
-              <p className="mt-4 text-sm text-red-600">{formError}</p>
-            )}
           </div>
-        </section>
-        <section className="max-w-full min-w-0 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
-          <div className="p-4 sm:p-5 sm:px-6">
-            <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">Platforms</h3>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Email (SMTP) settings for this workspace.</p>
-          </div>
-          <div className="border-t border-gray-200 p-6 sm:p-7 dark:border-gray-800">
+          )}
+
+        {activeFormTab === "platforms" && (
+          <div id="workspace-platforms-panel" role="tabpanel" aria-labelledby="workspace-platforms-tab" className="p-6 sm:p-7">
+            <p className="mb-5 text-sm text-gray-500 dark:text-gray-400">Email (SMTP) settings for this workspace.</p>
             <div className="grid gap-6 md:grid-cols-2">
               <div>
                 <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Platform Name <span className="text-red-500">*</span></label>
-                <input value={platformValues.platform_name} onChange={(event) => handlePlatformChange("platform_name", event.target.value)} className={fieldClass} placeholder="Enter platform name" />
+                <input value={platformValues.platform_name} onBlur={() => showFieldValidationError("platform_name")} onChange={(event) => handlePlatformChange("platform_name", event.target.value)} className={fieldInputClass("platform_name")} aria-invalid={Boolean(fieldErrors.platform_name)} aria-describedby={fieldErrors.platform_name ? "workspace-field-error-platform_name" : undefined} placeholder="Enter platform name" />
+                {renderFieldError("platform_name")}
               </div>
               <div>
                 <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Mailer <span className="text-red-500">*</span></label>
@@ -991,22 +1129,26 @@ export default function Workspace() {
               </div>
               <div>
                 <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Host <span className="text-red-500">*</span></label>
-                <input value={platformValues.mail_host} onChange={(event) => handlePlatformChange("mail_host", event.target.value)} className={fieldClass} placeholder="smtp.example.com" />
+                <input value={platformValues.mail_host} onBlur={() => showFieldValidationError("mail_host")} onChange={(event) => handlePlatformChange("mail_host", event.target.value)} className={fieldInputClass("mail_host")} aria-invalid={Boolean(fieldErrors.mail_host)} aria-describedby={fieldErrors.mail_host ? "workspace-field-error-mail_host" : undefined} placeholder="smtp.example.com" />
+                {renderFieldError("mail_host")}
               </div>
               <div>
                 <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Port <span className="text-red-500">*</span></label>
-                <input type="number" min={1} max={65535} value={platformValues.mail_port} onChange={(event) => handlePlatformChange("mail_port", Number(event.target.value))} className={fieldClass} />
+                <input type="number" min={1} max={65535} value={platformValues.mail_port} onBlur={() => showFieldValidationError("mail_port")} onChange={(event) => handlePlatformChange("mail_port", Number(event.target.value))} className={fieldInputClass("mail_port")} aria-invalid={Boolean(fieldErrors.mail_port)} aria-describedby={fieldErrors.mail_port ? "workspace-field-error-mail_port" : undefined} />
+                {renderFieldError("mail_port")}
               </div>
               <div>
                 <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Username <span className="text-red-500">*</span></label>
-                <input autoComplete="username" value={platformValues.mail_username} onChange={(event) => handlePlatformChange("mail_username", event.target.value)} className={fieldClass} placeholder="SMTP username" />
+                <input autoComplete="username" value={platformValues.mail_username} onBlur={() => showFieldValidationError("mail_username")} onChange={(event) => handlePlatformChange("mail_username", event.target.value)} className={fieldInputClass("mail_username")} aria-invalid={Boolean(fieldErrors.mail_username)} aria-describedby={fieldErrors.mail_username ? "workspace-field-error-mail_username" : undefined} placeholder="SMTP username" />
+                {renderFieldError("mail_username")}
               </div>
               <div>
-                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Password <span className="text-red-500">*</span> {editingId !== null && "(leave blank to keep current)"}</label>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Password {editingId === null && <span className="text-red-500">*</span>} {editingId !== null && "(leave blank to keep current)"}</label>
                 <div className="relative">
-                  <input type={showPassword ? "text" : "password"} autoComplete="new-password" value={platformValues.mail_password} onChange={(event) => handlePlatformChange("mail_password", event.target.value)} className={`${fieldClass} pe-16`} placeholder={editingId !== null && workspaces.find((item) => item.id === editingId)?.has_mail_password ? "Configured; enter a new password to replace" : "SMTP password"} />
+                  <input type={showPassword ? "text" : "password"} autoComplete="new-password" value={platformValues.mail_password} onBlur={() => showFieldValidationError("mail_password")} onChange={(event) => handlePlatformChange("mail_password", event.target.value)} className={`${fieldInputClass("mail_password")} pe-16`} aria-invalid={Boolean(fieldErrors.mail_password)} aria-describedby={fieldErrors.mail_password ? "workspace-field-error-mail_password" : undefined} placeholder={editingId !== null && workspaces.find((item) => item.id === editingId)?.has_mail_password ? "Configured; enter a new password to replace" : "SMTP password"} />
                   <button type="button" onClick={() => setShowPassword((visible) => !visible)} className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-xs font-medium text-brand-500">{showPassword ? "Hide" : "Show"}</button>
                 </div>
+                {renderFieldError("mail_password")}
               </div>
               <div>
                 <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Encryption</label>
@@ -1016,11 +1158,13 @@ export default function Workspace() {
               </div>
               <div>
                 <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">From Address <span className="text-red-500">*</span></label>
-                <input type="email" value={platformValues.mail_from_address} onChange={(event) => handlePlatformChange("mail_from_address", event.target.value)} className={fieldClass} placeholder="sender@example.com" />
+                <input type="email" value={platformValues.mail_from_address} onBlur={() => showFieldValidationError("mail_from_address")} onChange={(event) => handlePlatformChange("mail_from_address", event.target.value)} className={fieldInputClass("mail_from_address")} aria-invalid={Boolean(fieldErrors.mail_from_address)} aria-describedby={fieldErrors.mail_from_address ? "workspace-field-error-mail_from_address" : undefined} placeholder="sender@example.com" />
+                {renderFieldError("mail_from_address")}
               </div>
               <div>
-                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">From Name</label>
-                <input value={platformValues.mail_from_name} onChange={(event) => handlePlatformChange("mail_from_name", event.target.value)} className={fieldClass} placeholder="Sender name" />
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">From Name <span className="text-red-500">*</span></label>
+                <input value={platformValues.mail_from_name} onBlur={() => showFieldValidationError("mail_from_name")} onChange={(event) => handlePlatformChange("mail_from_name", event.target.value)} className={fieldInputClass("mail_from_name")} aria-invalid={Boolean(fieldErrors.mail_from_name)} aria-describedby={fieldErrors.mail_from_name ? "workspace-field-error-mail_from_name" : undefined} placeholder="Sender name" />
+                {renderFieldError("mail_from_name")}
               </div>
               <div>
                 <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Status</label>
@@ -1030,6 +1174,34 @@ export default function Workspace() {
               </div>
             </div>
           </div>
+        )}
+        <div className="flex justify-end border-t border-gray-200 p-4 sm:px-7 dark:border-gray-800">
+          {(editingId === null ? canCreate : canUpdate) && (
+            <button
+              type="button"
+              onClick={() => {
+                if (activeFormTab === "workspace") {
+                  setActiveFormTab("platforms");
+                  return;
+                }
+                void handleSave();
+              }}
+              disabled={
+                isSaving ||
+                (activeFormTab === "workspace" ? !canContinue : !canSubmit)
+              }
+              className="h-10 min-w-28 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {activeFormTab === "workspace"
+                ? "Next"
+                : isSaving
+                  ? "Saving…"
+                  : editingId !== null
+                    ? "Save changes"
+                    : "Submit"}
+            </button>
+          )}
+        </div>
         </section>
         </>
       )}

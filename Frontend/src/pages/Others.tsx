@@ -11,6 +11,7 @@ import {
 import { EditIcon, TrashIcon } from "@/icons";
 import { useEffect, useState } from "react";
 import { hasPermission, useAuth } from "@/context/AuthContext";
+import { getVisiblePageNumbers } from "@/utils/pagination";
 
 export default function Others() {
   const { user } = useAuth();
@@ -27,6 +28,8 @@ export default function Others() {
   const [apiError, setApiError] = useState("");
   const [deleteReport, setDeleteReport] = useState<Awaited<ReturnType<typeof getOptionUsage>> | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [page, setPage] = useState(1);
+  const [entriesPerPage, setEntriesPerPage] = useState(5);
 
   const refreshOptions = async () => {
     try {
@@ -50,6 +53,10 @@ export default function Others() {
 
   const typeLabel = activeType === "departments" ? "department" : "reporting manager";
   const values = activeType === "departments" ? departments : reportingManagers;
+  const totalPages = Math.max(1, Math.ceil(values.length / entriesPerPage));
+  const currentPage = Math.min(page, totalPages);
+  const visibleValues = values.slice((currentPage - 1) * entriesPerPage, currentPage * entriesPerPage);
+  const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
   const saveValue = async () => {
     if (!canUpdate) return;
     const trimmed = value.trim();
@@ -64,6 +71,7 @@ export default function Others() {
       await refreshOptions();
       setValue("");
       setEditingId(null);
+      setPage(1);
     } catch (error) {
       setApiError(
         error instanceof Error ? error.message : "Unable to save option.",
@@ -115,6 +123,7 @@ export default function Others() {
                 setActiveType(type);
                 setValue("");
                 setEditingId(null);
+                setPage(1);
               }}
               className={`border-b-2 py-4 text-sm font-medium ${activeType === type ? "border-brand-500 text-brand-500" : "border-transparent text-gray-500 dark:text-gray-400"}`}
             >
@@ -139,7 +148,7 @@ export default function Others() {
             </button>
           </div>}
           <div className="mt-5 divide-y divide-gray-100 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
-            {values.map((item) => (
+            {visibleValues.map((item) => (
               <div
                 key={item.id}
                 className="flex items-center justify-between gap-3 px-4 py-3"
@@ -179,6 +188,36 @@ export default function Others() {
               </div>
             ))}
           </div>
+          {values.length > 0 && (
+            <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <span className="text-sm text-gray-500 dark:text-gray-400">
+                Total Records <b className="text-gray-800 dark:text-white/90">{values.length}</b>
+              </span>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+                  Show
+                  <select
+                    value={entriesPerPage}
+                    onChange={(event) => {
+                      setEntriesPerPage(Number(event.target.value));
+                      setPage(1);
+                    }}
+                    className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                  >
+                    {[5, 10, 25].map((size) => <option key={size} value={size}>{size}</option>)}
+                  </select>
+                  entries
+                </label>
+                <button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)} className="h-9 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 disabled:opacity-40 dark:border-gray-800 dark:text-gray-300">Previous</button>
+                {pageNumbers.map((pageNumber) => (
+                  <button key={pageNumber} type="button" onClick={() => setPage(pageNumber)} aria-current={currentPage === pageNumber ? "page" : undefined} className={`size-9 rounded-lg border text-sm ${currentPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"}`}>
+                    {pageNumber}
+                  </button>
+                ))}
+                <button type="button" disabled={currentPage === totalPages} onClick={() => setPage(currentPage + 1)} className="h-9 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 disabled:opacity-40 dark:border-gray-800 dark:text-gray-300">Next</button>
+              </div>
+            </div>
+          )}
         </div>
       </section>
       {deleteReport && (
