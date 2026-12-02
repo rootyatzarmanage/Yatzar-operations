@@ -75,7 +75,7 @@ const emptyForm = {
   reminder: false,
   reminderDate: "",
   reminderTime: "",
-  reminderNotify: "Email",
+  reminderNotify: "Popup",
   repeat: false,
   description: "",
   assignedTo: "",
@@ -241,7 +241,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
       reminder: task.reminder_enabled,
       reminderDate: task.reminder_at?.slice(0, 10) ?? "",
       reminderTime: task.reminder_at?.slice(11, 16) ?? "",
-      reminderNotify: task.reminder_type ?? "Email",
+      reminderNotify: task.reminder_type ?? "Popup",
       repeat: task.repeat_enabled,
       description: task.description ?? "",
       reply: task.reply ?? "",
@@ -644,7 +644,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                 </select>
               </div>
               <div className="relative">
-                <label className={labelClass}>Reminder</label>
+                <label className={labelClass}>Optional custom reminder</label>
                 <div className="flex items-center gap-3">
                   <Toggle
                     checked={form.reminder}
@@ -680,11 +680,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                     </div>
                     <div className="flex items-center gap-4 text-sm text-gray-700">
                       Notify
-                      <select value={form.reminderNotify} onChange={(e) => setForm({ ...form, reminderNotify: e.target.value })} className={inputClass}>
-                        <option>Email</option>
-                        <option>Popup</option>
-                        <option>Email and Popup</option>
-                      </select>
+                      <select value={form.reminderNotify} onChange={(e) => setForm({ ...form, reminderNotify: e.target.value })} className={inputClass} aria-label="Reminder delivery"><option>Email</option><option>Popup</option><option>Email and Popup</option></select>
                     </div>
                     <div className="flex justify-end gap-3">
                       <button type="button" onClick={() => { setReminderOpen(false); setForm({ ...form, reminder: false, repeat: false }); }} className="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-700">Cancel</button>
@@ -831,13 +827,13 @@ export default function Tasks({ embed }: EmbedProps = {}) {
 
       {detailsTask && (
         <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-gray-900/45 p-4">
-          <div role="dialog" aria-modal="true" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl dark:bg-gray-dark">
-            <div className="flex items-start justify-between"><div><h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">{detailsTask.subject}</h3><p className="mt-1 text-sm text-gray-500">{currentWorkspace?.name} · {formatDate(detailsTask.dueDate)}</p></div><button type="button" onClick={() => setDetailsTask(null)} className="rounded p-2 text-gray-500" aria-label="Close task details">×</button></div>
-            <div className="mt-5 grid gap-3 rounded-xl bg-gray-50 p-4 text-sm dark:bg-white/5 sm:grid-cols-2"><p><b>Current status:</b> {detailsTask.status}</p><p><b>Priority:</b> {detailsTask.priority}</p><p><b>Task owner:</b> {detailsTask.owner}</p><p><b>Assigned to:</b> {detailsTask.assignedTo || "—"}</p><p className="sm:col-span-2"><b>Participants:</b> {selectionLabel(detailsTask.contactMode, detailsTask.contactIds) || "—"}</p><p className="sm:col-span-2"><b>Description:</b> {detailsTask.description || "—"}</p></div>
-            <h4 className="mt-5 font-semibold text-gray-800 dark:text-white/90">Replies</h4>
-            <div className="mt-2 rounded-xl border border-gray-200 p-3 dark:border-gray-800">{detailsTask.reply ? <article className="text-sm"><p>{detailsTask.reply}</p><p className="mt-1 text-xs text-gray-500">{detailsTask.replyBy || "Workspace member"}{detailsTask.replyAt ? ` · ${new Date(detailsTask.replyAt).toLocaleString()}` : ""}</p></article> : <p className="text-sm text-gray-500">No reply yet.</p>}</div>
+          <div role="dialog" aria-modal="true" className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-8 shadow-xl dark:bg-gray-dark">
+            <div className="flex items-start justify-between"><div><h3 className="text-xl font-semibold text-gray-800 dark:text-white/90">{detailsTask.subject}</h3><p className="mt-2 text-sm text-gray-500">{currentWorkspace?.name} · {formatDate(detailsTask.dueDate)}</p></div><button type="button" onClick={() => setDetailsTask(null)} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10" aria-label="Close task details">×</button></div>
+            <div className="mt-6 grid gap-x-8 gap-y-4 rounded-xl bg-gray-50 p-6 text-sm leading-6 dark:bg-white/5 sm:grid-cols-2"><p><b>Current status:</b> {detailsTask.status}</p><p><b>Priority:</b> {detailsTask.priority}</p><p><b>Task owner:</b> {detailsTask.owner}</p><p><b>Assigned to:</b> {detailsTask.assignedTo || "—"}</p><p className="sm:col-span-2"><b>Participants:</b> {selectionLabel(detailsTask.contactMode, detailsTask.contactIds) || "—"}</p><p className="sm:col-span-2"><b>Description:</b> {detailsTask.description || "—"}</p></div>
+            <h4 className="mt-6 font-semibold text-gray-800 dark:text-white/90">Replies</h4>
+            <div className="mt-3 min-h-14 rounded-xl border border-gray-200 p-4 dark:border-gray-800">{detailsTask.reply ? <article className="text-sm"><p>{detailsTask.reply}</p><p className="mt-2 text-xs text-gray-500">{detailsTask.replyBy || "Workspace member"}{detailsTask.replyAt ? ` · ${new Date(detailsTask.replyAt).toLocaleString()}` : ""}</p></article> : <p className="text-sm text-gray-500">No reply yet.</p>}</div>
             {detailsTask.assignedToId === user?.id && detailsTask.ownerId !== user?.id && <div className="mt-4 space-y-3"><label className={labelClass}>Update status</label><select value={detailsTask.status} onChange={(event) => setDetailsTask({ ...detailsTask, status: event.target.value as TaskStatus })} className={inputClass}>{statuses.map((status) => <option key={status}>{status}</option>)}</select><label className={labelClass} htmlFor="task-reply">Reply</label><textarea id="task-reply" value={replyDraft} onChange={(event) => setReplyDraft(event.target.value)} maxLength={10000} rows={3} className={inputClass} placeholder="Add a reply for the task owner" /></div>}
-            <div className="mt-6 flex justify-end gap-3"><button type="button" onClick={() => setDetailsTask(null)} className="rounded-lg border border-gray-200 px-4 py-2 text-sm">Close</button>{detailsTask.status !== "Completed" && (canEditTask(detailsTask) || detailsTask.assignedToId === user?.id) && <button type="button" onClick={() => setCompleteId(detailsTask.id)} className="rounded-lg border border-emerald-200 px-4 py-2 text-sm text-emerald-700">Mark as completed</button>}{detailsTask.assignedToId === user?.id && detailsTask.ownerId !== user?.id && <button type="button" onClick={() => void saveAssigneeUpdate()} className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white">Save update</button>}{canEditTask(detailsTask) && <button type="button" onClick={() => { const selected = detailsTask; setDetailsTask(null); openEdit(selected); }} className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white">Edit task</button>}</div>
+            <div className="mt-8 flex flex-wrap justify-end gap-3"><button type="button" onClick={() => setDetailsTask(null)} className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm">Close</button>{detailsTask.status !== "Completed" && (canEditTask(detailsTask) || detailsTask.assignedToId === user?.id) && <button type="button" onClick={() => setCompleteId(detailsTask.id)} className="rounded-lg border border-emerald-200 px-5 py-2.5 text-sm text-emerald-700">Mark as completed</button>}{detailsTask.assignedToId === user?.id && detailsTask.ownerId !== user?.id && <button type="button" onClick={() => void saveAssigneeUpdate()} className="rounded-lg bg-brand-500 px-5 py-2.5 text-sm font-medium text-white">Save update</button>}{canEditTask(detailsTask) && <button type="button" onClick={() => { const selected = detailsTask; setDetailsTask(null); openEdit(selected); }} className="rounded-lg bg-brand-500 px-5 py-2.5 text-sm font-medium text-white">Edit task</button>}</div>
           </div>
         </div>
       )}

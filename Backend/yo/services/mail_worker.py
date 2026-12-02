@@ -3,7 +3,7 @@ import calendar
 import hashlib
 import logging
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from html import escape
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -23,6 +23,7 @@ from yo.models.control_panel import (
     DEFAULT_ACTIVITY_EMAIL_TEMPLATE,
     DEFAULT_EMAIL_SUMMARY_SUBJECT,
     DEFAULT_EMAIL_SUMMARY_TEMPLATE,
+    DEFAULT_TASK_EMAIL_TEMPLATE,
     LEGACY_EMAIL_SUMMARY_TEMPLATE,
     EmailNotificationSettings,
 )
@@ -217,6 +218,84 @@ async def send_activity_reminders(session, source, kind, activity_type, title, e
                 )
 
 
+async def process_task_reminder(session, task, workspace, now):
+    setting = await session.scalar(select(EmailNotificationSettings).where(
+        EmailNotificationSettings.recipient_type == "template",
+        EmailNotificationSettings.deleted_at.is_(None),
+    ))
+    lead_minutes = setting.tasks_popup_lead_minutes if setting else 0
+    recipients = {task.task_owner_id, task.assigned_to} - {None}
+    zone = ZoneInfo(settings.MAIL_TIMEZONE)
+    due_at = datetime.combine(task.due_date, time.min, tzinfo=zone).astimezone(timezone.utc) if task.due_date else None
+
+    async def popup(title, when, milestone):
+        if not task.workspace_id:
+            return
+        for recipient_id in recipients:
+            await create_notification(
+                session, recipient_id, task.workspace_id, "task", task.id, title,
+                f"Due {task.due_date.isoformat()} · {workspace.name}",
+                f"/workspace/{task.workspace_id}/task?task_id={task.id}",
+                f"reminder:task:{task.id}:{recipient_id}:{milestone}:{task.due_date.isoformat()}",
+            )
+
+    if task.status.lower() in {"completed", "cancelled", "canceled"}:
+        return
+    if due_at:
+        lead_at = due_at - timedelta(minutes=lead_minutes)
+        if lead_minutes and lead_at <= now < due_at:
+            await popup(f"Upcoming task due: {task.subject}", due_at, "lead")
+        if now.astimezone(zone).date() == task.due_date:
+            await popup(f"Task due today: {task.subject}", due_at, "due-day")
+
+    if not task.reminder_enabled or not task.reminder_at:
+        return
+    when = occurrence(task.reminder_at, "Daily" if task.repeat_enabled else "None", now)
+    if when > now or now >= when + timedelta(minutes=5):
+        return
+    reminder_kind = (task.reminder_type or "").lower()
+    if "popup" in reminder_kind:
+        await popup(f"Task reminder: {task.subject}", when, "custom")
+    if "email" not in reminder_kind:
+        return
+
+    local_when = when.astimezone(zone).strftime("%A, %d %B %Y, %I:%M %p %Z")
+    if not setting or not setting.tasks_enabled:
+        delivery_results = []
+        for recipient_id in sorted(recipients, key=str):
+            email = await user_email(session, recipient_id, task.workspace_id)
+            delivery_results.append((email or str(recipient_id), "Not sent: disabled in Control Panel"))
+    else:
+        values = {"title": escape(task.subject), "when": escape(local_when), "details": escape(task.description or "")}
+        subject = (setting.tasks_subject or "Reminder: {title}").format_map(values)[:500]
+        body = (setting.tasks_template or DEFAULT_TASK_EMAIL_TEMPLATE).format_map(values)
+        delivery_results = []
+        for recipient_id in sorted(recipients, key=str):
+            email = await user_email(session, recipient_id, task.workspace_id)
+            if not email:
+                delivery_results.append((str(recipient_id), "Not sent: recipient email unavailable"))
+                continue
+            status = await deliver(session, task, "task_reminder", when, email, subject, body)
+            delivery_results.append((email, status))
+
+    rows = list(await session.scalars(select(EmailNotificationSettings).where(
+        EmailNotificationSettings.deleted_at.is_(None),
+    )))
+    to_addresses = [row.email for row in rows if row.recipient_type == "to" and row.email]
+    cc_addresses = [row.email for row in rows if row.recipient_type == "cc" and row.email]
+    report_addresses = list(dict.fromkeys(to_addresses + cc_addresses))
+    if report_addresses:
+        sent = sum(status == "Sent" for _, status in delivery_results)
+        report_body = (f"<h2>Task reminder delivery report</h2><p><strong>Task:</strong> {escape(task.subject)}</p>"
+                       f"<p><strong>Scheduled:</strong> {escape(local_when)}</p>"
+                       f"<p><strong>Sent:</strong> {sent}; <strong>Not sent/unsuccessful:</strong> {len(delivery_results) - sent}</p><ul>"
+                       + "".join(f"<li>{escape(email)}: {escape(status)}</li>" for email, status in delivery_results)
+                       + "</ul>")
+        await deliver(session, task, "task_reminder_report", when, report_addresses[0],
+                      f"Task reminder delivery: {task.subject}", report_body,
+                      cc=report_addresses[1:], to_addresses=report_addresses)
+
+
 async def process_reminder(model, source_id):
     async with AsyncSessionLocal() as session, session.begin():
         source = await session.scalar(select(model).where(
@@ -229,23 +308,8 @@ async def process_reminder(model, source_id):
             return
         now = datetime.now(timezone.utc)
         if model is Task:
-            if not source.reminder_enabled or not source.reminder_at or "email" not in (source.reminder_type or "").lower():
-                return
-            if source.status.lower() in {"completed", "cancelled", "canceled"}:
-                return
-            when = occurrence(source.reminder_at, "Daily" if source.repeat_enabled else "None", now)
-            if when <= now:
-                email = await user_email(session, source.task_owner_id, source.workspace_id)
-                if email and "email" in (source.reminder_type or "").lower():
-                    await deliver(session, source, "task", when, email,
-                                  f"Reminder: {source.subject}", reminder_body(source.subject, when, source.description))
-                if "popup" in (source.reminder_type or "").lower() and source.workspace_id:
-                    await create_notification(session, source.task_owner_id, source.workspace_id,
-                        "task", source.id, f"Task reminder: {source.subject}",
-                        f"Due {when.isoformat()} · {workspace.name}",
-                        f"/workspace/{source.workspace_id}/task?task_id={source.id}",
-                        f"reminder:task:{source.id}:{source.task_owner_id}:{when.isoformat()}")
-            title = source.subject
+            await process_task_reminder(session, source, workspace, now)
+            return
         elif model is Call:
             target_user = source.assigned_to or source.created_by
             email = await user_email(session, target_user, source.workspace_id)
@@ -443,8 +507,10 @@ async def send_campaign_summary(session, campaign, recipients):
 
 async def tick():
     now = datetime.now(timezone.utc)
+    today = now.astimezone(ZoneInfo(settings.MAIL_TIMEZONE)).date()
     for model, filters in (
-        (Task, [Task.reminder_enabled.is_(True), Task.reminder_at <= now]),
+        (Task, [or_(and_(Task.reminder_enabled.is_(True), Task.reminder_at <= now),
+                    and_(Task.due_date >= today, Task.due_date <= today + timedelta(days=7)))]),
         (Meeting, []),
         (CalendarEvent, [or_(CalendarEvent.repeat_frequency != "None", CalendarEvent.ends_at >= now)]),
         (Call, [or_(and_(Call.call_status == "Scheduled", Call.call_start_time >= now - timedelta(minutes=5), Call.call_start_time <= now + timedelta(days=7)),

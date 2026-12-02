@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yo.models.task import Task
@@ -20,6 +20,7 @@ class TaskRepository:
         query = select(Task).where(
             Task.deleted_at.is_(None),
             WorkspaceRepository.scope_condition(Task.workspace_id, user_id, self.workspace_id),
+            or_(Task.task_owner_id == user_id, Task.assigned_to == user_id),
         )
 
         if search and search.strip():
@@ -38,6 +39,7 @@ class TaskRepository:
                 Task.id == task_id,
                 Task.deleted_at.is_(None),
                 Task.workspace_id == self.workspace_id,
+                or_(Task.task_owner_id == user_id, Task.assigned_to == user_id),
             )
         )
         return result.scalar_one_or_none()

@@ -32,6 +32,7 @@ DEFAULT_ACTIVITY_EMAIL_TEMPLATE = (
     '<h2>{title}</h2><p><strong>When:</strong> {when}</p><p>{details}</p>'
     '<p>{location}</p><p><a href="{meeting_link}">Join meeting</a></p>'
 )
+DEFAULT_TASK_EMAIL_TEMPLATE = '<h2>{title}</h2><p><strong>When:</strong> {when}</p><p>{details}</p>'
 
 
 class EmailNotificationSettings(Base):
@@ -67,6 +68,10 @@ class EmailNotificationSettings(Base):
     meetings_at_time_enabled: Mapped[bool] = mapped_column(default=True, nullable=False, server_default="true")
     meetings_subject: Mapped[str] = mapped_column(String(500), default="Reminder: {title}", nullable=False, server_default="Reminder: {title}")
     meetings_template: Mapped[str] = mapped_column(Text, default=DEFAULT_ACTIVITY_EMAIL_TEMPLATE, nullable=False, server_default=DEFAULT_ACTIVITY_EMAIL_TEMPLATE)
+    tasks_enabled: Mapped[bool] = mapped_column(default=True, nullable=False, server_default="true")
+    tasks_popup_lead_minutes: Mapped[int] = mapped_column(default=0, nullable=False, server_default="0")
+    tasks_subject: Mapped[str] = mapped_column(String(500), default="Reminder: {title}", nullable=False, server_default="Reminder: {title}")
+    tasks_template: Mapped[str] = mapped_column(Text, default=DEFAULT_TASK_EMAIL_TEMPLATE, nullable=False, server_default=DEFAULT_TASK_EMAIL_TEMPLATE)
     configured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)

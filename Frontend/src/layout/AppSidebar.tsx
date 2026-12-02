@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import {
   ChevronDownIcon,
-  ContactsIcon,
   GridIcon,
   HorizontaLDots,
   ShieldIcon,

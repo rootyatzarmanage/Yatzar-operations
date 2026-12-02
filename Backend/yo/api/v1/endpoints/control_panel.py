@@ -6,6 +6,7 @@ from yo.core.auth.dependencies import CurrentUser
 from yo.core.schemas.responses import SuccessResponse
 from yo.models.control_panel import (
     DEFAULT_ACTIVITY_EMAIL_TEMPLATE,
+    DEFAULT_TASK_EMAIL_TEMPLATE,
     DEFAULT_EMAIL_SUMMARY_SUBJECT,
     DEFAULT_EMAIL_SUMMARY_TEMPLATE,
     LEGACY_EMAIL_SUMMARY_TEMPLATE,
@@ -14,7 +15,7 @@ from yo.models.control_panel import (
 )
 from yo.schemas.requests.control_panel import EmailNotificationSettingsRequest
 from yo.schemas.requests.activity_workflow import ActivityMailSettingsRequest
-from yo.schemas.responses.activity_workflow import ActivityMailSettingsResponse, ActivityMailSettingResponse
+from yo.schemas.responses.activity_workflow import ActivityMailSettingsResponse, ActivityMailSettingResponse, TaskMailSettingResponse
 
 router = APIRouter(prefix="/control-panel", tags=["Control Panel"])
 
@@ -47,7 +48,13 @@ async def get_activity_mail_settings(session: DatabaseSession, current_user: Cur
             subject=getattr(row, f"{kind}_subject"),
             template=activity_template(row, kind),
         ) for kind in ("calls", "meetings")
-    }))
+    }, tasks=TaskMailSettingResponse(
+        enabled=row.tasks_enabled,
+        popup_lead_minutes=row.tasks_popup_lead_minutes,
+        subject=row.tasks_subject,
+        template=row.tasks_template or DEFAULT_TASK_EMAIL_TEMPLATE,
+    )
+    ))
 
 
 @router.put("/activity-mail-settings", response_model=SuccessResponse[ActivityMailSettingsResponse])
@@ -65,6 +72,9 @@ async def save_activity_mail_settings(
         values = payload.model_dump()[kind]
         for name, value in values.items():
             setattr(row, f"{kind}_{name}", value)
+    task_values = payload.tasks.model_dump()
+    for name, value in task_values.items():
+        setattr(row, f"tasks_{name}", value)
     row.updated_by = current_user.id
     await session.flush()
     return SuccessResponse(data=ActivityMailSettingsResponse(**{
@@ -76,7 +86,13 @@ async def save_activity_mail_settings(
             subject=getattr(row, f"{kind}_subject"),
             template=activity_template(row, kind),
         ) for kind in ("calls", "meetings")
-    }))
+    }, tasks=TaskMailSettingResponse(
+        enabled=row.tasks_enabled,
+        popup_lead_minutes=row.tasks_popup_lead_minutes,
+        subject=row.tasks_subject,
+        template=row.tasks_template or DEFAULT_TASK_EMAIL_TEMPLATE,
+    )
+    ))
 
 
 def require_super_admin(current_user: CurrentUser):
