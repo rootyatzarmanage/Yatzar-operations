@@ -8,12 +8,13 @@ export type EmailNotificationSettings = {
 };
 
 export type ActivityMailSetting = { activity_type: "calls" | "meetings"; enabled: boolean; lead_minutes: number; at_time_enabled: boolean; subject: string; template: string };
-export type ActivityMailSettings = { calls: ActivityMailSetting; meetings: ActivityMailSetting };
+export type TaskMailSetting = { activity_type: "tasks"; enabled: boolean; popup_lead_minutes: number; subject: string; template: string };
+export type ActivityMailSettings = { calls: ActivityMailSetting; meetings: ActivityMailSetting; tasks: TaskMailSetting };
 export function getActivityMailSettings() { return request<ActivityMailSettings>("/control-panel/activity-mail-settings"); }
 export function saveActivityMailSettings(settings: ActivityMailSettings) {
   const calls = { enabled: settings.calls.enabled, lead_minutes: settings.calls.lead_minutes, at_time_enabled: settings.calls.at_time_enabled, subject: settings.calls.subject, template: settings.calls.template };
   const meetings = { enabled: settings.meetings.enabled, lead_minutes: settings.meetings.lead_minutes, at_time_enabled: settings.meetings.at_time_enabled, subject: settings.meetings.subject, template: settings.meetings.template };
-  return request<ActivityMailSettings>("/control-panel/activity-mail-settings", { method: "PUT", body: JSON.stringify({ calls, meetings }) });
+  return request<ActivityMailSettings>("/control-panel/activity-mail-settings", { method: "PUT", body: JSON.stringify({ calls, meetings, tasks: { enabled: settings.tasks.enabled, popup_lead_minutes: settings.tasks.popup_lead_minutes, subject: settings.tasks.subject, template: settings.tasks.template } }) });
 }
 
 export function getEmailNotificationSettings() {
