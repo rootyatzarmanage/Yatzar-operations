@@ -22,7 +22,11 @@ import { addContactToLeads } from "@/api/leads";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import RecordView from "@/components/records/RecordView";
-import SpreadsheetBulkImport, { type SpreadsheetImportField } from "@/components/records/SpreadsheetBulkImport";
+import SpreadsheetBulkImport, {
+  SpreadsheetImportSummaryView,
+  type SpreadsheetImportField,
+  type SpreadsheetImportSummary,
+} from "@/components/records/SpreadsheetBulkImport";
 import type { EmbedProps } from "@/components/records/embed";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
@@ -206,6 +210,7 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const { t } = useTranslation();
   const { currentWorkspace } = useWorkspace();
   const [contacts, setContacts] = useState<LocalContact[]>([]);
+  const [contactImportSummary, setContactImportSummary] = useState<SpreadsheetImportSummary | null>(null);
   const [leadSources, setLeadSources] = useState<string[]>(defaultLeadSources);
   const [tags, setTags] = useState<Tag[]>([]);
   const [, setLeadSourcesLoading] = useState(true);
@@ -1069,20 +1074,21 @@ const handleBulkTag = async () => {
               label="Contact"
               fileName="contacts"
               fields={contactBulkImportFields}
+              showSummary={false}
+              onSummaryChange={setContactImportSummary}
               onImportRow={async (row) => {
                 const values = { ...emptyForm, ...row, workspace: currentWorkspace?.id ?? "" } as ContactFields;
-                const created = fromApiContact(await createContact({
+                await createContact({
                   ...toContactPayload(values),
                   tag_name: String(row.tagName ?? "").trim() || null,
-                }));
-                setContacts((current) => [created, ...current]);
-                setPage(1);
+                });
               }}
               onImportComplete={async () => {
                 const items = (await listContacts()).map(fromApiContact);
                 setContacts(currentWorkspace
                   ? items.filter((contact) => contact.workspace === currentWorkspace.id)
                   : items);
+                setPage(1);
               }}
             />}
             {canCreate && currentWorkspace?.id && <div ref={addMenuRef} className="relative">
@@ -1379,6 +1385,11 @@ const handleBulkTag = async () => {
             {contacts.length === 0
               ? "No contacts yet. Select Add Contact to create one."
               : "No contacts match your search."}
+          </div>
+        )}
+        {contactImportSummary && (
+          <div className="border-t border-gray-200 p-4 sm:p-5 dark:border-gray-800">
+            <SpreadsheetImportSummaryView summary={contactImportSummary} label="Contact" />
           </div>
         )}
         </section>
