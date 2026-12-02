@@ -180,10 +180,16 @@ async def send_activity_reminders(session, source, kind, activity_type, title, e
         for email, recipient_id in recipients:
             if recipient_id and source.workspace_id:
                 workspace = await session.get(Workspace, source.workspace_id)
+                if activity_type == "meetings":
+                    target_path = f"/workspace/{source.workspace_id}/meetings?meeting_id={source.id}"
+                elif activity_type == "calls":
+                    target_path = f"/workspace/{source.workspace_id}/calls?call_id={source.id}"
+                else:
+                    target_path = f"/workspace/{source.workspace_id}/calendar?date={event_time.astimezone(zone).date().isoformat()}"
                 await create_notification(
                     session, recipient_id, source.workspace_id, kind, source.id,
                     f"{title} reminder", f"{values['when']} · {workspace.name if workspace else 'Workspace'}",
-                    f"/workspace/{source.workspace_id}/calendar?date={event_time.astimezone(zone).date().isoformat()}",
+                    target_path,
                     f"reminder:{kind}:{source.id}:{recipient_id}:{event_time.isoformat()}:{milestone}",
                 )
             if not mail_enabled:

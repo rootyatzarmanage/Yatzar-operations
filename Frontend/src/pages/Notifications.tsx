@@ -12,6 +12,7 @@ import {
 import {
   listNotifications,
   markNotificationRead,
+  notificationTargetPath,
   type NotificationList,
   type NotificationItem,
 } from "@/api/notifications";
@@ -99,7 +100,7 @@ export default function Notifications() {
         // Keep navigation available if marking as read fails.
       }
     }
-    navigate(item.target_path);
+    navigate(notificationTargetPath(item));
   };
 
   const total = notificationList?.total ?? 0;

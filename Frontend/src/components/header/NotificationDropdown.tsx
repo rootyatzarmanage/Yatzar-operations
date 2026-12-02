@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { Dropdown } from "../ui/dropdown/Dropdown";
-import { listNotifications, markNotificationRead, type NotificationItem } from "@/api/notifications";
+import { listNotifications, markNotificationRead, notificationTargetPath, type NotificationItem } from "@/api/notifications";
 
 export default function NotificationDropdown() {
   const [isOpen, setIsOpen] = useState(false);
@@ -27,7 +27,7 @@ export default function NotificationDropdown() {
       try { await markNotificationRead(item.id); } catch { /* navigation still works */ }
     }
     setIsOpen(false);
-    navigate(item.target_path);
+    navigate(notificationTargetPath(item));
   };
 
   return (

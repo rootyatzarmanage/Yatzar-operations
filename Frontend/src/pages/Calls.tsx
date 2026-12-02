@@ -2,6 +2,7 @@ import { listContacts, type Contact } from "@/api/contacts";
 import {
   createCall,
   deleteCall,
+  getCall,
   listCalls,
   updateCall,
   type CallApi,
@@ -13,6 +14,7 @@ import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useLocation, useNavigate } from "react-router";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
 
@@ -120,6 +122,8 @@ const emptyForm = {
 type FormErrors = { contactId?: string; startTime?: string; duration?: string };
 
 export default function Calls({ embed }: EmbedProps = {}) {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const canCreate = hasPermission(user, "Calls", "create");
   const canUpdate = hasPermission(user, "Calls", "update");
@@ -140,6 +144,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
   const [page, setPage] = useState(1);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [apiError, setApiError] = useState("");
+  const [reminderCall, setReminderCall] = useState<Call | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -184,6 +189,19 @@ export default function Calls({ embed }: EmbedProps = {}) {
       followUpAt: call.follow_up_at ? new Date(call.follow_up_at).toISOString().slice(0, 16) : "",
     };
   }
+
+  useEffect(() => {
+    const callId = new URLSearchParams(location.search).get("call_id");
+    if (!callId || !currentWorkspace?.id) {
+      setReminderCall(null);
+      return;
+    }
+    let active = true;
+    getCall(callId)
+      .then((call) => { if (active) setReminderCall(fromApiCall(call, contacts)); })
+      .catch((error: unknown) => { if (active) setApiError(error instanceof Error ? error.message : "Unable to open call reminder."); });
+    return () => { active = false; };
+  }, [location.search, currentWorkspace?.id, contacts, workspaceMembers]);
 
   // close the "Create Call" dropdown on outside click / Escape
   useEffect(() => {
@@ -770,6 +788,14 @@ export default function Calls({ embed }: EmbedProps = {}) {
           </div>
         </div>
       )}
+
+      {reminderCall && <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-gray-900/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) { const query = new URLSearchParams(location.search); query.delete("call_id"); navigate({ pathname: location.pathname, search: query.toString() ? `?${query}` : "" }, { replace: true }); } }}>
+        <section role="dialog" aria-modal="true" aria-labelledby="call-reminder-title" className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-8 shadow-xl dark:bg-gray-dark">
+          <div className="flex items-start justify-between gap-4"><div><h2 id="call-reminder-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">{reminderCall.subject}</h2><p className="mt-2 text-sm text-gray-500">{currentWorkspace?.name} · {formatDateTime(reminderCall.startTime)}</p></div><button type="button" aria-label="Close call details" onClick={() => { const query = new URLSearchParams(location.search); query.delete("call_id"); navigate({ pathname: location.pathname, search: query.toString() ? `?${query}` : "" }, { replace: true }); }} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">×</button></div>
+          <div className="mt-6 grid gap-x-8 gap-y-4 rounded-xl bg-gray-50 p-6 text-sm leading-6 dark:bg-white/5 sm:grid-cols-2"><p><b>Status:</b> {reminderCall.status}</p><p><b>Call type:</b> {reminderCall.callType}</p><p><b>Contact:</b> {reminderCall.contactName || "—"}</p><p><b>Task owner:</b> {reminderCall.owner || "—"}</p><p><b>Assigned to:</b> {reminderCall.assignedTo || "—"}</p><p><b>Duration:</b> {formatDuration(reminderCall.durationSeconds)}</p><p><b>Related to:</b> {reminderCall.account || "—"}</p><p><b>Reminder:</b> {reminderCall.reminder}</p><p><b>Purpose:</b> {reminderCall.purpose}</p><p><b>Follow-up:</b> {reminderCall.followUpAt ? formatDateTime(reminderCall.followUpAt) : "—"}</p><p className="sm:col-span-2"><b>Agenda:</b> {reminderCall.agenda || "—"}</p><p className="sm:col-span-2"><b>Description:</b> {reminderCall.description || "—"}</p>{reminderCall.voiceRecording && <p className="sm:col-span-2"><b>Recording:</b> <a href={reminderCall.voiceRecording} target="_blank" rel="noreferrer" className="text-brand-500 underline">Open recording</a></p>}</div>
+          <div className="mt-8 flex justify-end"><button type="button" onClick={() => { const query = new URLSearchParams(location.search); query.delete("call_id"); navigate({ pathname: location.pathname, search: query.toString() ? `?${query}` : "" }, { replace: true }); }} className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm dark:border-gray-700">Close</button></div>
+        </section>
+      </div>}
     </>
   );
 }
