@@ -19,6 +19,7 @@ export type CustomerRecord = StoredRecord & {
   phone: string;
   department: string;
   leadSource: string;
+  tagId: string;
 };
 
 const text = (values: RecordValues, key: string) => String(values[key] ?? "").trim();

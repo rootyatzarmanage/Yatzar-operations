@@ -17,6 +17,7 @@ export type LeadRecord = StoredRecord & {
   lastName: string;
   email: string;
   phone: string;
+  tagId: string;
 };
 
 const text = (values: RecordValues, key: string) => String(values[key] ?? "").trim();
