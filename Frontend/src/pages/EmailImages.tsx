@@ -8,7 +8,7 @@ import { hasPermission, useAuth } from "@/context/AuthContext";
 export default function EmailImages() {
   const { user } = useAuth();
   const canUpload = hasPermission(user, "Email Marketing", "create");
-  const canDelete = hasPermission(user, "Email Marketing", "delete");
+  const canDelete = canUpload || hasPermission(user, "Email Marketing", "delete");
   const inputRef = useRef<HTMLInputElement>(null);
   const [images, setImages] = useState<EmailImage[]>([]);
   const [loading, setLoading] = useState(true);
