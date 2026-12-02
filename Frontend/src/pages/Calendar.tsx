@@ -1094,17 +1094,156 @@ export default function Calendar() {
       )}
 
       {selectedItem && (() => {
-        const record = selectedItem.k === "tasks" ? tasks.find((x) => x.id === selectedItem.id)
-          : selectedItem.k === "meetings" ? meetings.find((x) => x.id === selectedItem.id)
-          : calls.find((x) => x.id === selectedItem.id);
+        const task = selectedItem.k === "tasks" ? tasks.find((x) => x.id === selectedItem.id) : undefined;
+        const meeting = selectedItem.k === "meetings" ? meetings.find((x) => x.id === selectedItem.id) : undefined;
+        const call = selectedItem.k === "calls" ? calls.find((x) => x.id === selectedItem.id) : undefined;
         const editable = selectedItem.k === "tasks" ? hasPermission(user, "Tasks", "update")
           : selectedItem.k === "meetings" ? hasPermission(user, "Meetings", "update")
           : hasPermission(user, "Calls", "update");
-        const when = selectedItem.tf ? new Date(selectedItem.tf).toLocaleString() : selectedItem.s;
-        const details = selectedItem.k === "tasks" ? (record as TaskApi | undefined)?.description
-          : selectedItem.k === "meetings" ? (record as MeetingApi | undefined)?.description
-          : (record as CallApi | undefined)?.call_agenda || (record as CallApi | undefined)?.follow_up;
-        return <div className="fixed inset-0 z-50 grid place-items-center bg-gray-900/50 p-4" onClick={() => setSelectedItem(null)}><section role="dialog" aria-modal="true" aria-label={`${selectedItem.y} details`} onClick={(e) => e.stopPropagation()} className="w-full max-w-lg space-y-4 rounded-2xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-700 dark:bg-gray-900"><div className="flex items-center justify-between"><h2 className="text-lg font-semibold text-gray-900 dark:text-white">{selectedItem.y} details</h2>{editable && <button type="button" title="Edit" aria-label="Edit" onClick={editSelectedItem} className="rounded-lg border border-gray-200 p-2 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200"><Pencil size={16} /></button>}</div><div><p className="font-semibold text-gray-900 dark:text-white">{selectedItem.t}</p><p className="mt-1 text-sm text-gray-600 dark:text-gray-300">{when}</p><p className="mt-1 text-sm text-gray-600 dark:text-gray-300">Status: {(record as { status?: string } | undefined)?.status || "—"}</p>{details && <p className="mt-3 whitespace-pre-wrap text-sm text-gray-700 dark:text-gray-200">{details}</p>}</div><div className="flex justify-end"><button type="button" onClick={() => setSelectedItem(null)} className="rounded-lg border border-gray-200 px-4 py-2 text-sm dark:border-gray-700">Close</button></div></section></div>;
+        const formatDateTime = (value?: string | null) => {
+          if (!value) return "—";
+          if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+            return new Date(`${value}T12:00:00`).toLocaleDateString();
+          }
+          const date = new Date(value);
+          return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+        };
+        const taskContactSelection = task
+          ? task.contact_selection.selection_type === "tag"
+            ? `Tag: ${task.contact_selection.tag_id || "—"}`
+            : task.contact_selection.contact_ids
+              .map((id) => contacts.find((contact) => contact.id === id))
+              .filter((contact): contact is Contact => Boolean(contact))
+              .map((contact) => `${contact.first_name ?? ""} ${contact.last_name ?? ""}`.trim() || contact.email || "Unnamed")
+              .join(", ") || "No contacts selected"
+          : "";
+        const callContact = contacts.find((contact) => contact.id === call?.contact_id);
+        const callContactName = callContact
+          ? `${callContact.first_name ?? ""} ${callContact.last_name ?? ""}`.trim() || callContact.email
+          : call?.contact_id;
+        const duration = call && (call.duration_minutes !== null || call.duration_seconds !== null)
+          ? `${call.duration_minutes ?? 0} min${call.duration_seconds ? ` ${call.duration_seconds} sec` : ""}`
+          : "—";
+        const detailGroups: { title: string; fields: { label: string; value: unknown }[] }[] =
+          task ? [
+            { title: "Task information", fields: [
+              { label: "Subject", value: task.subject },
+              { label: "Status", value: task.status },
+              { label: "Priority", value: task.priority },
+              { label: "Account", value: task.account },
+              { label: "Task owner", value: task.task_owner_name || task.task_owner_id },
+              { label: "Assigned to", value: task.assigned_to },
+              { label: "Contacts", value: taskContactSelection },
+            ] },
+            { title: "Schedule", fields: [
+              { label: "Due date", value: formatDateTime(task.due_date) },
+              { label: "Reminder enabled", value: task.reminder_enabled },
+              { label: "Reminder date", value: formatDateTime(task.reminder_at) },
+              { label: "Reminder type", value: task.reminder_type },
+              { label: "Repeats", value: task.repeat_enabled },
+            ] },
+          ] : meeting ? [
+            { title: "Meeting information", fields: [
+              { label: "Title", value: meeting.title },
+              { label: "Venue", value: meeting.venue },
+              { label: "Location", value: meeting.location },
+              { label: "Provider", value: meeting.meeting_provider },
+              { label: "Meeting link", value: meeting.meeting_link },
+              { label: "Related to", value: meeting.related_to },
+              { label: "Participants", value: `${meeting.participants.length} participant${meeting.participants.length === 1 ? "" : "s"}` },
+            ] },
+            { title: "Schedule", fields: [
+              { label: "Starts", value: formatDateTime(meeting.starts_at) },
+              { label: "Ends", value: formatDateTime(meeting.ends_at) },
+              { label: "All day", value: meeting.all_day },
+              { label: "Repeat", value: meeting.repeat_frequency },
+              { label: "Reminder", value: meeting.reminder },
+              { label: "Participant reminder", value: meeting.participants_reminder },
+              { label: "Assigned to", value: meeting.assigned_to },
+            ] },
+          ] : [
+            { title: "Call information", fields: [
+              { label: "Subject", value: call?.subject },
+              { label: "Contact", value: callContactName },
+              { label: "Call type", value: call?.call_type },
+              { label: "Status", value: call?.call_status },
+              { label: "Related to", value: call?.related_to },
+              { label: "Assigned to", value: call?.assigned_to },
+              { label: "Duration", value: duration },
+            ] },
+            { title: "Schedule", fields: [
+              { label: "Call time", value: formatDateTime(call?.call_start_time) },
+              { label: "Follow-up time", value: formatDateTime(call?.follow_up_at) },
+              { label: "Reminder", value: call?.reminder },
+            ] },
+            { title: "Call notes", fields: [
+              { label: "Purpose", value: call?.call_purpose },
+              { label: "Agenda", value: call?.call_agenda },
+              { label: "Follow-up", value: call?.follow_up },
+            ] },
+          ];
+        const description = task?.description || meeting?.description;
+        const displayValue = (value: unknown) => {
+          if (typeof value === "boolean") return value ? "Yes" : "No";
+          if (value === null || value === undefined) return "—";
+          return String(value).trim() || "—";
+        };
+        return (
+          <div className="fixed inset-0 z-50 grid place-items-center bg-gray-900/50 p-4" onClick={() => setSelectedItem(null)}>
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="calendar-item-details-title"
+              onClick={(event) => event.stopPropagation()}
+              className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900"
+            >
+              <header className="flex items-center justify-between border-b border-gray-200 p-5 dark:border-gray-700 sm:px-7">
+                <div className="flex min-w-0 items-center gap-3">
+                  <Swatch color={colorOf(selectedItem.y)} />
+                  <div className="min-w-0">
+                    <h2 id="calendar-item-details-title" className="truncate text-lg font-semibold text-gray-900 dark:text-white">
+                      {selectedItem.y} details
+                    </h2>
+                    <p className="truncate text-sm text-gray-500 dark:text-gray-400">{selectedItem.t}</p>
+                  </div>
+                </div>
+                {editable && (
+                  <button type="button" title="Edit" aria-label={`Edit ${selectedItem.y}`} onClick={editSelectedItem} className="ml-3 shrink-0 rounded-lg border border-gray-200 p-2 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200">
+                    <Pencil size={16} />
+                  </button>
+                )}
+              </header>
+              <div className="space-y-6 overflow-y-auto p-5 sm:p-7" aria-readonly="true">
+                {detailGroups.map((group) => (
+                  <section key={group.title}>
+                    <h3 className="mb-3 border-b border-gray-100 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-800 dark:text-white/90">
+                      {group.title}
+                    </h3>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      {group.fields.map((field) => (
+                        <div key={field.label} className="min-w-0">
+                          <span className="mb-1.5 block text-xs font-medium text-gray-500 dark:text-gray-400">{field.label}</span>
+                          <div className="min-h-11 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">
+                            {displayValue(field.value)}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+                {description && (
+                  <section>
+                    <h3 className="mb-3 border-b border-gray-100 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-800 dark:text-white/90">Description</h3>
+                    <div className="min-h-20 whitespace-pre-wrap rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{description}</div>
+                  </section>
+                )}
+              </div>
+              <footer className="flex justify-end border-t border-gray-200 p-4 dark:border-gray-700 sm:px-7">
+                <button type="button" onClick={() => setSelectedItem(null)} className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">Close</button>
+              </footer>
+            </section>
+          </div>
+        );
       })()}
 
       {/* ---------------- real page forms (Contact, Lead, Customer, Task, Meeting, Call) ---------------- */}
