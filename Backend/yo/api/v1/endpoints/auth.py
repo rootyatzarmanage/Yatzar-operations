@@ -37,6 +37,18 @@ async def _get_session_user(session: DatabaseSession, session_token: str | None)
     return await AuthService(session).get_session_user(session_token)
 
 
+def _set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        settings.SESSION_COOKIE_NAME,
+        value=token,
+        max_age=settings.SESSION_MAX_AGE,
+        httponly=True,
+        path="/",
+        samesite="lax",
+        secure=False,
+    )
+
+
 async def get_token_from_request(
     authorization: str | None = Header(default=None),
     x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
@@ -55,9 +67,14 @@ async def get_token_from_request(
 
 async def require_user(
     session: DatabaseSession,
+    response: Response,
     token: str | None = Depends(get_token_from_request),
 ) -> User:
-    return await _get_session_user(session, token)
+    user = await _get_session_user(session, token)
+    renewed_token = encode_session(str(user.id))
+    _set_session_cookie(response, renewed_token)
+    response.headers["X-Session-Token"] = renewed_token
+    return user
 
 
 @router.post("/login", response_model=SuccessResponse[AuthUserResponse])
@@ -66,24 +83,18 @@ async def login(
 ) -> SuccessResponse[AuthUserResponse]:
     user = await AuthService(session).authenticate(request)
     session_token = encode_session(str(user.id))
-    response.set_cookie(
-        settings.SESSION_COOKIE_NAME,
-        value=session_token,
-        max_age=settings.SESSION_MAX_AGE,
-        httponly=True,
-        path="/",
-        samesite="lax",
-        secure=False,
-    )
+    _set_session_cookie(response, session_token)
     return SuccessResponse(message="Signed in successfully", data=await _user_response(user, session, token=session_token))
 
 
 @router.get("/me", response_model=SuccessResponse[AuthUserResponse])
 async def current_user(
+    response: Response,
     session: DatabaseSession,
     user: User = Depends(require_user),
     token: str | None = Depends(get_token_from_request),
 ) -> SuccessResponse[AuthUserResponse]:
+    token = response.headers.get("X-Session-Token", token)
     return SuccessResponse(message="Current user retrieved successfully", data=await _user_response(user, session, token=token))
 
 

@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     DEFAULT_SUPER_ADMIN_PASSWORD: str = "ChangeMe123!"
     SESSION_SECRET: str = "change-this-session-secret"
     SESSION_COOKIE_NAME: str = "yatzar_session"
-    SESSION_MAX_AGE: int = 60 * 60 * 8
+    SESSION_MAX_AGE: int = 60 * 60 * 24 * 30
     FRONTEND_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
     FRONTEND_URL: str = "http://localhost:5173"
     PUBLIC_API_URL: str = "http://localhost:8000/api/v1"

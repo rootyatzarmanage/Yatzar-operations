@@ -160,6 +160,10 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     credentials: "include",
     headers,
   });
+  const renewedToken = response.headers.get("X-Session-Token");
+  if (renewedToken) {
+    setAuthToken(renewedToken);
+  }
 
   const responseText = await response.text();
   let body: ApiEnvelope<T> | ApiError;
