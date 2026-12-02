@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dropdown } from "../ui/dropdown/Dropdown";
 import { useAuth } from "@/context/AuthContext";
+import { useWorkspace } from "@/context/WorkspaceContext";
 import { useNavigate } from "react-router";
 
 export default function UserDropdown() {
@@ -15,6 +16,7 @@ export default function UserDropdown() {
   const { t } = useTranslation();
   const { language: locale, setLanguage } = useLanguage();
   const { user, signOut } = useAuth();
+  const { leaveWorkspace } = useWorkspace();
   const navigate = useNavigate();
   const currentLang = getLanguage(locale as Locale);
   const CurrentFlagIcon = currentLang.FlagIcon;
@@ -39,6 +41,7 @@ export default function UserDropdown() {
   };
 
   const handleSignOut = async () => {
+    leaveWorkspace();
     await signOut();
     navigate("/login", { replace: true });
   };

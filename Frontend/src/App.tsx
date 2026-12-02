@@ -26,14 +26,12 @@ import GlobalCalendar from "./pages/GlobalCalendar";
 import Trash from "./pages/Trash";
 import { hasPermission, useAuth } from "./context/AuthContext";
 import { useWorkspace } from "./context/WorkspaceContext";
-import { useLocation } from "react-router";
 import { getWorkspace } from "@/api/workspaces";
 
 function ProtectedApp() {
   const { user, isLoading } = useAuth();
-  const location = useLocation();
   if (isLoading) return null;
-  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (!user) return <Navigate to="/login" replace state={{ from: "/workspace" }} />;
   return <AppLayout />;
 }
 
