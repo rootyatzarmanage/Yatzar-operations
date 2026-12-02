@@ -7,7 +7,6 @@ from yo.core.config import settings
 from yo.core.security import hash_password
 from yo.models.employee import Employee
 from yo.models.permission import Menu, Role, RolePermission
-from yo.models.support import DropdownOption
 from yo.models.user import User
 
 
@@ -63,16 +62,7 @@ INDIA_LOCATIONS = {
 }
 
 
-async def seed_support_data(session: AsyncSession) -> None:
-    for kind, values in {"department": ["Operations", "Finance", "Technology", "People"], "reporting_manager": ["Musharof Chowdhury", "Aarav Mehta", "Meera Nair"]}.items():
-        for value in values:
-            exists = await session.scalar(select(DropdownOption).where(DropdownOption.kind == kind, DropdownOption.value == value, DropdownOption.deleted_at.is_(None)))
-            if not exists:
-                session.add(DropdownOption(kind=kind, value=value))
-
-
 async def seed_default_data(session: AsyncSession) -> None:
-    await seed_support_data(session)
     menus = {}
     for name, key, path in MENU_SEEDS:
         menu = await session.scalar(select(Menu).where(Menu.key == key))

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yo.models.support import (
     DropdownOption,
 )
+from yo.models.employee import Employee
 
 
 class SupportRepository:
@@ -42,6 +43,15 @@ class SupportRepository:
         )
 
         return result.scalar_one_or_none()
+
+    async def list_option_usage(self, option: DropdownOption) -> list[Employee]:
+        field = Employee.department if option.kind == "department" else Employee.reporting_manager
+        result = await self.session.execute(
+            select(Employee)
+            .where(field == option.value, Employee.deleted_at.is_(None))
+            .order_by(Employee.employee_name.asc(), Employee.employee_code.asc())
+        )
+        return list(result.scalars().all())
 
     async def get_option_by_kind_and_value(
         self,

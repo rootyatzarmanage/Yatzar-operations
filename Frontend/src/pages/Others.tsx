@@ -3,6 +3,7 @@ import PageMeta from "@/components/common/PageMeta";
 import {
   createOption,
   deleteOption,
+  getOptionUsage,
   listOptions,
   updateOption,
   type DropdownOption,
@@ -24,6 +25,8 @@ export default function Others() {
   const [value, setValue] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [apiError, setApiError] = useState("");
+  const [deleteReport, setDeleteReport] = useState<Awaited<ReturnType<typeof getOptionUsage>> | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const refreshOptions = async () => {
     try {
@@ -65,6 +68,20 @@ export default function Others() {
       setApiError(
         error instanceof Error ? error.message : "Unable to save option.",
       );
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteReport || !canUpdate) return;
+    setDeleting(true);
+    try {
+      await deleteOption(deleteReport.option_id);
+      setDeleteReport(null);
+      await refreshOptions();
+    } catch (error) {
+      setApiError(error instanceof Error ? error.message : "Unable to delete option.");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -146,14 +163,10 @@ export default function Others() {
                   {canUpdate && <button
                     type="button"
                     onClick={() =>
-                      void deleteOption(item.id)
-                        .then(refreshOptions)
+                      void getOptionUsage(item.id)
+                        .then(setDeleteReport)
                         .catch((error: unknown) =>
-                          setApiError(
-                            error instanceof Error
-                              ? error.message
-                              : "Unable to delete option.",
-                          ),
+                          setApiError(error instanceof Error ? error.message : "Unable to load option usage."),
                         )
                     }
                     className="rounded-md p-1.5 text-error-500 hover:bg-error-50 dark:text-error-400 dark:hover:bg-error-500/10"
@@ -168,6 +181,32 @@ export default function Others() {
           </div>
         </div>
       </section>
+      {deleteReport && (
+        <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/50 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !deleting) setDeleteReport(null); }}>
+          <section role="alertdialog" aria-modal="true" aria-labelledby="delete-option-title" aria-describedby="delete-option-description" className="w-full max-w-lg rounded-xl border border-gray-200 bg-white p-5 shadow-xl dark:border-gray-700 dark:bg-gray-900">
+            <h2 id="delete-option-title" className="text-lg font-semibold text-gray-800 dark:text-white/90">Delete {deleteReport.value}?</h2>
+            <p id="delete-option-description" className="mt-2 text-sm text-gray-500 dark:text-gray-400">
+              {deleteReport.employees.length
+                ? `This ${deleteReport.kind === "department" ? "department" : "reporting manager"} is currently used by ${deleteReport.employees.length} employee${deleteReport.employees.length === 1 ? "" : "s"}. Their saved records will remain unchanged.`
+                : `No current employee records use this ${deleteReport.kind === "department" ? "department" : "reporting manager"}.`}
+            </p>
+            {deleteReport.employees.length > 0 && (
+              <div className="mt-4 max-h-64 divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
+                {deleteReport.employees.map((employee) => (
+                  <div key={employee.id} className="flex items-center justify-between gap-4 px-4 py-3 text-sm">
+                    <span className="font-medium text-gray-800 dark:text-white/90">{employee.name}</span>
+                    <span className="text-gray-500 dark:text-gray-400">{employee.employee_code}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" disabled={deleting} onClick={() => setDeleteReport(null)} className="h-10 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800">Cancel</button>
+              <button type="button" disabled={deleting} onClick={() => void confirmDelete()} className="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600 disabled:cursor-wait disabled:opacity-60">{deleting ? "Deleting..." : "Delete"}</button>
+            </div>
+          </section>
+        </div>
+      )}
     </>
   );
 }
