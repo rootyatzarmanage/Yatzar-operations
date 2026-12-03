@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
-  RefreshCw,
 } from "lucide-react";
 import {
   listNotifications,
@@ -55,22 +54,18 @@ export default function Notifications() {
   const [perPage, setPerPage] = useState(10);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const requestId = useRef(0);
   const navigate = useNavigate();
 
   const refresh = useCallback(async (background = false) => {
     const activeRequestId = ++requestId.current;
-    if (background) setIsRefreshing(true);
-    else setIsLoading(true);
+    if (!background) setIsLoading(true);
 
     try {
       const result = await listNotifications(filter === "unread", page, perPage);
       if (activeRequestId !== requestId.current) return;
       setNotificationList(result);
       setError("");
-      setLastUpdated(new Date());
     } catch (reason) {
       if (activeRequestId === requestId.current) {
         setError(reason instanceof Error ? reason.message : "Unable to load notifications.");
@@ -78,7 +73,6 @@ export default function Notifications() {
     } finally {
       if (activeRequestId === requestId.current) {
         setIsLoading(false);
-        setIsRefreshing(false);
       }
     }
   }, [filter, page, perPage]);
@@ -92,15 +86,13 @@ export default function Notifications() {
     };
   }, [refresh]);
 
-  const open = async (item: NotificationItem) => {
-    if (!item.read_at) {
-      try {
-        await markNotificationRead(item.id);
-      } catch {
-        // Keep navigation available if marking as read fails.
-      }
-    }
+  const open = (item: NotificationItem) => {
     navigate(notificationTargetPath(item));
+    if (!item.read_at) {
+      void markNotificationRead(item.id).catch((reason: unknown) => {
+        console.error("Unable to mark notification as read.", reason);
+      });
+    }
   };
 
   const total = notificationList?.total ?? 0;
@@ -117,38 +109,6 @@ export default function Notifications() {
         description="Activity and reminder notifications"
       />
       <PageBreadcrumb pageTitle="Notifications" />
-
-      <div className="mb-6 flex flex-col gap-4 rounded-2xl border border-brand-100 bg-linear-to-br from-brand-25 via-white to-blue-light-25 p-5 shadow-theme-sm sm:flex-row sm:items-center sm:justify-between sm:p-6 dark:border-brand-500/20 dark:from-brand-950/40 dark:via-gray-dark dark:to-gray-dark">
-        <div className="flex items-start gap-4">
-          <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-brand-100 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
-            <Bell className="size-6" />
-          </span>
-          <div>
-            <h1 className="text-xl font-semibold text-gray-900 dark:text-white">
-              Your notifications
-            </h1>
-            <p className="mt-1 max-w-xl text-sm text-gray-600 dark:text-gray-300">
-              Stay up to date with task reminders and activity across your workspaces.
-            </p>
-            <p className="mt-2 flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-              <Clock3 className="size-3.5" />
-              {lastUpdated
-                ? `Updated ${lastUpdated.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
-                : "Updates automatically every 30 seconds"}
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => void refresh(true)}
-          disabled={isRefreshing}
-          className="inline-flex h-10 items-center justify-center gap-2 self-start rounded-lg border border-gray-200 bg-white px-4 text-sm font-medium text-gray-700 transition hover:border-brand-200 hover:bg-brand-50 disabled:cursor-wait disabled:opacity-60 sm:self-center dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-white/5"
-        >
-          <RefreshCw className={`size-4 ${isRefreshing ? "animate-spin" : ""}`} />
-          Refresh
-        </button>
-      </div>
-
       <div className="mb-6 grid gap-4 sm:grid-cols-2">
         <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-theme-xs dark:border-gray-800 dark:bg-gray-dark">
           <p className="text-sm font-medium text-gray-500 dark:text-gray-400">Unread notifications</p>
