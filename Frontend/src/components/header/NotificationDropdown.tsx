@@ -1,15 +1,27 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { Dropdown } from "../ui/dropdown/Dropdown";
-import { listNotifications, markNotificationRead, notificationTargetPath, type NotificationItem } from "@/api/notifications";
+import { listNotifications, markNotificationRead, NOTIFICATIONS_UPDATED_EVENT, notificationTargetPath, type NotificationItem } from "@/api/notifications";
 
 export default function NotificationDropdown() {
   const [isOpen, setIsOpen] = useState(false);
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const navigate = useNavigate();
-  const refresh = () => void listNotifications(false, 1, 6).then((result) => { setItems(result.items); setUnreadCount(result.unread_count); }).catch(() => undefined);
-  useEffect(() => { refresh(); const timer = window.setInterval(refresh, 20000); return () => window.clearInterval(timer); }, []);
+  useEffect(() => {
+    const refresh = () => {
+      void listNotifications(false, 1, 6)
+        .then((result) => { setItems(result.items); setUnreadCount(result.unread_count); })
+        .catch((error: unknown) => console.error("Unable to load notifications.", error));
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 20000);
+    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, refresh);
+    };
+  }, []);
 
   const toggleDropdown = () => {
     setIsOpen(!isOpen);
@@ -37,11 +49,11 @@ export default function NotificationDropdown() {
       <button
         className="dropdown-toggle relative flex h-11 w-11 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white"
         onClick={handleClick}
-        aria-label="Notifications"
+        aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
       >
         {unreadCount > 0 && (
-          <span className="absolute inset-e-0 top-0.5 z-10 flex h-2 w-2 rounded-full bg-orange-400">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400 opacity-75"></span>
+          <span aria-hidden="true" className="absolute inset-e-0 top-0.5 z-10 flex h-5 min-w-5 items-center justify-center rounded-full bg-orange-500 px-1 text-[10px] font-semibold leading-none text-white shadow-sm">
+            {unreadCount > 99 ? "99+" : unreadCount}
           </span>
         )}
         <svg
