@@ -12,6 +12,7 @@ from yo.core.exceptions import (
     ConflictException,
     DatabaseException,
 )
+from yo.core.search import ilike_pattern
 
 logger = logging.getLogger(__name__)
 
@@ -116,15 +117,13 @@ class BaseRepository(Generic[ModelType]):
 
     async def search(self, search_term: str, search_fields: list[str], limit: int = 100, offset: int = 0) -> List[ModelType]:
         try:
-            conditions = [
-                getattr(self.model, field).ilike(f"%{search_term}%")
-                for field in search_fields
-                if hasattr(self.model, field)
-            ]
-            if not conditions:
-                return []
-
-            query = select(self.model).where(or_(*conditions))
+            pattern = ilike_pattern(search_term)
+            query = select(self.model)
+            conditions = [getattr(self.model, field).ilike(pattern, escape="\\")
+                          for field in search_fields
+                          if pattern is not None and hasattr(self.model, field)]
+            if conditions:
+                query = query.where(or_(*conditions))
             if hasattr(self.model, "deleted_at"):
                 query = query.where(self.model.deleted_at.is_(None))
             result = await self.session.execute(query.offset(offset).limit(limit))

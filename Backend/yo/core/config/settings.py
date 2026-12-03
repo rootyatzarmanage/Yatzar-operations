@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     LOGIN_MAX_FAILS_PER_IP: int = 20
     LOGIN_WINDOW_SECONDS: int = 600
     PERMISSION_CACHE_TTL_SECONDS: int = Field(default=60, ge=1)
+    SEARCH_MIN_CHARS: int = Field(default=2, ge=1)
     SESSION_COOKIE_NAME: str = "yatzar_session"
     SESSION_COOKIE_SECURE: bool = False
     SESSION_COOKIE_SAMESITE: str = "lax"

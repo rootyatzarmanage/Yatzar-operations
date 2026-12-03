@@ -1,14 +1,19 @@
 import uuid
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
- 
+
 from sqlalchemy import BigInteger, and_, cast, or_, select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.dialects.postgresql import insert
  
 from yo.models.contact import Contact
+from yo.core.cache import AsyncTTLCache
+from yo.core.search import ilike_pattern
 from yo.repositories.workspace import WorkspaceRepository
 from yo.repositories.base import BaseRepository
+
+
+contact_count_cache = AsyncTTLCache[tuple, int](ttl_seconds=30, max_size=5000)
  
  
 class ContactRepository(BaseRepository[Contact]):
@@ -58,32 +63,31 @@ class ContactRepository(BaseRepository[Contact]):
         page: int = 1,
         per_page: int = 5,
     ) -> dict:
-        query = select(Contact).where(
+        conditions = [
             Contact.stage == stage,
             self.access_condition(user_id),
             Contact.deleted_at.is_(None),
-        )
- 
+        ]
+
         if workspace_id is not None:
-            query = query.where(Contact.workspace_id == workspace_id)
- 
-        if search:
-            search_term = f"%{search.strip()}%"
-            query = query.where(
-                or_(
-                    Contact.first_name.ilike(search_term),
-                    Contact.last_name.ilike(search_term),
-                    Contact.company.ilike(search_term),
-                    Contact.email.ilike(search_term),
-                    Contact.phone.ilike(search_term),
-                )
-            )
- 
-        count_query = select(func.count()).select_from(
-            query.order_by(None).subquery()
-        )
-        count_result = await self.session.execute(count_query)
-        total = count_result.scalar_one()
+            conditions.append(Contact.workspace_id == workspace_id)
+
+        search_term = ilike_pattern(search)
+        if search_term:
+            conditions.append(or_(
+                Contact.first_name.ilike(search_term, escape="\\"),
+                Contact.last_name.ilike(search_term, escape="\\"),
+                Contact.company.ilike(search_term, escape="\\"),
+                Contact.email.ilike(search_term, escape="\\"),
+                Contact.phone.ilike(search_term, escape="\\"),
+            ))
+        query = select(Contact).where(*conditions)
+        count_key = (False, user_id, workspace_id, stage, search_term)
+        total = await contact_count_cache.get(count_key)
+        if total is None:
+            count_result = await self.session.execute(select(func.count(Contact.id)).where(*conditions))
+            total = count_result.scalar_one()
+            await contact_count_cache.set(count_key, total)
  
         query = (
             query.order_by(Contact.created_at.desc())
@@ -131,24 +135,27 @@ class ContactRepository(BaseRepository[Contact]):
         page: int = 1,
         per_page: int = 25,
     ) -> dict:
-        query = select(Contact).where(
+        conditions = [
             Contact.workspace_id == workspace_id,
             Contact.stage == stage,
             Contact.deleted_at.is_not(None),
             self.access_condition(user_id),
-        )
-        if search and search.strip():
-            search_term = f"%{search.strip()}%"
-            query = query.where(or_(
-                Contact.first_name.ilike(search_term),
-                Contact.last_name.ilike(search_term),
-                Contact.company.ilike(search_term),
-                Contact.email.ilike(search_term),
-                Contact.phone.ilike(search_term),
+        ]
+        search_term = ilike_pattern(search)
+        if search_term:
+            conditions.append(or_(
+                Contact.first_name.ilike(search_term, escape="\\"),
+                Contact.last_name.ilike(search_term, escape="\\"),
+                Contact.company.ilike(search_term, escape="\\"),
+                Contact.email.ilike(search_term, escape="\\"),
+                Contact.phone.ilike(search_term, escape="\\"),
             ))
-        total = await self.session.scalar(
-            select(func.count()).select_from(query.order_by(None).subquery())
-        )
+        query = select(Contact).where(*conditions)
+        count_key = (True, user_id, workspace_id, stage, search_term)
+        total = await contact_count_cache.get(count_key)
+        if total is None:
+            total = await self.session.scalar(select(func.count(Contact.id)).where(*conditions))
+            await contact_count_cache.set(count_key, total or 0)
         result = await self.session.execute(
             query.order_by(Contact.deleted_at.desc())
             .offset((page - 1) * per_page)

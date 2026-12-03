@@ -8,6 +8,7 @@ from yo.repositories.workspace import WorkspaceRepository
 
 from yo.models.meeting import Meeting
 from yo.repositories.base import BaseRepository
+from yo.core.search import ilike_pattern
 
 
 class MeetingRepository(BaseRepository):
@@ -31,14 +32,14 @@ class MeetingRepository(BaseRepository):
             WorkspaceRepository.scope_condition(Meeting.workspace_id, user_id, self.workspace_id),
         ]
 
-        if search and search.strip():
-            term = f"%{search.strip()}%"
+        term = ilike_pattern(search)
+        if term:
             conditions.append(
                 or_(
-                    Meeting.title.ilike(term),
-                    Meeting.location.ilike(term),
-                    Meeting.related_to.ilike(term),
-                    cast(Meeting.participants, String).ilike(term),
+                    Meeting.title.ilike(term, escape="\\"),
+                    Meeting.location.ilike(term, escape="\\"),
+                    Meeting.related_to.ilike(term, escape="\\"),
+                    cast(Meeting.participants, String).ilike(term, escape="\\"),
                 )
             )
 

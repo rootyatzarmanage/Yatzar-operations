@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yo.models.campaign import Campaign
 from yo.models.user import User
 from yo.repositories.workspace import WorkspaceRepository
+from yo.core.search import ilike_pattern
 
 
 class CampaignRepository:
@@ -29,18 +30,18 @@ class CampaignRepository:
             Campaign.deleted_at.is_(None),
             WorkspaceRepository.scope_condition(Campaign.workspace_id, user_id, self.workspace_id),
         ]
-        if search and search.strip():
-            search_term = f"%{search.strip()}%"
+        search_term = ilike_pattern(search)
+        if search_term:
             conditions.append(
                 or_(
-                    Campaign.campaign_name.ilike(search_term),
-                    Campaign.campaign_subject.ilike(search_term),
-                    Campaign.sender_name.ilike(search_term),
-                    Campaign.sender_address.ilike(search_term),
-                    Campaign.reply_to_address.ilike(search_term),
-                    Campaign.type.ilike(search_term),
-                    Campaign.status.ilike(search_term),
-                    Campaign.description.ilike(search_term),
+                    Campaign.campaign_name.ilike(search_term, escape="\\"),
+                    Campaign.campaign_subject.ilike(search_term, escape="\\"),
+                    Campaign.sender_name.ilike(search_term, escape="\\"),
+                    Campaign.sender_address.ilike(search_term, escape="\\"),
+                    Campaign.reply_to_address.ilike(search_term, escape="\\"),
+                    Campaign.type.ilike(search_term, escape="\\"),
+                    Campaign.status.ilike(search_term, escape="\\"),
+                    Campaign.description.ilike(search_term, escape="\\"),
                 )
             )
         total_result = await self.session.execute(

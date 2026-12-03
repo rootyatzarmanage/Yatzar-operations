@@ -10,6 +10,7 @@ from yo.models.contact import Contact
 from yo.models.tag import Tag
 from yo.repositories.contact import ContactRepository
 from yo.models.email_marketing import EmailMarketing, EmailMarketingRecipient
+from yo.core.search import ilike_pattern
 from yo.models.mail_delivery import MailDelivery
 
 
@@ -41,16 +42,16 @@ class EmailMarketingRepository:
             WorkspaceRepository.scope_condition(EmailMarketing.workspace_id, user_id, self.workspace_id),
         ]
 
-        if search and search.strip():
-            search_term = f"%{search.strip()}%"
+        search_term = ilike_pattern(search)
+        if search_term:
             conditions.append(
                 or_(
-                    EmailMarketing.campaign_name.ilike(search_term),
-                    EmailMarketing.subject.ilike(search_term),
-                    EmailMarketing.from_email.ilike(search_term),
-                    EmailMarketing.platform.ilike(search_term),
-                    EmailMarketing.mail_type.ilike(search_term),
-                    EmailMarketing.status.ilike(search_term),
+                    EmailMarketing.campaign_name.ilike(search_term, escape="\\"),
+                    EmailMarketing.subject.ilike(search_term, escape="\\"),
+                    EmailMarketing.from_email.ilike(search_term, escape="\\"),
+                    EmailMarketing.platform.ilike(search_term, escape="\\"),
+                    EmailMarketing.mail_type.ilike(search_term, escape="\\"),
+                    EmailMarketing.status.ilike(search_term, escape="\\"),
                 )
             )
 
