@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
-  RefreshCw,
 } from "lucide-react";
 import {
   listNotifications,
@@ -55,22 +54,18 @@ export default function Notifications() {
   const [perPage, setPerPage] = useState(10);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const requestId = useRef(0);
   const navigate = useNavigate();
 
   const refresh = useCallback(async (background = false) => {
     const activeRequestId = ++requestId.current;
-    if (background) setIsRefreshing(true);
-    else setIsLoading(true);
+    if (!background) setIsLoading(true);
 
     try {
       const result = await listNotifications(filter === "unread", page, perPage);
       if (activeRequestId !== requestId.current) return;
       setNotificationList(result);
       setError("");
-      setLastUpdated(new Date());
     } catch (reason) {
       if (activeRequestId === requestId.current) {
         setError(reason instanceof Error ? reason.message : "Unable to load notifications.");
@@ -78,7 +73,6 @@ export default function Notifications() {
     } finally {
       if (activeRequestId === requestId.current) {
         setIsLoading(false);
-        setIsRefreshing(false);
       }
     }
   }, [filter, page, perPage]);

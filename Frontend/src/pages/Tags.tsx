@@ -52,9 +52,9 @@ export default function Tags() {
       setTags(await listTags(true));
       const [contacts, leads, customers] = await Promise.all([listContacts(), listLeads(), listCustomers()]);
       setMembers([
-        ...contacts.map((item) => ({ id: item.id, name: `${item.first_name ?? ""} ${item.last_name ?? ""}`.trim() || item.email || "Unnamed", email: item.email ?? "", stage: "Contact", tagId: item.tag_id })),
-        ...leads.map((item) => ({ id: item.id, name: `${item.firstName} ${item.lastName}`.trim() || item.email || "Unnamed", email: item.email, stage: "Lead", tagId: item.tagId || null })),
-        ...customers.map((item) => ({ id: item.id, name: `${item.firstName} ${item.lastName}`.trim() || item.email || "Unnamed", email: item.email, stage: "Customer", tagId: item.tagId || null })),
+        ...contacts.map((item): TagMember => ({ id: item.id, name: `${item.first_name ?? ""} ${item.last_name ?? ""}`.trim() || item.email || "Unnamed", email: item.email ?? "", stage: "Contact", tagId: item.tag_id })),
+        ...leads.map((item): TagMember => ({ id: item.id, name: `${item.firstName} ${item.lastName}`.trim() || item.email || "Unnamed", email: item.email, stage: "Lead", tagId: item.tagId || null })),
+        ...customers.map((item): TagMember => ({ id: item.id, name: `${item.firstName} ${item.lastName}`.trim() || item.email || "Unnamed", email: item.email, stage: "Customer", tagId: item.tagId || null })),
       ]);
       setError("");
     } catch (requestError) {
