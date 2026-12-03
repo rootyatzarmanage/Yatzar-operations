@@ -18,6 +18,7 @@ import Meetings from "@/pages/Meetings";
 import Calls from "@/pages/Calls";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useLocation } from "react-router";
+import { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
 
 /* ------------------------------------------------------------------ types */
 type View = "day" | "week" | "month" | "year";
@@ -159,6 +160,12 @@ function Swatch({ color }: { color: string }) {
 export default function Calendar() {
   const location = useLocation();
   const { user } = useAuth();
+  const workspaceMembers = useWorkspaceMembers();
+  const memberName = (id?: string | null) => {
+    if (!id) return "—";
+    return workspaceMembers.find((member) => member.id === id)?.name
+      ?? (id === user?.id ? user?.display_name || user?.employee_name || user?.username : "Unknown user");
+  };
   const canCreateContacts = hasPermission(user, "Contacts", "create");
   const canCreateLeads = hasPermission(user, "Leads", "create");
   const canCreateCustomers = hasPermission(user, "Customers", "create");
@@ -1121,14 +1128,15 @@ export default function Calendar() {
             ? `${callRecord.duration_seconds} sec`
             : "",
         ].filter(Boolean).join(" ") || "—";
+        const callContact = contacts.find((contact) => contact.id === callRecord?.contact_id);
         const detailFields: { label: string; value: unknown }[] = selectedItem.k === "tasks"
           ? [
             { label: "Subject", value: (record as TaskApi | undefined)?.subject },
             { label: "Status", value: (record as TaskApi | undefined)?.status },
             { label: "Priority", value: (record as TaskApi | undefined)?.priority },
             { label: "Due date", value: formatDateTime((record as TaskApi | undefined)?.due_date) },
-            { label: "Task owner", value: (record as TaskApi | undefined)?.task_owner_name || (record as TaskApi | undefined)?.task_owner_id },
-            { label: "Assigned to", value: (record as TaskApi | undefined)?.assigned_to },
+            { label: "Task owner", value: (record as TaskApi | undefined)?.task_owner_name || memberName((record as TaskApi | undefined)?.task_owner_id) },
+            { label: "Assigned to", value: memberName((record as TaskApi | undefined)?.assigned_to) },
             { label: "Account", value: (record as TaskApi | undefined)?.account },
             { label: "Reminder", value: (record as TaskApi | undefined)?.reminder_enabled ? formatDateTime((record as TaskApi | undefined)?.reminder_at) : "Disabled" },
           ]
@@ -1151,7 +1159,9 @@ export default function Calendar() {
               { label: "Status", value: (record as CallApi | undefined)?.call_status },
               { label: "Call time", value: formatDateTime((record as CallApi | undefined)?.call_start_time) },
               { label: "Duration", value: callDuration },
-              { label: "Contact", value: (record as CallApi | undefined)?.contact_id },
+              { label: "Contact", value: callContact
+                ? `${callContact.first_name ?? ""} ${callContact.last_name ?? ""}`.trim() || callContact.email || "Unnamed"
+                : "—" },
               { label: "Purpose", value: (record as CallApi | undefined)?.call_purpose },
               { label: "Follow-up time", value: formatDateTime((record as CallApi | undefined)?.follow_up_at) },
             ];

@@ -39,6 +39,7 @@ import {
 } from "react";
 import RichTextEditor from "@/components/activities/RichTextEditor";
 import EmailHtmlPreview from "@/components/activities/EmailHtmlPreview";
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 
 const isContentEmpty = (html: string) =>
   html.replace(/<[^>]*>/g, "").trim().length === 0 && !/<(img|hr|table)/.test(html);
@@ -1338,6 +1339,7 @@ function EmailCampaignForm({
 
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAutoDismissMessage(notice, setNotice);
 
   const [showRecipients, setShowRecipients] =
     useState(false);

@@ -4,6 +4,7 @@ import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import { getActivityMailSettings, getEmailNotificationSettings, saveActivityMailSettings, saveEmailNotificationSettings, type ActivityMailSettings } from "@/api/controlPanel";
 import RichTextEditor from "@/components/activities/RichTextEditor";
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 
 type AddressGroupProps = {
   title: string;
@@ -48,6 +49,7 @@ export default function ControlPanel() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  useAutoDismissMessage(success, setSuccess);
 
   useEffect(() => {
     Promise.all([getEmailNotificationSettings(), getActivityMailSettings()]).then(([settings, activity]) => {

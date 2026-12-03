@@ -18,6 +18,7 @@ import {
   setEmployeeWorkspaceIds,
 } from "@/utils/workspaceAccess";
 import { getVisiblePageNumbers } from "@/utils/pagination";
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { listCountries, listDistricts, listStates } from "@/api/locations";
 import {
   saveEmployeeDraft,
@@ -858,6 +859,7 @@ export default function Teams() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [apiError, setApiError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+  useAutoDismissMessage(successMessage, setSuccessMessage);
   const [isLoading, setIsLoading] = useState(true);
   const [formValues, setFormValues] = useState<TeamFormValues>({});
   const [editingCode, setEditingCode] = useState<string | null>(null);

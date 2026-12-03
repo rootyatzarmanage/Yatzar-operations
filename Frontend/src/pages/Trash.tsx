@@ -6,6 +6,7 @@ import { listDeletedContactStage, restoreDeletedContacts, type Contact, type Con
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 
 const stageLabels: Record<ContactStage, string> = {
   contact: "Contact",
@@ -30,6 +31,7 @@ export default function Trash() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAutoDismissMessage(notice, setNotice);
 
   const loadRecords = useCallback(async () => {
     if (!currentWorkspace?.id) return;
