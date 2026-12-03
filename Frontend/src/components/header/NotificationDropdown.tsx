@@ -22,12 +22,14 @@ export default function NotificationDropdown() {
   const handleClick = () => {
     toggleDropdown();
   };
-  const openNotification = async (item: NotificationItem) => {
-    if (!item.read_at) {
-      try { await markNotificationRead(item.id); } catch { /* navigation still works */ }
-    }
+  const openNotification = (item: NotificationItem) => {
     setIsOpen(false);
     navigate(notificationTargetPath(item));
+    if (!item.read_at) {
+      void markNotificationRead(item.id).catch((error: unknown) => {
+        console.error("Unable to mark notification as read.", error);
+      });
+    }
   };
 
   return (

@@ -4,13 +4,21 @@ import PageMeta from "@/components/common/PageMeta";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { EditIcon, TrashIcon } from "@/icons";
-import { useEffect, useState } from "react";
+import { ChevronDown, Search } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import { listContacts, updateContact } from "@/api/contacts";
 import { listLeads } from "@/api/leads";
 import { listCustomers } from "@/api/customers";
 
-type TagMember = { id: string; name: string; email: string; stage: string; tagId: string | null };
+type TagMember = { id: string; name: string; email: string; stage: "Contact" | "Lead" | "Customer"; tagId: string | null };
+type MemberStageFilter = "all" | TagMember["stage"];
+const memberStageFilters: { value: MemberStageFilter; label: string }[] = [
+  { value: "all", label: "All types" },
+  { value: "Lead", label: "Leads" },
+  { value: "Customer", label: "Customers" },
+  { value: "Contact", label: "Contacts" },
+];
 
 export default function Tags() {
   const { user } = useAuth();
@@ -28,6 +36,12 @@ export default function Tags() {
   const [tagPage, setTagPage] = useState(1);
   const [memberPage, setMemberPage] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(5);
+  const [memberSearch, setMemberSearch] = useState("");
+  const [memberStageFilter, setMemberStageFilter] = useState<MemberStageFilter>("all");
+  const [untaggedSearch, setUntaggedSearch] = useState("");
+  const [untaggedStageFilter, setUntaggedStageFilter] = useState<MemberStageFilter>("all");
+  const [isMemberPickerOpen, setIsMemberPickerOpen] = useState(false);
+  const memberPickerRef = useRef<HTMLDivElement>(null);
 
   const refresh = async () => {
     if (!currentWorkspace?.id) {
@@ -52,6 +66,22 @@ export default function Tags() {
     void refresh();
   }, [currentWorkspace?.id]);
 
+  useEffect(() => {
+    if (!isMemberPickerOpen) return;
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      if (!memberPickerRef.current?.contains(event.target as Node)) setIsMemberPickerOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsMemberPickerOpen(false);
+    };
+    document.addEventListener("mousedown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [isMemberPickerOpen]);
+
   const save = async () => {
     const name = value.trim();
     if (!name || !currentWorkspace?.id) return;
@@ -70,19 +100,31 @@ export default function Tags() {
   const selectedTag = tags.find((tag) => tag.id === selectedTagId);
   const assignedMembers = members.filter((member) => member.tagId === selectedTagId);
   const untaggedMembers = members.filter((member) => !member.tagId);
+  const normalizedMemberSearch = memberSearch.trim().toLowerCase();
+  const filteredAssignedMembers = assignedMembers.filter((member) =>
+    (memberStageFilter === "all" || member.stage === memberStageFilter) &&
+    (!normalizedMemberSearch || `${member.name} ${member.email}`.toLowerCase().includes(normalizedMemberSearch)),
+  );
+  const normalizedUntaggedSearch = untaggedSearch.trim().toLowerCase();
+  const filteredUntaggedMembers = untaggedMembers.filter((member) =>
+    (untaggedStageFilter === "all" || member.stage === untaggedStageFilter) &&
+    (!normalizedUntaggedSearch || `${member.name} ${member.email}`.toLowerCase().includes(normalizedUntaggedSearch)),
+  );
+  const selectedAddMember = untaggedMembers.find((member) => member.id === addMemberId);
   const tagTotalPages = Math.max(1, Math.ceil(tags.length / entriesPerPage));
   const currentTagPage = Math.min(tagPage, tagTotalPages);
   const visibleTags = tags.slice((currentTagPage - 1) * entriesPerPage, currentTagPage * entriesPerPage);
   const tagPageNumbers = getVisiblePageNumbers(currentTagPage, tagTotalPages);
-  const memberTotalPages = Math.max(1, Math.ceil(assignedMembers.length / entriesPerPage));
+  const memberTotalPages = Math.max(1, Math.ceil(filteredAssignedMembers.length / entriesPerPage));
   const currentMemberPage = Math.min(memberPage, memberTotalPages);
-  const visibleAssignedMembers = assignedMembers.slice((currentMemberPage - 1) * entriesPerPage, currentMemberPage * entriesPerPage);
+  const visibleAssignedMembers = filteredAssignedMembers.slice((currentMemberPage - 1) * entriesPerPage, currentMemberPage * entriesPerPage);
   const memberPageNumbers = getVisiblePageNumbers(currentMemberPage, memberTotalPages);
   const updateMemberTag = async (memberId: string, tagId: string | null) => {
     try {
       await updateContact(memberId, { tag_id: tagId });
       await refresh();
       setAddMemberId("");
+      setIsMemberPickerOpen(false);
       setMemberPage(1);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to update tag membership."); }
   };
@@ -104,7 +146,7 @@ export default function Tags() {
           </form>}
           <div className="mt-5 divide-y divide-gray-100 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
             {visibleTags.map((tag) => <div key={tag.id} className={`flex items-center justify-between gap-3 px-4 py-3 ${selectedTagId === tag.id ? "bg-brand-50 dark:bg-brand-500/10" : ""}`}>
-              <button type="button" onClick={() => { setSelectedTagId(tag.id); setMemberPage(1); }} className="text-left text-sm text-gray-700 dark:text-gray-300">{tag.name}</button>
+              <button type="button" onClick={() => { setSelectedTagId(tag.id); setMemberPage(1); setMemberSearch(""); setMemberStageFilter("all"); setUntaggedSearch(""); setUntaggedStageFilter("all"); setAddMemberId(""); setIsMemberPickerOpen(false); }} className="text-left text-sm text-gray-700 dark:text-gray-300">{tag.name}</button>
               <div className="flex items-center gap-1">
                 {canUpdate && <button type="button" onClick={() => void updateTag(tag.id, { status: tag.status === 1 ? 0 : 1 }).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to update tag."))} className={`mr-2 rounded-full px-2.5 py-1 text-xs ${tag.status === 1 ? "bg-success-50 text-success-600" : "bg-gray-100 text-gray-500"}`}>{tag.status === 1 ? "Active" : "Inactive"}</button>}
                 {canUpdate && <button type="button" onClick={() => { setValue(tag.name); setEditingId(tag.id); }} className="rounded-md p-1.5 text-brand-500" aria-label={`Edit ${tag.name}`}><EditIcon className="size-4" /></button>}
@@ -145,24 +187,76 @@ export default function Tags() {
           )}
         </div>
       </section>
-      {selectedTag && <section className="mt-5 rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
-        <header className="border-b border-gray-200 p-5 dark:border-gray-800"><h3 className="text-lg font-semibold">{selectedTag.name} members</h3><p className="mt-1 text-sm text-gray-500">Contacts, leads, and customers currently assigned to this workspace tag.</p></header>
-        <div className="flex flex-col gap-3 p-5 sm:flex-row"><select value={addMemberId} onChange={(event) => setAddMemberId(event.target.value)} className="h-11 flex-1 rounded-lg border border-gray-200 bg-transparent px-3 text-sm"><option value="">Add an untagged person</option>{untaggedMembers.map((member) => <option key={member.id} value={member.id}>{member.name} · {member.stage}</option>)}</select><button type="button" disabled={!addMemberId} onClick={() => void updateMemberTag(addMemberId, selectedTag.id)} className="h-11 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white disabled:opacity-50">Add</button></div>
-        <div className="mx-5 mb-5 divide-y divide-gray-100 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">{visibleAssignedMembers.map((member) => <div key={member.id} className="flex items-center justify-between gap-4 px-4 py-3"><span><b className="block text-sm">{member.name}</b><span className="text-xs text-gray-500">{member.stage} · {member.email}</span></span><button type="button" onClick={() => void updateMemberTag(member.id, null)} className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs text-red-600">Remove</button></div>)}{assignedMembers.length === 0 && <p className="px-4 py-5 text-sm text-gray-500">No people assigned to this tag.</p>}</div>
-        {assignedMembers.length > 0 && (
-          <div className="mx-5 mb-5 flex flex-wrap items-center justify-end gap-2">
-            <span className="me-auto text-sm text-gray-500 dark:text-gray-400">
-              Total Records <b className="text-gray-800 dark:text-white/90">{assignedMembers.length}</b>
-            </span>
-            <button type="button" disabled={currentMemberPage === 1} onClick={() => setMemberPage(currentMemberPage - 1)} className="h-9 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 disabled:opacity-40 dark:border-gray-800 dark:text-gray-300">Previous</button>
-            {memberPageNumbers.map((pageNumber) => (
-              <button key={pageNumber} type="button" onClick={() => setMemberPage(pageNumber)} aria-current={currentMemberPage === pageNumber ? "page" : undefined} className={`size-9 rounded-lg border text-sm ${currentMemberPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"}`}>
-                {pageNumber}
+      {selectedTag && <section className="mt-5 overflow-visible rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
+        <header className="border-b border-gray-200 p-5 dark:border-gray-800">
+          <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">{selectedTag.name} members</h3>
+          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Search and filter people assigned to this tag, or find untagged people to add.</p>
+        </header>
+        <div className="grid gap-5 p-5 xl:grid-cols-2">
+          <section className="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+            <div className="flex items-start justify-between gap-3">
+              <div><h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">Tagged members</h4><p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{filteredAssignedMembers.length} of {assignedMembers.length} members</p></div>
+              <span className="rounded-full bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-600 dark:bg-brand-500/10 dark:text-brand-400">{assignedMembers.length}</span>
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <label className="relative block">
+                <span className="sr-only">Search tagged members</span>
+                <Search size={16} aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input value={memberSearch} onChange={(event) => { setMemberSearch(event.target.value); setMemberPage(1); }} placeholder="Search name or email" className="h-10 w-full rounded-lg border border-gray-200 bg-transparent ps-9 pe-3 text-sm text-gray-800 outline-none focus:border-brand-300 dark:border-gray-700 dark:text-white/90" />
+              </label>
+              <label className="sr-only" htmlFor="tagged-member-stage">Filter tagged members by type</label>
+              <select id="tagged-member-stage" value={memberStageFilter} onChange={(event) => { setMemberStageFilter(event.target.value as MemberStageFilter); setMemberPage(1); }} className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+                {memberStageFilters.map((filter) => <option key={filter.value} value={filter.value}>{filter.label}</option>)}
+              </select>
+            </div>
+            <div className="custom-scrollbar mt-4 max-h-80 overflow-y-auto overscroll-contain rounded-lg border border-gray-200 dark:border-gray-800">
+              {visibleAssignedMembers.map((member) => <div key={member.id} className="flex items-center justify-between gap-3 border-b border-gray-100 px-3 py-3 last:border-b-0 dark:border-gray-800">
+                <span className="min-w-0"><b className="block truncate text-sm text-gray-800 dark:text-white/90">{member.name}</b><span className="block truncate text-xs text-gray-500 dark:text-gray-400">{member.stage} · {member.email || "No email"}</span></span>
+                <button type="button" onClick={() => void updateMemberTag(member.id, null)} className="shrink-0 rounded-lg border border-gray-200 px-3 py-1.5 text-xs text-red-600 hover:bg-red-50 dark:border-gray-700 dark:hover:bg-red-500/10">Remove</button>
+              </div>)}
+              {filteredAssignedMembers.length === 0 && <p className="px-4 py-8 text-center text-sm text-gray-500 dark:text-gray-400">{assignedMembers.length ? "No tagged members match these filters." : "No people are assigned to this tag yet."}</p>}
+            </div>
+            {filteredAssignedMembers.length > 0 && <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+              <span className="me-auto text-sm text-gray-500 dark:text-gray-400">Showing {visibleAssignedMembers.length} of {filteredAssignedMembers.length} members</span>
+              <button type="button" disabled={currentMemberPage === 1} onClick={() => setMemberPage(currentMemberPage - 1)} className="h-9 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 disabled:opacity-40 dark:border-gray-800 dark:text-gray-300">Previous</button>
+              {memberPageNumbers.map((pageNumber) => <button key={pageNumber} type="button" onClick={() => setMemberPage(pageNumber)} aria-current={currentMemberPage === pageNumber ? "page" : undefined} className={`size-9 rounded-lg border text-sm ${currentMemberPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"}`}>{pageNumber}</button>)}
+              <button type="button" disabled={currentMemberPage === memberTotalPages} onClick={() => setMemberPage(currentMemberPage + 1)} className="h-9 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 disabled:opacity-40 dark:border-gray-800 dark:text-gray-300">Next</button>
+            </div>}
+          </section>
+
+          <section className="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+            <div className="flex items-start justify-between gap-3">
+              <div><h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">Add untagged members</h4><p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Search by name or email and select someone to add.</p></div>
+              <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600 dark:bg-white/5 dark:text-gray-300">{untaggedMembers.length}</span>
+            </div>
+            <div ref={memberPickerRef} className="relative mt-4">
+              <button type="button" aria-haspopup="dialog" aria-expanded={isMemberPickerOpen} aria-controls="untagged-member-picker" onClick={() => setIsMemberPickerOpen((open) => !open)} className="flex h-11 w-full items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3 text-left text-sm text-gray-700 hover:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+                <span className={selectedAddMember ? "truncate text-gray-800 dark:text-white/90" : "text-gray-500"}>{selectedAddMember ? `${selectedAddMember.name} · ${selectedAddMember.stage}` : "Select an untagged member"}</span>
+                <ChevronDown size={16} className={`shrink-0 transition-transform ${isMemberPickerOpen ? "rotate-180" : ""}`} />
               </button>
-            ))}
-            <button type="button" disabled={currentMemberPage === memberTotalPages} onClick={() => setMemberPage(currentMemberPage + 1)} className="h-9 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 disabled:opacity-40 dark:border-gray-800 dark:text-gray-300">Next</button>
-          </div>
-        )}
+              {isMemberPickerOpen && <div id="untagged-member-picker" role="dialog" aria-label="Search untagged members" className="absolute inset-x-0 top-full z-30 mt-2 rounded-xl border border-gray-200 bg-white p-3 shadow-xl dark:border-gray-700 dark:bg-gray-900">
+                <label className="relative block">
+                  <span className="sr-only">Search untagged members</span>
+                  <Search size={16} aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                  <input autoFocus value={untaggedSearch} onChange={(event) => setUntaggedSearch(event.target.value)} placeholder="Search name or email" className="h-10 w-full rounded-lg border border-gray-200 bg-transparent ps-9 pe-3 text-sm text-gray-800 outline-none focus:border-brand-300 dark:border-gray-700 dark:text-white/90" />
+                </label>
+                <label className="sr-only" htmlFor="untagged-member-stage">Filter untagged members by type</label>
+                <select id="untagged-member-stage" value={untaggedStageFilter} onChange={(event) => setUntaggedStageFilter(event.target.value as MemberStageFilter)} className="mt-2 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+                  {memberStageFilters.map((filter) => <option key={filter.value} value={filter.value}>{filter.label}</option>)}
+                </select>
+                <div role="listbox" aria-label="Untagged members" className="custom-scrollbar mt-2 max-h-60 overflow-y-auto overscroll-contain rounded-lg border border-gray-100 dark:border-gray-800">
+                  {filteredUntaggedMembers.map((member) => <button key={member.id} type="button" role="option" aria-selected={addMemberId === member.id} onClick={() => { setAddMemberId(member.id); setIsMemberPickerOpen(false); }} className={`block w-full border-b border-gray-100 px-3 py-2.5 text-left last:border-b-0 hover:bg-brand-50 dark:border-gray-800 dark:hover:bg-white/5 ${addMemberId === member.id ? "bg-brand-50 dark:bg-brand-500/10" : ""}`}>
+                    <span className="block truncate text-sm font-medium text-gray-800 dark:text-white/90">{member.name}</span>
+                    <span className="mt-0.5 block truncate text-xs text-gray-500 dark:text-gray-400">{member.stage} · {member.email || "No email"}</span>
+                  </button>)}
+                  {filteredUntaggedMembers.length === 0 && <p className="px-3 py-7 text-center text-sm text-gray-500 dark:text-gray-400">{untaggedMembers.length ? "No untagged members match these filters." : "Everyone already has a tag."}</p>}
+                </div>
+              </div>}
+            </div>
+            <button type="button" disabled={!addMemberId} onClick={() => void updateMemberTag(addMemberId, selectedTag.id)} className="mt-3 h-11 w-full rounded-lg bg-brand-500 px-5 text-sm font-medium text-white transition hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50">{selectedAddMember ? `Add ${selectedAddMember.name}` : "Add member"}</button>
+            <p className="mt-3 text-xs leading-5 text-gray-500 dark:text-gray-400">Choose a lead, customer, or contact that does not currently have a tag.</p>
+          </section>
+        </div>
       </section>}
     </>
   );

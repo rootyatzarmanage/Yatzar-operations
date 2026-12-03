@@ -195,7 +195,24 @@ export default function RecordPage<T extends StoredRecord>({
   const [panel, setPanel] = useState<"filter" | "sort" | null>(null);
   const [filterValues, setFilterValues] = useState<Record<number, string>>({});
   const [sortState, setSortState] = useState<{ i: number; dir: "asc" | "desc" } | null>(null);
+  const panelContainerRef = useRef<HTMLDivElement>(null);
   const canSave = editingId ? canUpdate : canCreate;
+
+  useEffect(() => {
+    if (!panel) return;
+    const onMouseDown = (event: MouseEvent) => {
+      if (!panelContainerRef.current?.contains(event.target as Node)) setPanel(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPanel(null);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [panel]);
 
   useEffect(() => {
     let active = true;
@@ -700,7 +717,7 @@ export default function RecordPage<T extends StoredRecord>({
                 className="h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-transparent px-3 ps-9 text-base text-gray-800 shadow-theme-xs transition outline-none focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 sm:text-sm dark:border-gray-800 dark:bg-gray-dark dark:text-white/90 dark:focus:border-brand-800"
               />
             </div>
-            <div className="relative flex flex-wrap items-center gap-2">
+            <div ref={panelContainerRef} className="relative flex flex-wrap items-center gap-2">
               {filters.length > 0 && (
                 <button type="button" onClick={() => setPanel(panel === "filter" ? null : "filter")} className={toolBtn}>
                   Filter{filterCount ? ` (${filterCount})` : ""}
@@ -715,7 +732,7 @@ export default function RecordPage<T extends StoredRecord>({
                 <button type="button" onClick={exportCsv} className={toolBtn}>Export CSV</button>
               )}
               {panel === "filter" && (
-                <div className="absolute end-0 top-12 z-20 w-64 space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">
+                <div role="dialog" aria-label="Record filters" className="absolute end-0 top-12 z-20 w-64 space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">
                   {filters.map((f, i) => {
                     const options = [...new Set(records.map(f.get).filter(Boolean))];
                     return (
@@ -732,7 +749,10 @@ export default function RecordPage<T extends StoredRecord>({
                       </div>
                     );
                   })}
-                  <button type="button" onClick={() => setFilterValues({})} className={`${toolBtn} w-full justify-center`}>Clear filter</button>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => setFilterValues({})} className={`${toolBtn} flex-1 justify-center`}>Clear filter</button>
+                    <button type="button" onClick={() => setPanel(null)} className={`${toolBtn} flex-1 justify-center`}>Close</button>
+                  </div>
                 </div>
               )}
               {panel === "sort" && (
