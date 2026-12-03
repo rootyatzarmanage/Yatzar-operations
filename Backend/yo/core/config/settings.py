@@ -1,4 +1,5 @@
 from pydantic import AliasChoices, Field
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,11 +14,16 @@ class Settings(BaseSettings):
     DEFAULT_SUPER_ADMIN_EMAIL: str = "admin@yatzar.com"
     DEFAULT_SUPER_ADMIN_PASSWORD: str = "ChangeMe123!"
     SESSION_SECRET: str = "change-this-session-secret"
+    SECRET_BOX_KEY: str | None = None
+    RSVP_SECRET: str | None = None
+    ALLOW_LEGACY_SESSIONS: bool = True
     TRUST_PROXY_HEADERS: bool = False
     LOGIN_MAX_FAILS_PER_IDENTIFIER: int = 5
     LOGIN_MAX_FAILS_PER_IP: int = 20
     LOGIN_WINDOW_SECONDS: int = 600
     SESSION_COOKIE_NAME: str = "yatzar_session"
+    SESSION_COOKIE_SECURE: bool = False
+    SESSION_COOKIE_SAMESITE: str = "lax"
     SESSION_MAX_AGE: int = 60 * 60 * 24 * 30
     FRONTEND_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
     FRONTEND_URL: str = "http://localhost:5173"
@@ -43,6 +49,17 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self):
+        if not self.DEBUG:
+            if len(self.SESSION_SECRET) < 32 or self.SESSION_SECRET == "change-this-session-secret":
+                raise ValueError("SESSION_SECRET must be at least 32 characters and non-default when DEBUG is false")
+            if self.DEFAULT_SUPER_ADMIN_PASSWORD in {
+                "ChangeMe123!", "replace-this-before-deployment", "admin", "password", "changeme",
+            }:
+                raise ValueError("DEFAULT_SUPER_ADMIN_PASSWORD must be changed when DEBUG is false")
+        return self
 
 
 settings = Settings()

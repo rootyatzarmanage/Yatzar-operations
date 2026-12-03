@@ -32,6 +32,8 @@ from yo.repositories.workspace import WorkspaceRepository
 from yo.services.role import RoleService
 from sqlalchemy import select
 from yo.services.mail_worker import run_mail_worker
+from yo.core.secret_box import warn_secret_fallbacks
+from yo.services.calendar_mail import warn_rsvp_secret_fallback
 import logging
  
 logging.basicConfig(
@@ -43,6 +45,8 @@ logging.basicConfig(
 @asynccontextmanager
 async def lifespan(application: FastAPI):
     logger.info("Starting %s", settings.PROJECT_NAME)
+    warn_secret_fallbacks()
+    warn_rsvp_secret_fallback()
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
     async with AsyncSessionLocal() as session:

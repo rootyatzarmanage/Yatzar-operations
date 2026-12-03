@@ -32,6 +32,7 @@ class UserRepository:
     async def update_password(self, user: User, password_hash: str) -> User:
         user.password_hash = password_hash
         user.password_changed_at = datetime.now(timezone.utc)
+        user.session_version += 1
         user.updated_by = user.id
         await self.session.flush()
         return user

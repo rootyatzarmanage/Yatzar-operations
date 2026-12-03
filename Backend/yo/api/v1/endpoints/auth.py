@@ -1,8 +1,10 @@
+import time
+
 from fastapi import APIRouter, Cookie, Depends, Header, Request, Response
 
 from yo.core.config import settings
 from yo.core.database import DatabaseSession
-from yo.core.security import encode_session
+from yo.core.security import decode_session_claims, encode_session
 from yo.models.user import User
 from yo.services.auth import AuthService
 from yo.services.role import RoleService
@@ -44,8 +46,8 @@ def _set_session_cookie(response: Response, token: str) -> None:
         max_age=settings.SESSION_MAX_AGE,
         httponly=True,
         path="/",
-        samesite="lax",
-        secure=False,
+        samesite=settings.SESSION_COOKIE_SAMESITE,
+        secure=settings.SESSION_COOKIE_SECURE or not settings.DEBUG,
     )
 
 
@@ -71,9 +73,12 @@ async def require_user(
     token: str | None = Depends(get_token_from_request),
 ) -> User:
     user = await _get_session_user(session, token)
-    renewed_token = encode_session(str(user.id))
-    _set_session_cookie(response, renewed_token)
-    response.headers["X-Session-Token"] = renewed_token
+    claims = decode_session_claims(token)
+    issued_at = int(claims.get("iat", 0)) if claims else 0
+    if issued_at and int(time.time()) - issued_at > settings.SESSION_MAX_AGE / 2:
+        renewed_token = encode_session(str(user.id), user.session_version)
+        _set_session_cookie(response, renewed_token)
+        response.headers["X-Session-Token"] = renewed_token
     return user
 
 
@@ -87,7 +92,7 @@ async def login(
         if forwarded_for:
             client_ip = forwarded_for.split(",", 1)[0].strip() or client_ip
     user = await AuthService(session).authenticate(request, client_ip)
-    session_token = encode_session(str(user.id))
+    session_token = encode_session(str(user.id), user.session_version)
     _set_session_cookie(response, session_token)
     return SuccessResponse(message="Signed in successfully", data=await _user_response(user, session, token=session_token))
 
@@ -104,6 +109,8 @@ async def current_user(
 
 
 @router.post("/logout", response_model=SuccessResponse[None])
-async def logout(response: Response) -> SuccessResponse[None]:
+async def logout(response: Response, session: DatabaseSession, user: User = Depends(require_user)) -> SuccessResponse[None]:
+    user.session_version += 1
+    await session.flush()
     response.delete_cookie(settings.SESSION_COOKIE_NAME)
     return SuccessResponse(message="Signed out successfully")

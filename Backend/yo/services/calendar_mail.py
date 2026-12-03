@@ -21,7 +21,12 @@ logger = logging.getLogger(__name__)
 
 
 def rsvp_token(guest_id) -> str:
-    return hmac.new(settings.SESSION_SECRET.encode(), f"rsvp:{guest_id}".encode(), hashlib.sha256).hexdigest()[:40]
+    return hmac.new((settings.RSVP_SECRET or settings.SESSION_SECRET).encode(), f"rsvp:{guest_id}".encode(), hashlib.sha256).hexdigest()[:40]
+
+
+def warn_rsvp_secret_fallback() -> None:
+    if not settings.RSVP_SECRET:
+        logger.warning("RSVP_SECRET is unset; falling back to SESSION_SECRET")
 
 
 def valid_token(guest_id, token: str) -> bool:

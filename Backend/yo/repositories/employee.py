@@ -170,6 +170,8 @@ class EmployeeRepository:
                 setattr(employee, key, value)
             for key, value in (user_values or {}).items():
                 setattr(employee.user, key, value)
+            if user_values and user_values.get("is_active") is False and employee.user.is_active:
+                employee.user.session_version += 1
             await self.session.flush()
             return await self.get_employee(employee.id)
 
@@ -177,6 +179,8 @@ class EmployeeRepository:
         employee.deleted_at = datetime.now(timezone.utc)
         employee.deleted_by = user_id
         if employee.user is not None:
+            if employee.user.is_active:
+                employee.user.session_version += 1
             employee.user.is_active = False
         await self.session.flush()
 
@@ -192,6 +196,8 @@ class EmployeeRepository:
             employee.deleted_at = deleted_at
             employee.deleted_by = user_id
             if employee.user is not None:
+                if employee.user.is_active:
+                    employee.user.session_version += 1
                 employee.user.is_active = False
         await self.session.flush()
         return len(employees)
