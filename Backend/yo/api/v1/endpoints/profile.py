@@ -62,7 +62,8 @@ async def upload_profile_photo(
 
 
 @router.get("", response_model=SuccessResponse[ProfileResponse])
-async def get_profile(current_user: CurrentUser):
+async def get_profile(session: DatabaseSession, current_user: CurrentUser):
+    current_user = await UserRepository(session).get_active(user_id=current_user.id)
     return SuccessResponse(
         success=True,
         message="Profile retrieved successfully",
@@ -77,6 +78,7 @@ async def update_profile(
     current_user: CurrentUser,
 ):
     try:
+        current_user = await UserRepository(session).get_active(user_id=current_user.id)
         profile = await ProfileService(UserRepository(session)).update_profile(current_user, payload)
         return SuccessResponse(
             success=True,

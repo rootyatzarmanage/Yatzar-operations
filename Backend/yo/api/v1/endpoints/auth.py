@@ -8,6 +8,7 @@ from yo.core.security import decode_session_claims, encode_session
 from yo.models.user import User
 from yo.services.auth import AuthService
 from yo.services.role import RoleService
+from yo.repositories.user import UserRepository
 from yo.schemas.requests.auth import LoginRequest
 from yo.schemas.responses.auth import AuthUserResponse
 from yo.core.schemas.responses import SuccessResponse
@@ -104,6 +105,7 @@ async def current_user(
     user: User = Depends(require_user),
     token: str | None = Depends(get_token_from_request),
 ) -> SuccessResponse[AuthUserResponse]:
+    user = await UserRepository(session).get_active(user_id=user.id)
     token = response.headers.get("X-Session-Token", token)
     return SuccessResponse(message="Current user retrieved successfully", data=await _user_response(user, session, token=token))
 

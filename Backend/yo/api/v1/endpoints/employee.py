@@ -12,6 +12,7 @@ from yo.core.exceptions import AppException
 from yo.core.storage import STORAGE_DIR
 from yo.core.schemas.responses import SuccessResponse
 from yo.repositories.employee import EmployeeRepository
+from yo.repositories.user import UserRepository
 from yo.schemas.requests.employee import (
     EmployeeCreateRequest,
     EmployeeDraftRequest,
@@ -40,7 +41,8 @@ def get_service(session: DatabaseSession) -> EmployeeService:
     return EmployeeService(EmployeeRepository(session))
 
 
-def employee_data(result, current_user):
+async def employee_data(result, current_user, session):
+    current_user = await UserRepository(session).get_active(user_id=current_user.id)
     data = (EmployeeListResponse.model_validate(result) if isinstance(result, dict)
             else EmployeeResponse.model_validate(result))
     if not is_workspace_admin(current_user):
@@ -85,10 +87,10 @@ async def get_employee_drafts(
             search=search, page=page, per_page=per_page,
         )
         if employee_id is not None or employee_code is not None:
-            data = employee_data(result, current_user)
+            data = await employee_data(result, current_user, session)
             message = "Employee draft retrieved successfully"
         else:
-            data = employee_data(result, current_user)
+            data = await employee_data(result, current_user, session)
             message = "Employee drafts retrieved successfully"
         return SuccessResponse(success=True, message=message, data=data)
     except HTTPException:
@@ -108,7 +110,7 @@ async def create_employee_draft(
         employee = await get_service(session).create_draft(request, current_user.id)
         return SuccessResponse(
             success=True, message="Employee draft saved successfully",
-            data=employee_data(employee, current_user),
+            data=await employee_data(employee, current_user, session),
         )
     except HTTPException:
         raise
@@ -125,7 +127,7 @@ async def create_employee(
         employee = await get_service(session).create_employee(request, current_user.id)
         return SuccessResponse(
             success=True, message="Employee created successfully",
-            data=employee_data(employee, current_user),
+            data=await employee_data(employee, current_user, session),
         )
     except HTTPException:
         raise
@@ -151,13 +153,13 @@ async def get_employees(
             employee = await service.get_employee(
                 employee_id=employee_id, employee_code=employee_code, status=status,
             )
-            data = employee_data(employee, current_user)
+            data = await employee_data(employee, current_user, session)
             message = "Employee retrieved successfully"
         else:
             result = await service.list_employees(
                 search=search, status=status, page=page, per_page=per_page,
             )
-            data = employee_data(result, current_user)
+            data = await employee_data(result, current_user, session)
             message = "Employees retrieved successfully"
         return SuccessResponse(success=True, message=message, data=data)
     except HTTPException:
@@ -180,7 +182,7 @@ async def update_employee(
         employee = await get_service(session).update_employee(employee_id, request, current_user.id)
         return SuccessResponse(
             success=True, message="Employee updated successfully",
-            data=employee_data(employee, current_user),
+            data=await employee_data(employee, current_user, session),
         )
     except HTTPException:
         raise
@@ -198,7 +200,7 @@ async def save_employee_draft(
         employee = await get_service(session).save_draft(employee_id, request, current_user.id)
         return SuccessResponse(
             success=True, message="Employee draft saved as employee successfully",
-            data=employee_data(employee, current_user),
+            data=await employee_data(employee, current_user, session),
         )
     except HTTPException:
         raise

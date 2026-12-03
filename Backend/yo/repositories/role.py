@@ -70,5 +70,23 @@ class RoleRepository:
             ).limit(1)
         ) is not None
 
+    async def permission_map_for_role(self, role_id: UUID) -> dict[str, dict]:
+        result = await self.session.execute(
+            select(Menu.key, Menu.name, RolePermission.can_create, RolePermission.can_view,
+                   RolePermission.can_update, RolePermission.can_delete)
+            .select_from(Menu)
+            .outerjoin(RolePermission, (RolePermission.menu_id == Menu.id) & (RolePermission.role_id == role_id) & RolePermission.deleted_at.is_(None))
+            .where(Menu.deleted_at.is_(None), Menu.is_active.is_(True))
+            .order_by(Menu.name)
+        )
+        return {
+            key: {
+                "menu": name,
+                "create": bool(can_create), "view": bool(can_view),
+                "update": bool(can_update), "delete": bool(can_delete),
+            }
+            for key, name, can_create, can_view, can_update, can_delete in result.all()
+        }
+
     def add_permission(self, permission: RolePermission) -> None:
         self.session.add(permission)

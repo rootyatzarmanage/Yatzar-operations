@@ -23,7 +23,7 @@ class AuthService:
         legacy = "iat" not in claims or "ver" not in claims
         if legacy and not settings.ALLOW_LEGACY_SESSIONS:
             raise AppException("Authentication is required.", 401)
-        user = await self.repository.get_active(user_id=UUID(claims["sub"]))
+        user = await self.repository.get_active_for_auth(user_id=UUID(claims["sub"]))
         if not user:
             raise AppException("Authentication is required.", 401)
         if not legacy:
