@@ -14,6 +14,7 @@ from yo.schemas.responses.calendar_event import CalendarEventResponse, CalendarG
 from yo.services.calendar_mail import valid_token
 from yo.services.workspace import WorkspaceService
 from yo.core.reminders import refresh_next_reminder_at
+from yo.core.mail_worker_notify import notify_mail_worker
 
 RSVP = {"yes": "accepted", "no": "declined", "maybe": "maybe"}
 DETAIL_FIELDS = ("title", "location", "description", "all_day", "starts_at", "ends_at", "repeat_frequency")
@@ -149,6 +150,7 @@ class CalendarEventService:
         event.sequence += 1
         event.next_reminder_at = None
         await self.repository.session.flush()
+        await notify_mail_worker(self.repository.session)
         return event
 
     async def respond(self, event_id: UUID, response: str):

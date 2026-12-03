@@ -7,6 +7,7 @@ from yo.core.assignee import validate_assignee
 from yo.repositories.call import CallRepository
 from yo.schemas.requests.call import CallCreateRequest, CallUpdateRequest
 from yo.core.reminders import refresh_next_reminder_at
+from yo.core.mail_worker_notify import notify_mail_worker
 
 
 class CallService:
@@ -124,3 +125,4 @@ class CallService:
         await self.repository.soft_delete_call(call, user_id)
         call.next_reminder_at = None
         await self.repository.session.flush()
+        await notify_mail_worker(self.repository.session)

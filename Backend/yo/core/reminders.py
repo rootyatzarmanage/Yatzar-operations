@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from yo.core.config import settings
 from yo.core.mail_schedule import aware, occurrence, reminder_offset
+from yo.core.mail_worker_notify import notify_mail_worker
 from yo.models.calendar_event import CalendarEvent
 from yo.models.call import Call
 from yo.models.control_panel import EmailNotificationSettings
@@ -133,4 +134,5 @@ async def refresh_next_reminder_at(session, item, now=None, settings_row=None, s
     elif isinstance(item, CalendarEvent):
         item.next_reminder_at = compute_next_calendar_event_reminder_at(item, now, processed)
     await session.flush()
+    await notify_mail_worker(session)
     return item.next_reminder_at

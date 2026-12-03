@@ -14,6 +14,7 @@ from yo.schemas.requests.meeting import (
     MeetingUpdateRequest,
 )
 from yo.core.reminders import refresh_next_reminder_at
+from yo.core.mail_worker_notify import notify_mail_worker
 
 
 class MeetingService:
@@ -137,6 +138,7 @@ class MeetingService:
         await self.repository.soft_delete_meeting(meeting, user_id)
         meeting.next_reminder_at = None
         await self.repository.session.flush()
+        await notify_mail_worker(self.repository.session)
 
     @staticmethod
     def _validate_schedule(starts_at, ends_at) -> None:

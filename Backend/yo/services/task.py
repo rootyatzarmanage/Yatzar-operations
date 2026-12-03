@@ -10,6 +10,7 @@ from yo.models.user import User
 from yo.models.workspace import Workspace
 from yo.services.notifications import create_notification
 from yo.core.reminders import refresh_next_reminder_at
+from yo.core.mail_worker_notify import notify_mail_worker
 
 TASK_STATUSES = {"Not Started", "Deferred", "In Progress", "Waiting for input", "Completed"}
 
@@ -178,3 +179,4 @@ class TaskService:
         await self.repository.soft_delete(task, user_id)
         task.next_reminder_at = None
         await self.repository.session.flush()
+        await notify_mail_worker(self.repository.session)

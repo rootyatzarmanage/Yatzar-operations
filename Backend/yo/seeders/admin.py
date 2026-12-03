@@ -1,3 +1,4 @@
+import asyncio
 from datetime import date
 
 from sqlalchemy import select
@@ -109,3 +110,17 @@ async def seed_default_data(session: AsyncSession) -> None:
         user = User(username=username, email=email, password_hash=await run_in_threadpool(hash_password, settings.DEFAULT_SUPER_ADMIN_PASSWORD), role=roles[role_name], is_active=True)
         session.add(Employee(user=user, status=1, employee_code=code, employee_name=name, employee_type=employee_type, date_of_birth=date(1995, 1, 1), gender="Other", mobile_number="+91-9000000000", email=email, address_line1="1 Main Street", country="India", state="Maharashtra", district="Mumbai", pincode="400001", date_of_joining=date(2026, 1, 1), department=department, designation="Team Member", work_location=location, employment_status=status))
     await session.commit()
+
+
+async def main() -> None:
+    from yo.core.database import AsyncSessionLocal, engine
+    from yo.core.logging_config import configure_logging
+
+    configure_logging()
+    async with AsyncSessionLocal() as session:
+        await seed_default_data(session)
+    await engine.dispose()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

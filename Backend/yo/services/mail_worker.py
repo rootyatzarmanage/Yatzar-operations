@@ -1,4 +1,5 @@
 import asyncio
+import asyncpg
 import hashlib
 import logging
 import re
@@ -7,10 +8,10 @@ from html import escape
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select, or_, and_, func
+from sqlalchemy import select, or_, and_, func, exists, text
 
 from yo.core.config import settings
-from yo.core.database import AsyncSessionLocal
+from yo.core.database import AsyncSessionLocal, engine
 from yo.core.email import send_email
 from yo.core.mail_schedule import aware, occurrence, reminder_offset
 from yo.models.calendar_event import CalendarEvent
@@ -517,7 +518,7 @@ async def send_campaign_summary(session, campaign, recipients, setting_rows=None
         logger.exception("Delivery failed for campaign summary %s", campaign.campaign_name)
 
 
-async def tick():
+async def _tick_work():
     now = datetime.now(timezone.utc)
     async with AsyncSessionLocal() as session:
         notification_settings = list(await session.scalars(select(EmailNotificationSettings).where(
@@ -564,13 +565,159 @@ async def tick():
     await sweep_calendar_mail()
 
 
-async def run_mail_worker(stop: asyncio.Event):
+ADVISORY_LOCK_KEY = 735921864203
+
+
+async def tick() -> bool:
+    """Run one tick only when this process owns the PostgreSQL worker lock."""
+    async with engine.connect() as connection:
+        acquired = await connection.scalar(
+            text("SELECT pg_try_advisory_lock(:lock_key)"), {"lock_key": ADVISORY_LOCK_KEY},
+        )
+        await connection.commit()
+        if not acquired:
+            logger.info("Skipping mail tick because another worker holds the advisory lock")
+            return False
+        try:
+            await _tick_work()
+            return True
+        finally:
+            try:
+                await connection.execute(
+                    text("SELECT pg_advisory_unlock(:lock_key)"), {"lock_key": ADVISORY_LOCK_KEY},
+                )
+                await connection.commit()
+            except Exception:
+                await connection.invalidate()
+                logger.exception("Could not release mail worker advisory lock")
+
+
+def calculate_sleep_seconds(next_moment, now, poll_seconds, max_idle_seconds, active=False):
+    if active:
+        return poll_seconds
+    if next_moment is None:
+        return max_idle_seconds
+    seconds = (next_moment - now).total_seconds()
+    return min(max(seconds, poll_seconds), max_idle_seconds)
+
+
+async def seconds_until_next_work(max_idle_seconds=None) -> float:
+    now = datetime.now(timezone.utc)
+    max_idle = max_idle_seconds if max_idle_seconds is not None else settings.MAIL_MAX_IDLE_SECONDS
+    async with AsyncSessionLocal() as session:
+        active_campaign = await session.scalar(select(exists(select(EmailMarketing.id).where(
+            EmailMarketing.deleted_at.is_(None), EmailMarketing.status.in_(("Queued", "Sending")),
+        ))))
+        active_delivery = await session.scalar(select(exists(select(MailDelivery.id).where(
+            MailDelivery.status == "Pending",
+            or_(MailDelivery.next_attempt_at.is_(None), MailDelivery.next_attempt_at <= now),
+        ))))
+        pending_new = select(CalendarEventGuest.id).join(
+            CalendarEvent, CalendarEventGuest.event_id == CalendarEvent.id,
+        ).where(
+            CalendarEvent.deleted_at.is_(None), CalendarEventGuest.is_removed.is_(False),
+            CalendarEventGuest.is_organizer.is_(False),
+            CalendarEventGuest.notified_sequence < CalendarEvent.sequence,
+        )
+        pending_cancel = select(CalendarEventGuest.id).where(
+            or_(CalendarEventGuest.is_removed.is_(True)),
+            CalendarEventGuest.is_organizer.is_(False),
+            CalendarEventGuest.notified_sequence >= 0,
+            CalendarEventGuest.cancel_sent.is_(False),
+        )
+        pending_calendar = await session.scalar(select(exists(pending_new.union(pending_cancel))))
+        if active_campaign or active_delivery or pending_calendar:
+            return settings.MAIL_POLL_SECONDS
+        moments = []
+        for model in (Task, Meeting, Call, CalendarEvent):
+            moments.append(await session.scalar(select(func.min(model.next_reminder_at)).where(
+                model.deleted_at.is_(None), model.next_reminder_at.is_not(None),
+            )))
+        moments.append(await session.scalar(select(func.min(EmailMarketing.scheduled_at)).where(
+            EmailMarketing.deleted_at.is_(None), EmailMarketing.status == "Scheduled",
+            EmailMarketing.scheduled_at.is_not(None),
+        )))
+        moments.append(await session.scalar(select(func.min(MailDelivery.next_attempt_at)).where(
+            MailDelivery.status == "Pending", MailDelivery.next_attempt_at.is_not(None),
+        )))
+    earliest = min((moment for moment in moments if moment is not None), default=None)
+    return calculate_sleep_seconds(earliest, now, settings.MAIL_POLL_SECONDS, max_idle)
+
+
+async def _listen_for_wakeups(stop: asyncio.Event, wake: asyncio.Event, listener_ready: asyncio.Event):
+    dsn = settings.DATABASE_URL.replace("postgresql+asyncpg://", "postgresql://", 1)
     while not stop.is_set():
+        connection = None
         try:
-            await tick()
+            connection = await asyncpg.connect(dsn)
+            await connection.add_listener("mail_worker_wake", lambda *_: wake.set())
+            listener_ready.set()
+            wake.set()
+            while not stop.is_set() and not connection.is_closed():
+                try:
+                    await asyncio.wait_for(stop.wait(), timeout=30)
+                except asyncio.TimeoutError:
+                    pass
         except Exception:
-            logger.exception("Mail worker iteration failed")
+            listener_ready.clear()
+            logger.warning("Mail worker LISTEN connection is unavailable; using fallback polling", exc_info=True)
+        finally:
+            listener_ready.clear()
+            if connection is not None and not connection.is_closed():
+                await connection.close()
+        if not stop.is_set():
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=30)
+            except asyncio.TimeoutError:
+                pass
+
+
+async def _wait_for_wakeup(stop: asyncio.Event, wake: asyncio.Event, timeout: float):
+    if wake.is_set():
+        wake.clear()
+        return
+    stop_task = asyncio.create_task(stop.wait())
+    wake_task = asyncio.create_task(wake.wait())
+    done, pending = await asyncio.wait(
+        {stop_task, wake_task}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED,
+    )
+    for task in pending:
+        task.cancel()
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
+    if wake_task in done:
+        wake.clear()
+
+
+async def run_mail_worker(stop: asyncio.Event):
+    wake = asyncio.Event()
+    listener_ready = asyncio.Event()
+    listener_task = asyncio.create_task(_listen_for_wakeups(stop, wake, listener_ready))
+    try:
+        while not stop.is_set():
+            tick_failed = False
+            try:
+                await tick()
+            except Exception:
+                tick_failed = True
+                logger.exception("Mail worker iteration failed")
+            if stop.is_set():
+                break
+            if tick_failed:
+                timeout = settings.MAIL_POLL_SECONDS
+            else:
+                max_idle = settings.MAIL_MAX_IDLE_SECONDS
+                if not listener_ready.is_set():
+                    max_idle = min(max_idle, 300)
+                try:
+                    timeout = await seconds_until_next_work(max_idle)
+                except Exception:
+                    logger.exception("Could not calculate next mail worker wake-up")
+                    timeout = settings.MAIL_POLL_SECONDS
+            await _wait_for_wakeup(stop, wake, timeout)
+    finally:
+        listener_task.cancel()
         try:
-            await asyncio.wait_for(stop.wait(), timeout=settings.MAIL_POLL_SECONDS)
-        except asyncio.TimeoutError:
+            await listener_task
+        except asyncio.CancelledError:
             pass
