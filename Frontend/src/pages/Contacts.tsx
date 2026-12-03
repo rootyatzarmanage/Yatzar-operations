@@ -31,6 +31,7 @@ import type { EmbedProps } from "@/components/records/embed";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import { getEmployeeWorkspaceIds } from "@/utils/workspaceAccess";
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { ChevronDown, FileText, Plus, Zap } from "lucide-react";
 import {
   useEffect,
@@ -231,6 +232,7 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const [formError, setFormError] = useState("");
   const [pageError, setPageError] = useState("");
   const [notice, setNotice] = useState("");
+  useAutoDismissMessage(notice, setNotice);
   const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);

@@ -1,3 +1,10 @@
+import os
+
+# Running this entry point always starts the in-process mail worker, even when
+# a prior deployment's .env still has MAIL_WORKER_ENABLED=false.
+if __name__ == "__main__":
+    os.environ["MAIL_WORKER_ENABLED"] = "true"
+
 import uvicorn
 from yo.core.config import settings
 

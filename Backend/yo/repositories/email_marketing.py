@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yo.repositories.workspace import WorkspaceRepository
@@ -10,6 +10,8 @@ from yo.models.contact import Contact
 from yo.models.tag import Tag
 from yo.repositories.contact import ContactRepository
 from yo.models.email_marketing import EmailMarketing, EmailMarketingRecipient
+from yo.core.search import ilike_pattern
+from yo.models.mail_delivery import MailDelivery
 
 
 class EmailMarketingRepository:
@@ -40,16 +42,16 @@ class EmailMarketingRepository:
             WorkspaceRepository.scope_condition(EmailMarketing.workspace_id, user_id, self.workspace_id),
         ]
 
-        if search and search.strip():
-            search_term = f"%{search.strip()}%"
+        search_term = ilike_pattern(search)
+        if search_term:
             conditions.append(
                 or_(
-                    EmailMarketing.campaign_name.ilike(search_term),
-                    EmailMarketing.subject.ilike(search_term),
-                    EmailMarketing.from_email.ilike(search_term),
-                    EmailMarketing.platform.ilike(search_term),
-                    EmailMarketing.mail_type.ilike(search_term),
-                    EmailMarketing.status.ilike(search_term),
+                    EmailMarketing.campaign_name.ilike(search_term, escape="\\"),
+                    EmailMarketing.subject.ilike(search_term, escape="\\"),
+                    EmailMarketing.from_email.ilike(search_term, escape="\\"),
+                    EmailMarketing.platform.ilike(search_term, escape="\\"),
+                    EmailMarketing.mail_type.ilike(search_term, escape="\\"),
+                    EmailMarketing.status.ilike(search_term, escape="\\"),
                 )
             )
 
@@ -226,6 +228,51 @@ class EmailMarketingRepository:
     ):
         recipient.sent = True
         await self.session.flush()
+
+    async def get_pending_recipients(self, campaign_id: UUID, limit: int, max_attempts: int, now: datetime):
+        log_match = (
+            MailDelivery.source_type == "marketing",
+            MailDelivery.source_id == campaign_id,
+            MailDelivery.recipient == func.lower(func.trim(EmailMarketingRecipient.email)),
+        )
+        terminal = exists(select(MailDelivery.id).where(
+            *log_match, MailDelivery.attempts >= max_attempts,
+        ))
+        future_retry = exists(select(MailDelivery.id).where(
+            *log_match, MailDelivery.attempts < max_attempts,
+            MailDelivery.next_attempt_at > now,
+        ))
+        result = await self.session.scalars(
+            select(EmailMarketingRecipient).where(
+                EmailMarketingRecipient.email_marketing_id == campaign_id,
+                EmailMarketingRecipient.sent.is_(False),
+                EmailMarketingRecipient.is_enabled.is_(True),
+                ~terminal,
+                ~future_retry,
+            ).order_by(EmailMarketingRecipient.created_at, EmailMarketingRecipient.id).limit(limit)
+        )
+        return list(result)
+
+    async def count_delivery_states(self, campaign_id: UUID, max_attempts: int) -> tuple[int, int, int]:
+        terminal = exists(select(MailDelivery.id).where(
+            MailDelivery.source_type == "marketing",
+            MailDelivery.source_id == campaign_id,
+            MailDelivery.recipient == func.lower(func.trim(EmailMarketingRecipient.email)),
+            MailDelivery.attempts >= max_attempts,
+        ))
+        result = await self.session.execute(select(
+            func.count(EmailMarketingRecipient.id).filter(
+                EmailMarketingRecipient.sent.is_(True), EmailMarketingRecipient.is_enabled.is_(True),
+            ),
+            func.count(EmailMarketingRecipient.id).filter(
+                EmailMarketingRecipient.sent.is_(False), EmailMarketingRecipient.is_enabled.is_(True),
+                ~terminal,
+            ),
+            func.count(EmailMarketingRecipient.id).filter(
+                EmailMarketingRecipient.is_enabled.is_(True),
+            ),
+        ).where(EmailMarketingRecipient.email_marketing_id == campaign_id))
+        return result.one()
 
     async def mark_campaign_sent(
         self,

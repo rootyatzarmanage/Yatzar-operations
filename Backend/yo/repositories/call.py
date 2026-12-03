@@ -9,6 +9,7 @@ from yo.repositories.workspace import WorkspaceRepository
 from yo.models.call import Call
 from yo.models.contact import Contact
 from yo.repositories.contact import ContactRepository
+from yo.core.search import ilike_pattern
 
 
 class CallRepository:
@@ -62,8 +63,8 @@ class CallRepository:
         if call_id is not None:
             conditions.append(Call.id == call_id)
 
-        if search and search.strip():
-            term = f"%{search.strip()}%"
+        term = ilike_pattern(search)
+        if term:
 
             contact_exists = (
                 select(Contact.id)
@@ -71,9 +72,9 @@ class CallRepository:
                     Contact.id == Call.contact_id,
                     Contact.deleted_at.is_(None),
                     or_(
-                        Contact.first_name.ilike(term),
-                        Contact.last_name.ilike(term),
-                        Contact.company.ilike(term),
+                        Contact.first_name.ilike(term, escape="\\"),
+                        Contact.last_name.ilike(term, escape="\\"),
+                        Contact.company.ilike(term, escape="\\"),
                     ),
                 )
                 .exists()
@@ -81,13 +82,13 @@ class CallRepository:
 
             conditions.append(
                 or_(
-                    Call.subject.ilike(term),
-                    Call.call_type.ilike(term),
-                    Call.call_status.ilike(term),
-                    Call.related_to.ilike(term),
-                    Call.call_purpose.ilike(term),
-                    Call.call_agenda.ilike(term),
-                    cast(Call.contact_id, String).ilike(term),
+                    Call.subject.ilike(term, escape="\\"),
+                    Call.call_type.ilike(term, escape="\\"),
+                    Call.call_status.ilike(term, escape="\\"),
+                    Call.related_to.ilike(term, escape="\\"),
+                    Call.call_purpose.ilike(term, escape="\\"),
+                    Call.call_agenda.ilike(term, escape="\\"),
+                    cast(Call.contact_id, String).ilike(term, escape="\\"),
                     contact_exists,
                 )
             )

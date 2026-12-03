@@ -7,6 +7,7 @@ import {
   bulkDeleteMeetings,
   createMeeting,
   deleteMeeting,
+  getMeeting,
   listMeetings,
   updateMeeting,
   type MeetingApi,
@@ -19,8 +20,11 @@ import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useLocation, useNavigate } from "react-router";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
+import { Eye } from "lucide-react";
 
 type ParticipantType = "contact" | "lead" | "customer";
 
@@ -137,6 +141,8 @@ function toApiDateTime(value: string, allDay: boolean) {
 }
 
 export default function Meetings({ embed }: EmbedProps = {}) {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const canCreate = hasPermission(user, "Meetings", "create");
   const canUpdate = hasPermission(user, "Meetings", "update");
@@ -155,6 +161,9 @@ export default function Meetings({ embed }: EmbedProps = {}) {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [apiError, setApiError] = useState("");
   const [notice, setNotice] = useState("");
+  const [reminderMeeting, setReminderMeeting] = useState<Meeting | null>(null);
+  const [selectedMeeting, setSelectedMeeting] = useState<Meeting | null>(null);
+  useAutoDismissMessage(notice, setNotice);
 
   // Bulk selection
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -267,6 +276,19 @@ export default function Meetings({ embed }: EmbedProps = {}) {
       assignedTo: meeting.assigned_to ?? "",
     };
   }
+
+  useEffect(() => {
+    const meetingId = new URLSearchParams(location.search).get("meeting_id");
+    if (!meetingId || !currentWorkspace?.id) {
+      setReminderMeeting(null);
+      return;
+    }
+    let active = true;
+    getMeeting(meetingId)
+      .then((meeting) => { if (active) setReminderMeeting(fromApiMeeting(meeting, people)); })
+      .catch((error: unknown) => { if (active) setApiError(error instanceof Error ? error.message : "Unable to open meeting reminder."); });
+    return () => { active = false; };
+  }, [location.search, currentWorkspace?.id, people]);
 
   useEffect(() => {
     if (!people.length) return;
@@ -715,7 +737,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                   <th className={thClass}>Contact Name</th>
                   <th className={thClass}>Related To</th>
                   <th className={thClass}>Assigned to</th>
-                  {(canUpdate || canDelete) && <th className={thClass}>Actions</th>}
+                  <th className={thClass}>Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
@@ -757,8 +779,11 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
                       {workspaceMembers.find((member) => member.id === m.assignedTo)?.name ?? (m.assignedTo === user?.id ? user?.display_name || user?.employee_name || user?.username : "—")}
                     </td>
-                    {(canUpdate || canDelete) && <td className="px-3 py-4 sm:px-5">
+                    <td className="px-3 py-4 sm:px-5">
                       <div className="flex items-center gap-1">
+                        <button type="button" onClick={() => setSelectedMeeting(m)} title="View meeting" aria-label={`View ${m.title}`} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">
+                          <Eye size={16} />
+                        </button>
                         {canUpdate && <button
                           type="button"
                           onClick={() => openEdit(m)}
@@ -798,7 +823,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                           </svg>
                         </button>}
                       </div>
-                    </td>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -1257,6 +1282,34 @@ export default function Meetings({ embed }: EmbedProps = {}) {
           </div>
         </div>
       )}
+
+      {selectedMeeting && (
+        <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-gray-900/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedMeeting(null); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="meeting-details-title" className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl dark:bg-gray-dark sm:p-8">
+            <div className="flex items-start justify-between gap-4">
+              <div><h2 id="meeting-details-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">{selectedMeeting.title || "Untitled meeting"}</h2><p className="mt-2 text-sm text-gray-500">{formatDateTime(selectedMeeting.from)} – {formatDateTime(selectedMeeting.to)}</p></div>
+              <button type="button" aria-label="Close meeting details" onClick={() => setSelectedMeeting(null)} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">×</button>
+            </div>
+            <div className="mt-6 grid gap-x-8 gap-y-4 rounded-xl bg-gray-50 p-5 text-sm leading-6 dark:bg-white/5 sm:grid-cols-2">
+              <p><b>Venue:</b> {selectedMeeting.venue || "—"}</p><p><b>Location:</b> {selectedMeeting.location || "—"}</p>
+              <p><b>Platform:</b> {selectedMeeting.meetingProvider || "—"}</p><p><b>Assigned to:</b> {workspaceMembers.find((member) => member.id === selectedMeeting.assignedTo)?.name || "—"}</p>
+              <p><b>Related to:</b> {selectedMeeting.relatedTo || "—"}</p><p><b>All day:</b> {selectedMeeting.allDay ? "Yes" : "No"}</p>
+              <p><b>Repeat:</b> {selectedMeeting.repeat}</p><p><b>Reminder:</b> {selectedMeeting.reminder}</p>
+              <p className="sm:col-span-2"><b>Participants:</b> {selectedMeeting.participants.map((participant) => participant.name).join(", ") || "—"}</p>
+              <p className="sm:col-span-2 whitespace-pre-wrap"><b>Description:</b> {selectedMeeting.description || "—"}</p>
+              {selectedMeeting.meetingLink && <p className="sm:col-span-2"><b>Meeting link:</b> <a href={selectedMeeting.meetingLink} target="_blank" rel="noreferrer" className="text-brand-500 underline">{selectedMeeting.meetingLink}</a></p>}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {reminderMeeting && <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-gray-900/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) { const query = new URLSearchParams(location.search); query.delete("meeting_id"); navigate({ pathname: location.pathname, search: query.toString() ? `?${query}` : "" }, { replace: true }); } }}>
+        <section role="dialog" aria-modal="true" aria-labelledby="meeting-reminder-title" className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-8 shadow-xl dark:bg-gray-dark">
+          <div className="flex items-start justify-between gap-4"><div><h2 id="meeting-reminder-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">{reminderMeeting.title}</h2><p className="mt-2 text-sm text-gray-500">{currentWorkspace?.name} · {formatDateTime(reminderMeeting.from)}</p></div><button type="button" aria-label="Close meeting details" onClick={() => { const query = new URLSearchParams(location.search); query.delete("meeting_id"); navigate({ pathname: location.pathname, search: query.toString() ? `?${query}` : "" }, { replace: true }); }} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">×</button></div>
+          <div className="mt-6 grid gap-x-8 gap-y-4 rounded-xl bg-gray-50 p-6 text-sm leading-6 dark:bg-white/5 sm:grid-cols-2"><p><b>From:</b> {formatDateTime(reminderMeeting.from)}</p><p><b>To:</b> {formatDateTime(reminderMeeting.to)}</p><p><b>Venue:</b> {reminderMeeting.venue || "—"}</p><p><b>Location:</b> {reminderMeeting.location || "—"}</p><p><b>Platform:</b> {reminderMeeting.meetingProvider || "—"}</p><p><b>Assigned to:</b> {workspaceMembers.find((member) => member.id === reminderMeeting.assignedTo)?.name || "—"}</p><p className="sm:col-span-2"><b>Participants:</b> {reminderMeeting.participants.map((participant) => participant.name).join(", ") || "—"}</p><p className="sm:col-span-2"><b>Related to:</b> {reminderMeeting.relatedTo || "—"}</p><p className="sm:col-span-2"><b>Description:</b> {reminderMeeting.description || "—"}</p>{reminderMeeting.meetingLink && <p className="sm:col-span-2"><b>Meeting link:</b> <a href={reminderMeeting.meetingLink} target="_blank" rel="noreferrer" className="text-brand-500 underline">{reminderMeeting.meetingLink}</a></p>}</div>
+          <div className="mt-8 flex justify-end"><button type="button" onClick={() => { const query = new URLSearchParams(location.search); query.delete("meeting_id"); navigate({ pathname: location.pathname, search: query.toString() ? `?${query}` : "" }, { replace: true }); }} className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm dark:border-gray-700">Close</button></div>
+        </section>
+      </div>}
     </>
   );
 }

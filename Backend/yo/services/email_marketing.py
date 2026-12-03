@@ -17,6 +17,7 @@ from yo.repositories.email_marketing import EmailMarketingRepository
 from yo.schemas.requests.email_marketing import EmailMarketingCreateRequest
 from yo.models.email_marketing import EmailMarketingRecipient
 from yo.models.mail_delivery import MailDelivery
+from yo.core.mail_worker_notify import notify_mail_worker
 
 
 logger = logging.getLogger(__name__)
@@ -205,6 +206,7 @@ class EmailMarketingService:
         values, recipients_data = await self._prepare_campaign(payload, logged_user_id)
         campaign = await self.repository.create_campaign(values)
         await self.repository.create_recipients(campaign.id, recipients_data)
+        await notify_mail_worker(self.repository.session)
         return campaign
 
     async def create_draft(self, payload: EmailMarketingCreateRequest, logged_user_id: UUID):
@@ -254,6 +256,8 @@ class EmailMarketingService:
         ))
         await self.repository.create_recipients(campaign.id, recipients_data)
         await self.repository.session.flush()
+        if campaign.status in {"Queued", "Scheduled"}:
+            await notify_mail_worker(self.repository.session)
         return campaign
 
     async def send_email(self, from_email: str, to_email: str, subject: str, html_content: str):
@@ -286,6 +290,7 @@ class EmailMarketingService:
         campaign.status = "Scheduled"
         campaign.updated_by = self.user_id
         await self.repository.session.flush()
+        await notify_mail_worker(self.repository.session)
         return campaign
 
     async def track_open(self, campaign_id: UUID, user_id: UUID, signature: str) -> bool:
@@ -331,10 +336,12 @@ class EmailMarketingService:
         if campaign.status not in {"Draft", "Queued", "Scheduled", "Sending"}:
             raise AppException("Recipient status can only be changed before campaign delivery finishes.", 409)
 
-        return await self.repository.update_recipient_status(
+        recipient = await self.repository.update_recipient_status(
             recipient,
             is_enabled,
         )
+        await notify_mail_worker(self.repository.session)
+        return recipient
 
     async def get_report(self, campaign_id: UUID, page: int = 1, per_page: int = 100):
         await WorkspaceService(self.repository.session).ensure_access(

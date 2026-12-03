@@ -13,6 +13,8 @@ from yo.schemas.requests.meeting import (
     MeetingCreateRequest,
     MeetingUpdateRequest,
 )
+from yo.core.reminders import refresh_next_reminder_at
+from yo.core.mail_worker_notify import notify_mail_worker
 
 
 class MeetingService:
@@ -80,7 +82,9 @@ class MeetingService:
         values["created_by"] = user_id
         values["updated_by"] = user_id
 
-        return await self.repository.create_meeting(values)
+        meeting = await self.repository.create_meeting(values)
+        await refresh_next_reminder_at(self.repository.session, meeting)
+        return meeting
 
     async def update_meeting(
         self,
@@ -118,7 +122,9 @@ class MeetingService:
         values["updated_by"] = user_id
         values["updated_at"] = datetime.now(timezone.utc)
 
-        return await self.repository.update_meeting(meeting, values)
+        meeting = await self.repository.update_meeting(meeting, values)
+        await refresh_next_reminder_at(self.repository.session, meeting)
+        return meeting
 
     async def delete_meeting(
         self,
@@ -130,6 +136,9 @@ class MeetingService:
         )
         meeting = await self.get_meeting(meeting_id)
         await self.repository.soft_delete_meeting(meeting, user_id)
+        meeting.next_reminder_at = None
+        await self.repository.session.flush()
+        await notify_mail_worker(self.repository.session)
 
     @staticmethod
     def _validate_schedule(starts_at, ends_at) -> None:

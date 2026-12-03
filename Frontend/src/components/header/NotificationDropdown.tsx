@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { Dropdown } from "../ui/dropdown/Dropdown";
-import { listNotifications, markNotificationRead, type NotificationItem } from "@/api/notifications";
+import { listNotifications, markNotificationRead, notificationTargetPath, type NotificationItem } from "@/api/notifications";
 
 export default function NotificationDropdown() {
   const [isOpen, setIsOpen] = useState(false);
@@ -22,12 +22,14 @@ export default function NotificationDropdown() {
   const handleClick = () => {
     toggleDropdown();
   };
-  const openNotification = async (item: NotificationItem) => {
-    if (!item.read_at) {
-      try { await markNotificationRead(item.id); } catch { /* navigation still works */ }
-    }
+  const openNotification = (item: NotificationItem) => {
     setIsOpen(false);
-    navigate(item.target_path);
+    navigate(notificationTargetPath(item));
+    if (!item.read_at) {
+      void markNotificationRead(item.id).catch((error: unknown) => {
+        console.error("Unable to mark notification as read.", error);
+      });
+    }
   };
 
   return (

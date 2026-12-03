@@ -16,12 +16,9 @@ from fastapi.responses import JSONResponse
 from yo.api.v1.router import api_v1_router
 from yo.core.config import settings
 from yo.core.database import engine
-from yo.core.database import AsyncSessionLocal
-from yo.core.database.base import Base
 from yo.core.exceptions import AppException
 from yo.core.storage import STORAGE_DIR
 from yo.core.schemas.responses import ErrorResponse
-from yo.seeders.admin import seed_default_data
 from fastapi.responses import FileResponse
 from yo.core.auth.dependencies import CurrentUser
 from yo.core.database import DatabaseSession
@@ -31,7 +28,8 @@ from yo.repositories.contact import ContactRepository
 from yo.repositories.workspace import WorkspaceRepository
 from yo.services.role import RoleService
 from sqlalchemy import select
-from yo.services.mail_worker import run_mail_worker
+from yo.core.secret_box import warn_secret_fallbacks
+from yo.services.calendar_mail import warn_rsvp_secret_fallback
 import logging
  
 logging.basicConfig(
@@ -43,18 +41,23 @@ logging.basicConfig(
 @asynccontextmanager
 async def lifespan(application: FastAPI):
     logger.info("Starting %s", settings.PROJECT_NAME)
-    async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
-    async with AsyncSessionLocal() as session:
-        await seed_default_data(session)
-    stop = asyncio.Event()
-    worker = asyncio.create_task(run_mail_worker(stop)) if settings.MAIL_WORKER_ENABLED else None
+    warn_secret_fallbacks()
+    warn_rsvp_secret_fallback()
+    worker_stop = None
+    worker_task = None
+    if settings.MAIL_WORKER_ENABLED:
+        from yo.services.mail_worker import run_mail_worker
+
+        worker_stop = asyncio.Event()
+        worker_task = asyncio.create_task(run_mail_worker(worker_stop), name="mail-worker")
+        logger.info("Mail worker started inside the web process")
     try:
         yield
     finally:
-        stop.set()
-        if worker:
-            await worker
+        if worker_task is not None:
+            worker_stop.set()
+            await worker_task
+            logger.info("Mail worker stopped")
         await engine.dispose()
         logger.info("Stopped %s", settings.PROJECT_NAME)
  
@@ -126,6 +129,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Session-Token"],
 )
  
  
@@ -137,6 +141,7 @@ async def app_exception_handler(request: Request, exception: AppException):
             message=exception.message,
             errors=exception.errors,
         ).model_dump(),
+        headers=exception.headers,
     )
  
  

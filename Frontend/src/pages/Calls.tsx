@@ -2,6 +2,7 @@ import { listContacts, type Contact } from "@/api/contacts";
 import {
   createCall,
   deleteCall,
+  getCall,
   listCalls,
   updateCall,
   type CallApi,
@@ -13,8 +14,11 @@ import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useLocation, useNavigate } from "react-router";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
+import { Eye } from "lucide-react";
 
 type CallType = "Outbound" | "Inbound" | "Missed";
 type CallStatus = "Completed" | "Scheduled" | "Missed";
@@ -120,6 +124,8 @@ const emptyForm = {
 type FormErrors = { contactId?: string; startTime?: string; duration?: string };
 
 export default function Calls({ embed }: EmbedProps = {}) {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const canCreate = hasPermission(user, "Calls", "create");
   const canUpdate = hasPermission(user, "Calls", "update");
@@ -140,8 +146,11 @@ export default function Calls({ embed }: EmbedProps = {}) {
   const [page, setPage] = useState(1);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [apiError, setApiError] = useState("");
+  const [reminderCall, setReminderCall] = useState<Call | null>(null);
+  const [selectedCall, setSelectedCall] = useState<Call | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const menuRef = useRef<HTMLDivElement>(null);
+  useAutoDismissMessage(apiError, setApiError);
 
   useEffect(() => {
     setCalls([]);
@@ -184,6 +193,19 @@ export default function Calls({ embed }: EmbedProps = {}) {
       followUpAt: call.follow_up_at ? new Date(call.follow_up_at).toISOString().slice(0, 16) : "",
     };
   }
+
+  useEffect(() => {
+    const callId = new URLSearchParams(location.search).get("call_id");
+    if (!callId || !currentWorkspace?.id) {
+      setReminderCall(null);
+      return;
+    }
+    let active = true;
+    getCall(callId)
+      .then((call) => { if (active) setReminderCall(fromApiCall(call, contacts)); })
+      .catch((error: unknown) => { if (active) setApiError(error instanceof Error ? error.message : "Unable to open call reminder."); });
+    return () => { active = false; };
+  }, [location.search, currentWorkspace?.id, contacts, workspaceMembers]);
 
   // close the "Create Call" dropdown on outside click / Escape
   useEffect(() => {
@@ -462,7 +484,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
                   <th className={thClass}>Contact name</th>
                   <th className={thClass}>Call owner</th>
                   <th className={thClass}>Assigned to</th>
-                  {(canUpdate || canDelete) && <th className={thClass}>Actions</th>}
+                  <th className={thClass}>Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
@@ -480,8 +502,11 @@ export default function Calls({ embed }: EmbedProps = {}) {
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.contactName || "—"}</td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.owner || callOwner}</td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.assignedTo || "—"}</td>
-                    {(canUpdate || canDelete) && <td className="px-3 py-4 sm:px-5">
+                    <td className="px-3 py-4 sm:px-5">
                       <div className="flex items-center gap-1">
+                        <button type="button" onClick={() => setSelectedCall(call)} title="View call" aria-label={`View ${call.subject}`} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">
+                          <Eye size={16} />
+                        </button>
                         {canUpdate && <button type="button" onClick={() => openEdit(call)} title="Edit" aria-label="Edit" className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17l-1 3Z" /><path d="m13.5 6.5 4 4" /></svg>
                         </button>}
@@ -489,7 +514,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 7h16" /><path d="M9 7V4h6v3" /><path d="M7 7l1 12h8l1-12" /><path d="M10 11v5M14 11v5" /></svg>
                         </button>}
                       </div>
-                    </td>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -770,6 +795,36 @@ export default function Calls({ embed }: EmbedProps = {}) {
           </div>
         </div>
       )}
+
+      {selectedCall && (
+        <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-gray-900/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedCall(null); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="call-details-title" className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl dark:bg-gray-dark sm:p-8">
+            <div className="flex items-start justify-between gap-4">
+              <div><h2 id="call-details-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">{selectedCall.subject}</h2><p className="mt-2 text-sm text-gray-500">{formatDateTime(selectedCall.startTime)}</p></div>
+              <button type="button" aria-label="Close call details" onClick={() => setSelectedCall(null)} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">×</button>
+            </div>
+            <div className="mt-6 grid gap-x-8 gap-y-4 rounded-xl bg-gray-50 p-5 text-sm leading-6 dark:bg-white/5 sm:grid-cols-2">
+              <p><b>Status:</b> {selectedCall.status}</p><p><b>Call type:</b> {selectedCall.callType}</p>
+              <p><b>Contact:</b> {selectedCall.contactName || "—"}</p><p><b>Call owner:</b> {selectedCall.owner || "—"}</p>
+              <p><b>Assigned to:</b> {selectedCall.assignedTo || "—"}</p><p><b>Duration:</b> {formatDuration(selectedCall.durationSeconds)}</p>
+              <p><b>Related to:</b> {selectedCall.account || "—"}</p><p><b>Reminder:</b> {selectedCall.reminder}</p>
+              <p><b>Purpose:</b> {selectedCall.purpose}</p><p><b>Follow-up:</b> {selectedCall.followUpAt ? formatDateTime(selectedCall.followUpAt) : "—"}</p>
+              <p className="sm:col-span-2"><b>Agenda:</b> {selectedCall.agenda || "—"}</p>
+              <p className="sm:col-span-2 whitespace-pre-wrap"><b>Description:</b> {selectedCall.description || "—"}</p>
+              {selectedCall.voiceRecording && <p className="sm:col-span-2"><b>Recording:</b> <a href={selectedCall.voiceRecording} target="_blank" rel="noreferrer" className="text-brand-500 underline">Open recording</a></p>}
+            </div>
+            <div className="mt-8 flex justify-end"><button type="button" onClick={() => setSelectedCall(null)} className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm dark:border-gray-700">Close</button></div>
+          </section>
+        </div>
+      )}
+
+      {reminderCall && <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-gray-900/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) { const query = new URLSearchParams(location.search); query.delete("call_id"); navigate({ pathname: location.pathname, search: query.toString() ? `?${query}` : "" }, { replace: true }); } }}>
+        <section role="dialog" aria-modal="true" aria-labelledby="call-reminder-title" className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-8 shadow-xl dark:bg-gray-dark">
+          <div className="flex items-start justify-between gap-4"><div><h2 id="call-reminder-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">{reminderCall.subject}</h2><p className="mt-2 text-sm text-gray-500">{currentWorkspace?.name} · {formatDateTime(reminderCall.startTime)}</p></div><button type="button" aria-label="Close call details" onClick={() => { const query = new URLSearchParams(location.search); query.delete("call_id"); navigate({ pathname: location.pathname, search: query.toString() ? `?${query}` : "" }, { replace: true }); }} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">×</button></div>
+          <div className="mt-6 grid gap-x-8 gap-y-4 rounded-xl bg-gray-50 p-6 text-sm leading-6 dark:bg-white/5 sm:grid-cols-2"><p><b>Status:</b> {reminderCall.status}</p><p><b>Call type:</b> {reminderCall.callType}</p><p><b>Contact:</b> {reminderCall.contactName || "—"}</p><p><b>Task owner:</b> {reminderCall.owner || "—"}</p><p><b>Assigned to:</b> {reminderCall.assignedTo || "—"}</p><p><b>Duration:</b> {formatDuration(reminderCall.durationSeconds)}</p><p><b>Related to:</b> {reminderCall.account || "—"}</p><p><b>Reminder:</b> {reminderCall.reminder}</p><p><b>Purpose:</b> {reminderCall.purpose}</p><p><b>Follow-up:</b> {reminderCall.followUpAt ? formatDateTime(reminderCall.followUpAt) : "—"}</p><p className="sm:col-span-2"><b>Agenda:</b> {reminderCall.agenda || "—"}</p><p className="sm:col-span-2"><b>Description:</b> {reminderCall.description || "—"}</p>{reminderCall.voiceRecording && <p className="sm:col-span-2"><b>Recording:</b> <a href={reminderCall.voiceRecording} target="_blank" rel="noreferrer" className="text-brand-500 underline">Open recording</a></p>}</div>
+          <div className="mt-8 flex justify-end"><button type="button" onClick={() => { const query = new URLSearchParams(location.search); query.delete("call_id"); navigate({ pathname: location.pathname, search: query.toString() ? `?${query}` : "" }, { replace: true }); }} className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm dark:border-gray-700">Close</button></div>
+        </section>
+      </div>}
     </>
   );
 }

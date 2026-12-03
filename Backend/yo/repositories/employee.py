@@ -9,6 +9,7 @@ from yo.models.employee import Employee
 from yo.models.workspace import Workspace
 from yo.models.permission import Role
 from yo.models.user import User
+from yo.core.search import ilike_pattern
 
 
 class EmployeeRepository:
@@ -69,20 +70,20 @@ class EmployeeRepository:
         if status is not None:
             status_values = ("1", "active") if status == 1 else ("0", "draft")
             conditions.append(cast(Employee.status, String).in_(status_values))
-        if search and search.strip():
-            search_term = f"%{search.strip()}%"
+        search_term = ilike_pattern(search)
+        if search_term:
             conditions.append(or_(
-                Employee.employee_code.ilike(search_term),
-                Employee.employee_name.ilike(search_term),
-                Employee.display_name.ilike(search_term),
-                Employee.email.ilike(search_term),
-                Employee.mobile_number.ilike(search_term),
-                Employee.department.ilike(search_term),
-                Employee.designation.ilike(search_term),
-                Employee.work_location.ilike(search_term),
-                Employee.employment_status.ilike(search_term),
-                User.username.ilike(search_term),
-                User.email.ilike(search_term),
+                Employee.employee_code.ilike(search_term, escape="\\"),
+                Employee.employee_name.ilike(search_term, escape="\\"),
+                Employee.display_name.ilike(search_term, escape="\\"),
+                Employee.email.ilike(search_term, escape="\\"),
+                Employee.mobile_number.ilike(search_term, escape="\\"),
+                Employee.department.ilike(search_term, escape="\\"),
+                Employee.designation.ilike(search_term, escape="\\"),
+                Employee.work_location.ilike(search_term, escape="\\"),
+                Employee.employment_status.ilike(search_term, escape="\\"),
+                User.username.ilike(search_term, escape="\\"),
+                User.email.ilike(search_term, escape="\\"),
             ))
         # The outer join keeps drafts without a User in both count and results.
         total_result = await self.session.execute(
@@ -170,6 +171,8 @@ class EmployeeRepository:
                 setattr(employee, key, value)
             for key, value in (user_values or {}).items():
                 setattr(employee.user, key, value)
+            if user_values and user_values.get("is_active") is False and employee.user.is_active:
+                employee.user.session_version += 1
             await self.session.flush()
             return await self.get_employee(employee.id)
 
@@ -177,6 +180,8 @@ class EmployeeRepository:
         employee.deleted_at = datetime.now(timezone.utc)
         employee.deleted_by = user_id
         if employee.user is not None:
+            if employee.user.is_active:
+                employee.user.session_version += 1
             employee.user.is_active = False
         await self.session.flush()
 
@@ -192,6 +197,8 @@ class EmployeeRepository:
             employee.deleted_at = deleted_at
             employee.deleted_by = user_id
             if employee.user is not None:
+                if employee.user.is_active:
+                    employee.user.session_version += 1
                 employee.user.is_active = False
         await self.session.flush()
         return len(employees)

@@ -7,6 +7,15 @@ from yo.core.exceptions import AppException, ConflictException, NotFoundExceptio
 from yo.models.permission import Role, RolePermission
 from yo.repositories.role import RoleRepository
 from yo.schemas.requests.role import RoleCreateRequest
+from yo.core.cache import AsyncTTLCache
+from yo.core.config import settings
+
+
+permission_cache = AsyncTTLCache[UUID, dict](settings.PERMISSION_CACHE_TTL_SECONDS, max_size=2048)
+
+
+async def clear_permission_cache() -> None:
+    await permission_cache.clear()
 
 
 class RoleService:
@@ -43,7 +52,9 @@ class RoleService:
         role = Role(name=request.name.strip(), description=request.description)
         role = await self.repository.create(role)
         await self._save_permissions(role, request.permissions)
-        return await self.repository.update(role)
+        role = await self.repository.update(role)
+        await permission_cache.delete(role.id)
+        return role
 
     async def list_all(self) -> Sequence[Role]:
         return await self.repository.list_all()
@@ -64,20 +75,31 @@ class RoleService:
         role.name = request.name.strip()
         role.description = request.description
         await self._save_permissions(role, request.permissions)
-        return await self.repository.update(role)
+        role = await self.repository.update(role)
+        await permission_cache.delete(role.id)
+        return role
 
     async def delete(self, role_id: UUID) -> None:
         role = await self.get_by_id(role_id)
         if role.is_system:
             raise ConflictException("System roles cannot be deleted.")
         await self.repository.soft_delete(role)
+        await permission_cache.delete(role.id)
+
+    async def _permission_map(self, role_id: UUID) -> dict:
+        permission_map = await permission_cache.get(role_id)
+        if permission_map is None:
+            permission_map = await self.repository.permission_map_for_role(role_id)
+            await permission_cache.set(role_id, permission_map)
+        return permission_map
 
     async def check_permission(self, user, menu_key: str, action: str) -> None:
         role = user.role
         if user.is_active and user.deleted_at is None and role and role.deleted_at is None:
             if role.is_system and role.name == "Super Admin":
                 return
-            if await self.repository.has_permission(role.id, menu_key, action):
+            permissions = await self._permission_map(role.id)
+            if permissions.get(menu_key, {}).get(action, False):
                 return
         raise AppException("You do not have permission to perform this action.", 403)
 
@@ -85,22 +107,15 @@ class RoleService:
         role = user.role
         if not role or role.deleted_at is not None:
             return []
-        permissions = {
-            item.menu_id: item
-            for item in await self.repository.permissions_for_role(role.id)
-            if item.deleted_at is None
-        }
+        permissions = await self._permission_map(role.id)
         superadmin = role.is_system and role.name == "Super Admin"
         return [
             {
-                "menu": menu.name,
+                "menu": values["menu"],
                 **{
-                    action: superadmin or bool(
-                        permissions.get(menu.id)
-                        and getattr(permissions[menu.id], f"can_{action}")
-                    )
+                    action: superadmin or bool(values[action])
                     for action in ("create", "view", "update", "delete")
                 },
             }
-            for menu in await self.repository.menus()
+            for values in permissions.values()
         ]

@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
 from yo.core.database import DatabaseSession
+from yo.core.mail_worker_notify import notify_mail_worker
 from yo.core.auth.dependencies import CurrentUser
 from yo.core.schemas.responses import SuccessResponse
 from yo.models.control_panel import (
@@ -77,6 +78,7 @@ async def save_activity_mail_settings(
         setattr(row, f"tasks_{name}", value)
     row.updated_by = current_user.id
     await session.flush()
+    await notify_mail_worker(session)
     return SuccessResponse(data=ActivityMailSettingsResponse(**{
         kind: ActivityMailSettingResponse(
             activity_type=kind,
@@ -156,4 +158,5 @@ async def save_email_notification_settings(
             row.updated_by = current_user.id
 
     await session.flush()
+    await notify_mail_worker(session)
     return SuccessResponse(message="Email notification settings saved", data=payload)

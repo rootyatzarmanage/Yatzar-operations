@@ -31,7 +31,7 @@ DEFAULT_SUPER_ADMIN_EMAIL="admin@yatzar.com"
 DEFAULT_SUPER_ADMIN_PASSWORD="replace-this-before-deployment"
 SESSION_SECRET="replace-with-a-long-random-secret"
 SESSION_COOKIE_NAME="yatzar_session"
-SESSION_MAX_AGE=28800
+SESSION_MAX_AGE=2592000
 FRONTEND_ORIGINS="http://localhost:5173,http://127.0.0.1:5173"
 ```
 
@@ -49,8 +49,11 @@ The backend reads all settings from `Backend/.env`. `Backend/.env.example` is th
 | `DEFAULT_SUPER_ADMIN_PASSWORD` | Password used when the initial Super Admin account is created |
 | `SESSION_SECRET` | Secret used to sign authentication cookies |
 | `SESSION_COOKIE_NAME` | HttpOnly session-cookie name |
-| `SESSION_MAX_AGE` | Session lifetime in seconds |
+| `SESSION_MAX_AGE` | Rolling session idle timeout in seconds (default: 30 days) |
 | `FRONTEND_ORIGINS` | Comma-separated frontend origins allowed to send cookies |
+
+Authenticated API activity renews the session cookie and browser token. Users
+are signed out after `SESSION_MAX_AGE` seconds without authenticated activity.
 
 On every startup, the backend ensures the configured user has the `Super Admin` role, is active, has the configured email, and has full permissions for the seeded menus. The configured password is written as a salted PBKDF2 hash in `users.password_hash` on startup, so changing `DEFAULT_SUPER_ADMIN_PASSWORD` updates the local Super Admin login on the next restart. Use a strong value outside local development.
 

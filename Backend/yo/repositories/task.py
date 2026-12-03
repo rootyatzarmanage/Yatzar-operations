@@ -5,6 +5,7 @@ from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yo.models.task import Task
+from yo.core.search import ilike_pattern
 from yo.models.contact import Contact
 from yo.models.tag import Tag
 from yo.repositories.contact import ContactRepository
@@ -23,9 +24,10 @@ class TaskRepository:
             or_(Task.task_owner_id == user_id, Task.assigned_to == user_id),
         )
 
-        if search and search.strip():
+        search_term = ilike_pattern(search)
+        if search_term:
             query = query.where(
-                Task.subject.ilike(f"%{search.strip()}%")
+                Task.subject.ilike(search_term, escape="\\")
             )
 
         result = await self.session.execute(

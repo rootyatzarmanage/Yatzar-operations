@@ -6,6 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { request } from "@/api/client";
 import { getProfile, updateProfile, uploadProfilePhoto } from "@/api/profile";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 
 type ProfileForm = {
   firstName: string;
@@ -57,6 +58,9 @@ export default function Profile() {
   const [showPasswordDialog, setShowPasswordDialog] = useState(false);
   const [photoSaving, setPhotoSaving] = useState(false);
   const [photoError, setPhotoError] = useState("");
+  useAutoDismissMessage(profileNotice, setProfileNotice);
+  useAutoDismissMessage(addressNotice, setAddressNotice);
+  useAutoDismissMessage(passwordNotice, setPasswordNotice);
 
   useEffect(() => {
     let active = true;

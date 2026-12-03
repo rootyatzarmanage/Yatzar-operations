@@ -4,6 +4,7 @@ import { deleteEmailImage, listEmailImages, uploadEmailImage, type EmailImage } 
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import { hasPermission, useAuth } from "@/context/AuthContext";
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 
 export default function EmailImages() {
   const { user } = useAuth();
@@ -15,6 +16,7 @@ export default function EmailImages() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAutoDismissMessage(notice, setNotice);
   const [deleteCandidate, setDeleteCandidate] = useState<EmailImage | null>(null);
 
   const refresh = useCallback(async () => {

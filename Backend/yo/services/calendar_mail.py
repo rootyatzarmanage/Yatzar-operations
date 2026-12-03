@@ -21,7 +21,12 @@ logger = logging.getLogger(__name__)
 
 
 def rsvp_token(guest_id) -> str:
-    return hmac.new(settings.SESSION_SECRET.encode(), f"rsvp:{guest_id}".encode(), hashlib.sha256).hexdigest()[:40]
+    return hmac.new((settings.RSVP_SECRET or settings.SESSION_SECRET).encode(), f"rsvp:{guest_id}".encode(), hashlib.sha256).hexdigest()[:40]
+
+
+def warn_rsvp_secret_fallback() -> None:
+    if not settings.RSVP_SECRET:
+        logger.warning("RSVP_SECRET is unset; falling back to SESSION_SECRET")
 
 
 def valid_token(guest_id, token: str) -> bool:
@@ -166,6 +171,7 @@ async def sweep_calendar_mail() -> None:
         ids = list(await session.scalars(
             select(CalendarEvent.id).join(CalendarEventGuest, CalendarEventGuest.event_id == CalendarEvent.id)
             .where(CalendarEventGuest.is_organizer.is_(False), or_(pending_new, pending_cancel)).distinct()
+            .limit(settings.MAIL_BATCH_SIZE)
         ))
     for event_id in ids:
         try:

@@ -16,6 +16,7 @@ import { ChevronLeft, MessageSquare, User } from "lucide-react"
 import { Settings2 } from "lucide-react"
 import { cn } from "../utils";
 import { hasPermission, useAuth } from "@/context/AuthContext";
+import { listNotifications, NOTIFICATIONS_UPDATED_EVENT } from "@/api/notifications";
 
 type NavItem = {
   name: string;
@@ -175,6 +176,8 @@ const AppSidebar: React.FC = () => {
             ? { ...subItem, path: `/workspace/${activeWorkspace.id}${subItem.path}` }
             : subItem)
           .filter((subItem) => canViewPath(user, subItem.path)) }
+        : activeWorkspace && item.path === "/notifications"
+          ? item
         : activeWorkspace && item.path?.startsWith("/") && !item.path.startsWith("/workspace/")
           ? { ...item, path: `/workspace/${activeWorkspace.id}${item.path}` }
         : item)
@@ -194,10 +197,32 @@ const AppSidebar: React.FC = () => {
     [activeWorkspace, user],
   );
   const [openSubmenus, setOpenSubmenus] = useState<string[]>([]);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
   const [subMenuHeight, setSubMenuHeight] = useState<Record<string, number>>(
     {},
   );
   const subMenuRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    let active = true;
+    const refreshUnreadCount = async () => {
+      try {
+        const result = await listNotifications(false, 1, 1);
+        if (active) setUnreadNotificationCount(result.unread_count);
+      } catch (error) {
+        if (active) console.error("Unable to load unread notification count.", error);
+      }
+    };
+    const refresh = () => { void refreshUnreadCount(); };
+    refresh();
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, refresh);
+    };
+  }, [location.pathname]);
 
   // Auto-close sidebar on mobile after route change
   useEffect(() => {
@@ -341,9 +366,18 @@ const AppSidebar: React.FC = () => {
                     isActive(nav.path)
                       ? "menu-item-icon-active"
                       : "menu-item-icon-inactive"
-                  }`}
+                  } ${nav.path === "/notifications" ? "relative" : ""}`}
                 >
                   {nav.icon}
+                  {nav.path === "/notifications" && unreadNotificationCount > 0 && (
+                    <span
+                      role="status"
+                      aria-label={`${unreadNotificationCount} unread notifications`}
+                      className="absolute -end-3 -top-2 flex min-w-4 items-center justify-center rounded-full bg-error-500 px-1 text-[10px] leading-4 text-white"
+                    >
+                      {unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}
+                    </span>
+                  )}
                 </span>
                 {sidebarContentVisible && (
                   <span className="menu-item-text">
