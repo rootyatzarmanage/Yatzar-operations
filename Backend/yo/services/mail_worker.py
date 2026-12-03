@@ -8,7 +8,7 @@ from html import escape
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select, or_, and_
+from sqlalchemy import select, or_, and_, func
 
 from yo.core.config import settings
 from yo.core.database import AsyncSessionLocal
@@ -40,6 +40,17 @@ from yo.core.secret_box import decrypt_secret
 
 logger = logging.getLogger(__name__)
 CAMPAIGN_STATES = ("Queued", "Scheduled", "Sending")
+SMTP_CONFIG_UNSET = object()
+
+
+def campaign_final_status(mail_type, sent_count, pending_count, enabled_count):
+    if pending_count:
+        return "Sending"
+    if mail_type == "Test Email":
+        return "Test" if sent_count else "Failed"
+    if sent_count and sent_count == enabled_count:
+        return "Email Sent"
+    return "Partially Sent" if sent_count else "Failed"
 
 
 def occurrence(start, frequency, now, lead=timedelta()):
@@ -86,7 +97,7 @@ async def workspace_smtp(session, workspace_id):
 
 async def deliver(
     session, source, kind, when, recipient, subject, body,
-    reply_to=None, calendar=None, cc=None, to_addresses=None,
+    reply_to=None, calendar=None, cc=None, to_addresses=None, smtp_config=SMTP_CONFIG_UNSET,
 ):
     recipient = recipient.strip().lower()
     key = hashlib.sha256(f"{kind}:{source.id}:{when.isoformat()}:{recipient}".encode()).hexdigest()
@@ -108,7 +119,7 @@ async def deliver(
         to_header = ", ".join(to_addresses) if to_addresses else recipient
         await send_email(to_header, subject[:500], body, reply_to=reply_to,
                          message_id=f"<{key}@yatzar.operations>", calendar=calendar,
-                         smtp_config=await workspace_smtp(session, source.workspace_id), cc=cc)
+                         smtp_config=await workspace_smtp(session, source.workspace_id) if smtp_config is SMTP_CONFIG_UNSET else smtp_config, cc=cc)
     except Exception:
         logger.exception("Mail delivery failed for %s to %s", kind, recipient)
         delivery.status = "Failed" if delivery.attempts >= settings.MAIL_MAX_ATTEMPTS else "Pending"
@@ -370,98 +381,91 @@ async def process_reminder(model, source_id):
                 event_time, recipients, source.description, location, meeting_link)
 
 
-async def process_campaign(campaign_id):
-    # Commit after each recipient so a later failure never rolls back sent flags
-    # for the whole campaign. Lock the campaign to serialize concurrent workers.
-    while True:
-        async with AsyncSessionLocal() as session, session.begin():
-            campaign = await session.scalar(select(EmailMarketing).where(
-                EmailMarketing.id == campaign_id, EmailMarketing.deleted_at.is_(None),
-                EmailMarketing.status.in_(CAMPAIGN_STATES),
-            ).with_for_update(skip_locked=True))
-            if not campaign:
-                return
-            now = datetime.now(timezone.utc)
-            if campaign.scheduled_at and aware(campaign.scheduled_at) > now:
-                return
-            workspace = await session.get(Workspace, campaign.workspace_id) if campaign.workspace_id else None
-            if not workspace or workspace.deleted_at is not None or workspace.status != "Enabled":
-                return
-            recipients = list(await session.scalars(select(EmailMarketingRecipient).where(
-                EmailMarketingRecipient.email_marketing_id == campaign.id,
-            ).order_by(EmailMarketingRecipient.created_at, EmailMarketingRecipient.id)))
-            sent = sum(r.sent for r in recipients if r.is_enabled)
-            pending = False
-            processed = False
-            for recipient in recipients:
-                if recipient.sent or not recipient.is_enabled:
+async def process_campaign(campaign_id, max_recipients=None, notification_settings=None):
+    limit = min(settings.MAIL_BATCH_SIZE, max_recipients or settings.MAIL_BATCH_SIZE)
+    processed = 0
+    async with AsyncSessionLocal() as session:
+        campaign = await session.scalar(select(EmailMarketing).where(
+            EmailMarketing.id == campaign_id, EmailMarketing.deleted_at.is_(None),
+            EmailMarketing.status.in_(CAMPAIGN_STATES),
+        ).with_for_update(skip_locked=True))
+        if not campaign:
+            return 0
+        now = datetime.now(timezone.utc)
+        if campaign.scheduled_at and aware(campaign.scheduled_at) > now:
+            return 0
+        workspace = await session.get(Workspace, campaign.workspace_id) if campaign.workspace_id else None
+        if not workspace or workspace.deleted_at is not None or workspace.status != "Enabled":
+            return 0
+        smtp_config = await workspace_smtp(session, campaign.workspace_id)
+        repository = EmailMarketingRepository(session, campaign.workspace_id)
+        recipients = await repository.get_pending_recipients(
+            campaign.id, limit, settings.MAIL_MAX_ATTEMPTS, now,
+        )
+        contacts_by_id = {}
+        if campaign.mail_type == "Bulk Email":
+            user_ids = [recipient.user_id for recipient in recipients if recipient.user_id]
+            if user_ids:
+                contacts = await session.scalars(select(Contact).join(Tag, Tag.id == Contact.tag_id).where(
+                    Contact.id.in_(user_ids), Contact.tag_id.is_not(None),
+                    Contact.tag_id.in_(campaign.tag_ids), Contact.workspace_id == campaign.workspace_id,
+                    Contact.deleted_at.is_(None), Contact.email_opt_out.is_(False),
+                    Tag.workspace_id == campaign.workspace_id, Tag.deleted_at.is_(None), Tag.status == 1,
+                ))
+                contacts_by_id = {contact.id: contact for contact in contacts}
+        service = EmailMarketingService(repository)
+        when = aware(campaign.scheduled_at or campaign.created_at)
+        for recipient in recipients:
+            if campaign.mail_type == "Bulk Email":
+                contact = contacts_by_id.get(recipient.user_id)
+                if (not contact or (contact.email or "").strip().lower() != recipient.email.strip().lower()):
+                    recipient.is_enabled = False
+                    await session.commit()
+                    processed += 1
                     continue
-                if campaign.mail_type == "Bulk Email":
-                    contact = await session.scalar(select(Contact).join(Tag, Tag.id == Contact.tag_id).where(
-                        Contact.id == recipient.user_id,
-                        Contact.tag_id.is_not(None),
-                        Contact.tag_id.in_(campaign.tag_ids),
-                        Contact.workspace_id == campaign.workspace_id,
-                        Contact.deleted_at.is_(None),
-                        Contact.email_opt_out.is_(False),
-                        Tag.workspace_id == campaign.workspace_id,
-                        Tag.deleted_at.is_(None), Tag.status == 1,
-                    )) if recipient.user_id else None
-                    if (not contact or contact.deleted_at or contact.email_opt_out
-                            or contact.workspace_id != campaign.workspace_id
-                            or (contact.email or "").strip().lower() != recipient.email.strip().lower()):
-                        recipient.is_enabled = False
-                        processed = True
-                        break
-                when = aware(campaign.scheduled_at or campaign.created_at)
-                key = hashlib.sha256(f"marketing:{campaign.id}:{when.isoformat()}:{recipient.email.strip().lower()}".encode()).hexdigest()
-                log = await session.scalar(select(MailDelivery).where(MailDelivery.delivery_key == key))
-                if log and log.status != "Sent":
-                    if log.attempts >= settings.MAIL_MAX_ATTEMPTS:
-                        continue
-                    if log.next_attempt_at and aware(log.next_attempt_at) > now:
-                        pending = True
-                        continue
-                service = EmailMarketingService(EmailMarketingRepository(session, campaign.workspace_id))
-                html = service.prepare_email_content(campaign.content, campaign.id, recipient.user_id or recipient.id)
-                result = await deliver(session, campaign, "marketing", when, recipient.email,
-                                       campaign.subject, html, reply_to=campaign.from_email)
-                if result == "Sent":
-                    recipient.sent = True
-                    sent += 1
-                # A subsequent iteration skips failed attempts until retry time.
-                processed = True
-                break
-            campaign.sent_count = sent
-            if processed:
-                campaign.status = "Sending"
-            elif pending:
-                campaign.status = "Sending"
-                return
-            else:
-                eligible = [r for r in recipients if r.is_enabled]
-                if campaign.mail_type == "Test Email":
-                    # A test campaign has one recipient, so count it after SMTP accepts it.
-                    campaign.status = "Test" if sent else "Failed"
-                    campaign.sent_count = sent
-                    campaign.sent_at = now if sent else None
-                else:
-                    campaign.status = "Email Sent" if eligible and all(r.sent for r in eligible) else ("Partially Sent" if sent else "Failed")
-                    campaign.sent_at = now if sent else None
-                    await session.flush()
-                    await send_campaign_summary(session, campaign, recipients)
-                return
+            html = service.prepare_email_content(campaign.content, campaign.id, recipient.user_id or recipient.id)
+            result = await deliver(session, campaign, "marketing", when, recipient.email,
+                                   campaign.subject, html, reply_to=campaign.from_email,
+                                   smtp_config=smtp_config)
+            if result == "Sent":
+                recipient.sent = True
+            campaign.status = "Sending"
+            await session.commit()
+            processed += 1
+            if settings.MAIL_SEND_DELAY_MS:
+                await asyncio.sleep(settings.MAIL_SEND_DELAY_MS / 1000)
+
+        sent_count, pending_count, enabled_count = await repository.count_delivery_states(
+            campaign.id, settings.MAIL_MAX_ATTEMPTS,
+        )
+        campaign.sent_count = sent_count
+        campaign.status = campaign_final_status(
+            campaign.mail_type, sent_count, pending_count, enabled_count,
+        )
+        if not pending_count:
+            campaign.sent_at = now if sent_count else None
+            if campaign.mail_type != "Test Email" and campaign.status != "Sending":
+                await session.flush()
+                final_recipients = list(await session.scalars(select(EmailMarketingRecipient).where(
+                    EmailMarketingRecipient.email_marketing_id == campaign.id,
+                ).order_by(EmailMarketingRecipient.created_at, EmailMarketingRecipient.id)))
+                await send_campaign_summary(session, campaign, final_recipients, notification_settings)
+        await session.commit()
+    return processed
 
 
-async def send_campaign_summary(session, campaign, recipients):
-    setting_rows = list(await session.scalars(select(EmailNotificationSettings).where(
-        EmailNotificationSettings.deleted_at.is_(None),
-    )))
+async def send_campaign_summary(session, campaign, recipients, setting_rows=None):
+    if setting_rows is None:
+        setting_rows = list(await session.scalars(select(EmailNotificationSettings).where(
+            EmailNotificationSettings.deleted_at.is_(None),
+        )))
     to_addresses = [row.email for row in setting_rows if row.recipient_type == "to" and row.email]
     cc_addresses = [row.email for row in setting_rows if row.recipient_type == "cc" and row.email]
     if not to_addresses:
+        campaign.summary_sent_at = datetime.now(timezone.utc)
         return
     if campaign.notification_eligible_at is None:
+        campaign.summary_sent_at = datetime.now(timezone.utc)
         return
     campaign_activation_time = aware(campaign.notification_eligible_at)
     settings_activation_time = max(aware(row.configured_at) for row in setting_rows if row.recipient_type == "to")
@@ -500,13 +504,15 @@ async def send_campaign_summary(session, campaign, recipients):
         subject = subject.replace(placeholder, value).replace("\r", " ").replace("\n", " ")
     # logger.info("Sending marketing summary to %s (campaign: %s)", to_addresses, campaign.campaign_name)
     try:
-        await deliver(
+        result = await deliver(
             session, campaign, "marketing_summary", summary_when,
             to_addresses[0],
             subject, body,
             reply_to=campaign.from_email, cc=cc_addresses,
             to_addresses=to_addresses,
         )
+        if result in {"Sent", "Failed"}:
+            campaign.summary_sent_at = datetime.now(timezone.utc)
     except Exception:
         logger.exception("Delivery failed for campaign summary %s", campaign.campaign_name)
 
@@ -514,6 +520,11 @@ async def send_campaign_summary(session, campaign, recipients):
 async def tick():
     now = datetime.now(timezone.utc)
     today = now.astimezone(ZoneInfo(settings.MAIL_TIMEZONE)).date()
+    async with AsyncSessionLocal() as session:
+        notification_settings = list(await session.scalars(select(EmailNotificationSettings).where(
+            EmailNotificationSettings.deleted_at.is_(None),
+        )))
+    remaining_mail = settings.MAIL_MAX_PER_TICK
     for model, filters in (
         (Task, [or_(and_(Task.reminder_enabled.is_(True), Task.reminder_at <= now),
                     and_(Task.due_date >= today, Task.due_date <= today + timedelta(days=7)))]),
@@ -529,7 +540,9 @@ async def tick():
         for source_id in ids:
             try:
                 if model is EmailMarketing:
-                    await process_campaign(source_id)
+                    if remaining_mail <= 0:
+                        break
+                    remaining_mail -= await process_campaign(source_id, remaining_mail, notification_settings)
                 else:
                     await process_reminder(model, source_id)
             except Exception:
@@ -538,6 +551,7 @@ async def tick():
         completed_ids = list(await session.scalars(select(EmailMarketing.id).where(
             EmailMarketing.deleted_at.is_(None),
             EmailMarketing.status.in_(("Email Sent", "Partially Sent", "Failed")),
+            EmailMarketing.summary_sent_at.is_(None),
         )))
     for campaign_id in completed_ids:
         try:
@@ -547,7 +561,7 @@ async def tick():
                     recipients = list(await session.scalars(select(EmailMarketingRecipient).where(
                         EmailMarketingRecipient.email_marketing_id == campaign.id,
                     )))
-                    await send_campaign_summary(session, campaign, recipients)
+                    await send_campaign_summary(session, campaign, recipients, notification_settings)
         except Exception:
             logger.exception("Mail worker could not send campaign summary for %s", campaign_id)
     from yo.services.calendar_mail import sweep_calendar_mail  # local import avoids a circular import

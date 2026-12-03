@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     MAIL_TIMEOUT: float = Field(default=30, gt=0, le=120)
     MAIL_WORKER_ENABLED: bool = True
     MAIL_POLL_SECONDS: float = Field(default=30, ge=1)
+    MAIL_BATCH_SIZE: int = Field(default=50, ge=1)
+    MAIL_SEND_DELAY_MS: int = Field(default=0, ge=0)
+    MAIL_MAX_PER_TICK: int = Field(default=200, ge=1)
     MAIL_MAX_ATTEMPTS: int = Field(default=5, ge=1)
     MAIL_TIMEZONE: str = "Asia/Kolkata"
     EMAIL_TRACKING_BASE_URL: str = ""
