@@ -138,6 +138,7 @@ async def app_exception_handler(request: Request, exception: AppException):
             message=exception.message,
             errors=exception.errors,
         ).model_dump(),
+        headers=exception.headers,
     )
  
  

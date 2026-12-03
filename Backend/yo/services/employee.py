@@ -3,6 +3,7 @@ from shutil import move
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.exc import IntegrityError
 
 from yo.core.security import hash_password
@@ -102,7 +103,7 @@ class EmployeeService:
         role = await self._get_role(payload.role)
         return User(
             id=uuid4(), username=payload.username, email=str(payload.login_email),
-            password_hash=hash_password(payload.password), role=role,
+            password_hash=await run_in_threadpool(hash_password, payload.password), role=role,
             is_active=payload.is_active, created_by=user_id, updated_by=user_id,
         )
 
@@ -188,7 +189,7 @@ class EmployeeService:
             if "login_email" in account:
                 user_values["email"] = str(account["login_email"])
             if "password" in account:
-                user_values["password_hash"] = hash_password(account["password"])
+                user_values["password_hash"] = await run_in_threadpool(hash_password, account["password"])
             if "role" in account:
                 user_values["role"] = await self._get_role(account["role"])
             user_values["updated_by"] = user_id

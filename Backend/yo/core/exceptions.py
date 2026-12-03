@@ -2,10 +2,11 @@ from typing import Any
 
 
 class AppException(Exception):
-    def __init__(self, message: str, status_code: int = 400, errors: Any = None):
+    def __init__(self, message: str, status_code: int = 400, errors: Any = None, headers: dict[str, str] | None = None):
         self.message = message
         self.status_code = status_code
         self.errors = errors
+        self.headers = headers or {}
         super().__init__(message)
 
 

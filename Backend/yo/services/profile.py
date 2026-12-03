@@ -1,4 +1,5 @@
 from sqlalchemy.exc import IntegrityError
+from starlette.concurrency import run_in_threadpool
 
 from yo.core.exceptions import AppException
 from yo.core.security import hash_password, verify_password
@@ -13,9 +14,10 @@ class ProfileService:
         self.repository = repository
 
     async def change_password(self, user: User, request: ChangePasswordRequest) -> User:
-        if not verify_password(request.current_password, user.password_hash):
+        if not await run_in_threadpool(verify_password, request.current_password, user.password_hash):
             raise AppException("Current password is incorrect.", 400)
-        return await self.repository.update_password(user, hash_password(request.new_password))
+        password_hash = await run_in_threadpool(hash_password, request.new_password)
+        return await self.repository.update_password(user, password_hash)
 
     @staticmethod
     def get_profile(user: User) -> ProfileResponse:

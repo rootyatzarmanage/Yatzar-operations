@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Cookie, Depends, Header, Response
+from fastapi import APIRouter, Cookie, Depends, Header, Request, Response
 
 from yo.core.config import settings
 from yo.core.database import DatabaseSession
@@ -79,9 +79,14 @@ async def require_user(
 
 @router.post("/login", response_model=SuccessResponse[AuthUserResponse])
 async def login(
-    request: LoginRequest, response: Response, session: DatabaseSession
+    request: LoginRequest, response: Response, session: DatabaseSession, http_request: Request
 ) -> SuccessResponse[AuthUserResponse]:
-    user = await AuthService(session).authenticate(request)
+    client_ip = http_request.client.host if http_request.client else "unknown"
+    if settings.TRUST_PROXY_HEADERS:
+        forwarded_for = http_request.headers.get("X-Forwarded-For")
+        if forwarded_for:
+            client_ip = forwarded_for.split(",", 1)[0].strip() or client_ip
+    user = await AuthService(session).authenticate(request, client_ip)
     session_token = encode_session(str(user.id))
     _set_session_cookie(response, session_token)
     return SuccessResponse(message="Signed in successfully", data=await _user_response(user, session, token=session_token))

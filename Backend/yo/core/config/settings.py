@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     DEFAULT_SUPER_ADMIN_EMAIL: str = "admin@yatzar.com"
     DEFAULT_SUPER_ADMIN_PASSWORD: str = "ChangeMe123!"
     SESSION_SECRET: str = "change-this-session-secret"
+    TRUST_PROXY_HEADERS: bool = False
+    LOGIN_MAX_FAILS_PER_IDENTIFIER: int = 5
+    LOGIN_MAX_FAILS_PER_IP: int = 20
+    LOGIN_WINDOW_SECONDS: int = 600
     SESSION_COOKIE_NAME: str = "yatzar_session"
     SESSION_MAX_AGE: int = 60 * 60 * 24 * 30
     FRONTEND_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"

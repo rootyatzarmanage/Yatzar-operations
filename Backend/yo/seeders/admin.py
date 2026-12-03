@@ -2,6 +2,7 @@ from datetime import date
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from yo.core.config import settings
 from yo.core.security import hash_password
@@ -91,13 +92,13 @@ async def seed_default_data(session: AsyncSession) -> None:
 
     admin = await session.scalar(select(User).where(User.username == settings.DEFAULT_SUPER_ADMIN_USERNAME))
     if not admin:
-        session.add(User(username=settings.DEFAULT_SUPER_ADMIN_USERNAME, email=settings.DEFAULT_SUPER_ADMIN_EMAIL, password_hash=hash_password(settings.DEFAULT_SUPER_ADMIN_PASSWORD), role=roles["Super Admin"], is_active=True))
+        session.add(User(username=settings.DEFAULT_SUPER_ADMIN_USERNAME, email=settings.DEFAULT_SUPER_ADMIN_EMAIL, password_hash=await run_in_threadpool(hash_password, settings.DEFAULT_SUPER_ADMIN_PASSWORD), role=roles["Super Admin"], is_active=True))
     else:
         admin.role = roles["Super Admin"]
         admin.is_active = True
         admin.deleted_at = None
         admin.email = settings.DEFAULT_SUPER_ADMIN_EMAIL
-        admin.password_hash = hash_password(settings.DEFAULT_SUPER_ADMIN_PASSWORD)
+        admin.password_hash = await run_in_threadpool(hash_password, settings.DEFAULT_SUPER_ADMIN_PASSWORD)
 
     sample_employees = []
     for code, name, email, role_name, department, location, employee_type, status in sample_employees:
@@ -105,6 +106,6 @@ async def seed_default_data(session: AsyncSession) -> None:
         if exists:
             continue
         username = email.split("@", 1)[0]
-        user = User(username=username, email=email, password_hash=hash_password(settings.DEFAULT_SUPER_ADMIN_PASSWORD), role=roles[role_name], is_active=True)
+        user = User(username=username, email=email, password_hash=await run_in_threadpool(hash_password, settings.DEFAULT_SUPER_ADMIN_PASSWORD), role=roles[role_name], is_active=True)
         session.add(Employee(user=user, status=1, employee_code=code, employee_name=name, employee_type=employee_type, date_of_birth=date(1995, 1, 1), gender="Other", mobile_number="+91-9000000000", email=email, address_line1="1 Main Street", country="India", state="Maharashtra", district="Mumbai", pincode="400001", date_of_joining=date(2026, 1, 1), department=department, designation="Team Member", work_location=location, employment_status=status))
     await session.commit()
