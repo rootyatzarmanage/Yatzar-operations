@@ -1,5 +1,4 @@
 import asyncio
-import calendar
 import hashlib
 import logging
 import re
@@ -13,7 +12,7 @@ from sqlalchemy import select, or_, and_, func
 from yo.core.config import settings
 from yo.core.database import AsyncSessionLocal
 from yo.core.email import send_email
-from yo.core.mail_schedule import aware, reminder_offset
+from yo.core.mail_schedule import aware, occurrence, reminder_offset
 from yo.models.calendar_event import CalendarEvent
 from yo.models.call import Call
 from yo.models.contact import Contact
@@ -37,6 +36,7 @@ from yo.repositories.workspace import WorkspaceRepository
 from yo.services.email_marketing import EmailMarketingService
 from yo.services.notifications import create_notification
 from yo.core.secret_box import decrypt_secret
+from yo.core.reminders import refresh_next_reminder_at
 
 logger = logging.getLogger(__name__)
 CAMPAIGN_STATES = ("Queued", "Scheduled", "Sending")
@@ -51,35 +51,6 @@ def campaign_final_status(mail_type, sent_count, pending_count, enabled_count):
     if sent_count and sent_count == enabled_count:
         return "Email Sent"
     return "Partially Sent" if sent_count else "Failed"
-
-
-def occurrence(start, frequency, now, lead=timedelta()):
-    """Latest occurrence whose reminder could be due (no historical replay)."""
-    start = aware(start).astimezone(ZoneInfo(settings.MAIL_TIMEZONE))
-    horizon = (now + lead).astimezone(start.tzinfo)
-    frequency = (frequency or "none").lower()
-    if start > horizon or frequency == "none":
-        return start.astimezone(timezone.utc)
-    if frequency in {"daily", "weekly"}:
-        days = 1 if frequency == "daily" else 7
-        count = max(0, (horizon.date() - start.date()).days // days)
-        result = start + timedelta(days=count * days)
-        if result > horizon:
-            result -= timedelta(days=days)
-    elif frequency in {"monthly", "yearly"}:
-        step = 1 if frequency == "monthly" else 12
-        months = (horizon.year - start.year) * 12 + horizon.month - start.month
-        count = max(0, months // step)
-        def at(index):
-            year, month = divmod(start.year * 12 + start.month - 1 + index * step, 12)
-            return start.replace(year=year, month=month + 1,
-                                 day=min(start.day, calendar.monthrange(year, month + 1)[1]))
-        result = at(count)
-        if result > horizon and count:
-            result = at(count - 1)
-    else:
-        return start.astimezone(timezone.utc)
-    return result.astimezone(timezone.utc)
 
 
 async def workspace_smtp(session, workspace_id):
@@ -151,11 +122,12 @@ def reminder_body(title, when, description=None):
             f"<p>{escape(description or '')}</p><p>Yatzar Operations</p>")
 
 
-async def send_activity_reminders(session, source, kind, activity_type, title, event_time, recipients, description=None, location="", meeting_link=""):
-    setting = await session.scalar(select(EmailNotificationSettings).where(
-        EmailNotificationSettings.recipient_type == "template",
-        EmailNotificationSettings.deleted_at.is_(None),
-    ))
+async def send_activity_reminders(session, source, kind, activity_type, title, event_time, recipients, description=None, location="", meeting_link="", setting=None, notice_rows=None, settings_loaded=False):
+    if setting is None and not settings_loaded:
+        setting = await session.scalar(select(EmailNotificationSettings).where(
+            EmailNotificationSettings.recipient_type == "template",
+            EmailNotificationSettings.deleted_at.is_(None),
+        ))
     if setting is None:
         lead_minutes, at_time_enabled, mail_enabled = 15, True, True
         subject_template = "Reminder: {title}"
@@ -213,9 +185,10 @@ async def send_activity_reminders(session, source, kind, activity_type, title, e
                                    subject, body)
             delivery_results.append((email, status))
         if mail_enabled and delivery_results:
-            notice_rows = list(await session.scalars(select(EmailNotificationSettings).where(
-                EmailNotificationSettings.deleted_at.is_(None),
-            )))
+            if notice_rows is None:
+                notice_rows = list(await session.scalars(select(EmailNotificationSettings).where(
+                    EmailNotificationSettings.deleted_at.is_(None),
+                )))
             to_addresses = [row.email for row in notice_rows if row.recipient_type == "to" and row.email]
             cc_addresses = [row.email for row in notice_rows if row.recipient_type == "cc" and row.email]
             if to_addresses:
@@ -235,11 +208,12 @@ async def send_activity_reminders(session, source, kind, activity_type, title, e
                 )
 
 
-async def process_task_reminder(session, task, workspace, now):
-    setting = await session.scalar(select(EmailNotificationSettings).where(
-        EmailNotificationSettings.recipient_type == "template",
-        EmailNotificationSettings.deleted_at.is_(None),
-    ))
+async def process_task_reminder(session, task, workspace, now, setting=None, notice_rows=None, settings_loaded=False):
+    if setting is None and not settings_loaded:
+        setting = await session.scalar(select(EmailNotificationSettings).where(
+            EmailNotificationSettings.recipient_type == "template",
+            EmailNotificationSettings.deleted_at.is_(None),
+        ))
     lead_minutes = setting.tasks_popup_lead_minutes if setting else 0
     recipients = {task.task_owner_id, task.assigned_to} - {None}
     zone = ZoneInfo(settings.MAIL_TIMEZONE)
@@ -295,9 +269,11 @@ async def process_task_reminder(session, task, workspace, now):
             status = await deliver(session, task, "task_reminder", when, email, subject, body)
             delivery_results.append((email, status))
 
-    rows = list(await session.scalars(select(EmailNotificationSettings).where(
-        EmailNotificationSettings.deleted_at.is_(None),
-    )))
+    rows = notice_rows
+    if rows is None:
+        rows = list(await session.scalars(select(EmailNotificationSettings).where(
+            EmailNotificationSettings.deleted_at.is_(None),
+        )))
     to_addresses = [row.email for row in rows if row.recipient_type == "to" and row.email]
     cc_addresses = [row.email for row in rows if row.recipient_type == "cc" and row.email]
     report_addresses = list(dict.fromkeys(to_addresses + cc_addresses))
@@ -313,72 +289,96 @@ async def process_task_reminder(session, task, workspace, now):
                       cc=report_addresses[1:], to_addresses=report_addresses)
 
 
-async def process_reminder(model, source_id):
-    async with AsyncSessionLocal() as session, session.begin():
+async def process_reminder(model, source_id=None, session=None, settings_row=None, notification_settings=None, source=None):
+    if session is None:
+        async with AsyncSessionLocal() as worker_session, worker_session.begin():
+            return await process_reminder(
+                model, source_id, worker_session, settings_row, notification_settings,
+            )
+    if source is None:
         source = await session.scalar(select(model).where(
             model.id == source_id, model.deleted_at.is_(None),
         ).with_for_update(skip_locked=True))
-        if source is None:
-            return
-        workspace = await session.get(Workspace, source.workspace_id) if source.workspace_id else None
-        if not workspace or workspace.deleted_at is not None or workspace.status != "Enabled":
-            return
-        now = datetime.now(timezone.utc)
-        if model is Task:
-            await process_task_reminder(session, source, workspace, now)
-            return
-        elif model is Call:
-            target_user = source.assigned_to or source.created_by
-            email = await user_email(session, target_user, source.workspace_id)
-            recipients = [(email, target_user)] if email and target_user else []
-            if source.call_status == "Scheduled":
-                await send_activity_reminders(session, source, "call_reminder", "calls", source.subject,
-                    aware(source.call_start_time), recipients, source.follow_up)
-            if source.follow_up_at:
-                await send_activity_reminders(session, source, "call_followup", "calls", f"Follow up: {source.subject}",
-                    aware(source.follow_up_at), recipients, source.follow_up)
-            title = source.subject
-        elif model is CalendarEvent:
-            title = source.title
-            for offset, audience in ((reminder_offset(source.reminder), "owner"),
-                                     (reminder_offset(source.guests_reminder), "guests")):
-                if offset is None:
-                    continue
-                event_time = occurrence(source.starts_at, source.repeat_frequency, now, offset)
-                when = event_time - offset
-                end = event_time + (aware(source.ends_at) - aware(source.starts_at))
-                if not when <= now < end:
-                    continue
-                if audience == "owner":
-                    email = await user_email(session, source.created_by, source.workspace_id)
-                    if email:
-                        await deliver(session, source, "calendar", when, email, f"Reminder: {title}", reminder_body(title, event_time, source.description))
-                    if source.created_by:
-                        await create_notification(session, source.created_by, source.workspace_id, "calendar", source.id,
-                            f"Event reminder: {title}", f"{event_time.isoformat()} · {workspace.name}",
-                            f"/workspace/{source.workspace_id}/calendar", f"reminder:calendar:{source.id}:{source.created_by}:{event_time.isoformat()}:{when.isoformat()}")
-                else:
-                    for guest in source.guests:
-                        if not guest.is_removed and not guest.is_organizer and guest.response != "declined":
-                            await deliver(session, source, "calendar", when, guest.email, f"Reminder: {title}", reminder_body(title, event_time, source.description))
-        else:
-            title = source.title
-            event_time = occurrence(source.starts_at, source.repeat_frequency, now, timedelta(minutes=15))
-            recipients = []
-            owner_email = await user_email(session, source.created_by, source.workspace_id)
-            if owner_email:
-                recipients.append((owner_email, source.created_by))
-            if "email" in source.participants_reminder.lower():
-                ids = [UUID(p["id"]) for p in source.participants if p.get("id")]
-                contacts = await session.scalars(select(Contact).where(
-                    Contact.id.in_(ids), Contact.workspace_id == source.workspace_id,
-                    Contact.deleted_at.is_(None), Contact.email_opt_out.is_(False), Contact.email.is_not(None),
-                )) if ids else []
-                recipients.extend((contact.email.strip(), None) for contact in contacts if contact.email and contact.email.strip())
-            location = source.location if (source.venue or "").lower() in {"in-office", "in office", "office"} else ""
-            meeting_link = source.meeting_link if (source.venue or "").lower() not in {"in-office", "in office", "office"} else ""
-            await send_activity_reminders(session, source, "meeting_reminder", "meetings", title,
-                event_time, recipients, source.description, location, meeting_link)
+    if source is None:
+        return
+    workspace = await session.get(Workspace, source.workspace_id) if source.workspace_id else None
+    if not workspace or workspace.deleted_at is not None or workspace.status != "Enabled":
+        source.next_reminder_at = None
+        return
+    now = datetime.now(timezone.utc)
+    if model is Task:
+        await process_task_reminder(session, source, workspace, now, settings_row, notification_settings, True)
+        await refresh_next_reminder_at(session, source, now, settings_row, settings_loaded=True, processed=True)
+        return
+    elif model is Call:
+        target_user = source.assigned_to or source.created_by
+        email = await user_email(session, target_user, source.workspace_id)
+        recipients = [(email, target_user)] if email and target_user else []
+        if source.call_status == "Scheduled":
+            await send_activity_reminders(session, source, "call_reminder", "calls", source.subject,
+                aware(source.call_start_time), recipients, source.follow_up,
+                setting=settings_row, notice_rows=notification_settings, settings_loaded=True)
+        if source.follow_up_at:
+            await send_activity_reminders(session, source, "call_followup", "calls", f"Follow up: {source.subject}",
+                aware(source.follow_up_at), recipients, source.follow_up,
+                setting=settings_row, notice_rows=notification_settings, settings_loaded=True)
+    elif model is CalendarEvent:
+        title = source.title
+        for offset, audience in ((reminder_offset(source.reminder), "owner"),
+                                 (reminder_offset(source.guests_reminder), "guests")):
+            if offset is None:
+                continue
+            event_time = occurrence(source.starts_at, source.repeat_frequency, now, offset)
+            when = event_time - offset
+            end = event_time + (aware(source.ends_at) - aware(source.starts_at))
+            if not when <= now < end:
+                continue
+            if audience == "owner":
+                email = await user_email(session, source.created_by, source.workspace_id)
+                if email:
+                    await deliver(session, source, "calendar", when, email, f"Reminder: {title}", reminder_body(title, event_time, source.description))
+                if source.created_by:
+                    await create_notification(session, source.created_by, source.workspace_id, "calendar", source.id,
+                        f"Event reminder: {title}", f"{event_time.isoformat()} · {workspace.name}",
+                        f"/workspace/{source.workspace_id}/calendar", f"reminder:calendar:{source.id}:{source.created_by}:{event_time.isoformat()}:{when.isoformat()}")
+            else:
+                for guest in source.guests:
+                    if not guest.is_removed and not guest.is_organizer and guest.response != "declined":
+                        await deliver(session, source, "calendar", when, guest.email, f"Reminder: {title}", reminder_body(title, event_time, source.description))
+    else:
+        title = source.title
+        event_time = occurrence(source.starts_at, source.repeat_frequency, now, timedelta(minutes=15))
+        recipients = []
+        owner_email = await user_email(session, source.created_by, source.workspace_id)
+        if owner_email:
+            recipients.append((owner_email, source.created_by))
+        if "email" in source.participants_reminder.lower():
+            ids = [UUID(p["id"]) for p in source.participants if p.get("id")]
+            contacts = await session.scalars(select(Contact).where(
+                Contact.id.in_(ids), Contact.workspace_id == source.workspace_id,
+                Contact.deleted_at.is_(None), Contact.email_opt_out.is_(False), Contact.email.is_not(None),
+            )) if ids else []
+            recipients.extend((contact.email.strip(), None) for contact in contacts if contact.email and contact.email.strip())
+        location = source.location if (source.venue or "").lower() in {"in-office", "in office", "office"} else ""
+        meeting_link = source.meeting_link if (source.venue or "").lower() not in {"in-office", "in office", "office"} else ""
+        await send_activity_reminders(session, source, "meeting_reminder", "meetings", title,
+            event_time, recipients, source.description, location, meeting_link,
+            setting=settings_row, notice_rows=notification_settings, settings_loaded=True)
+    await refresh_next_reminder_at(session, source, now, settings_row, settings_loaded=True, processed=True)
+
+
+async def process_due_batch(model, now, settings_row, notification_settings, limit=20):
+    async with AsyncSessionLocal() as session, session.begin():
+        records = list(await session.scalars(select(model).where(
+            model.deleted_at.is_(None), model.next_reminder_at.is_not(None),
+            model.next_reminder_at <= now,
+        ).order_by(model.next_reminder_at, model.id).limit(limit).with_for_update(skip_locked=True)))
+        for record in records:
+            await process_reminder(
+                model, session=session, settings_row=settings_row,
+                notification_settings=notification_settings, source=record,
+            )
+    return len(records)
 
 
 async def process_campaign(campaign_id, max_recipients=None, notification_settings=None):
@@ -519,40 +519,36 @@ async def send_campaign_summary(session, campaign, recipients, setting_rows=None
 
 async def tick():
     now = datetime.now(timezone.utc)
-    today = now.astimezone(ZoneInfo(settings.MAIL_TIMEZONE)).date()
     async with AsyncSessionLocal() as session:
         notification_settings = list(await session.scalars(select(EmailNotificationSettings).where(
             EmailNotificationSettings.deleted_at.is_(None),
         )))
+    template_setting = next((row for row in notification_settings if row.recipient_type == "template"), None)
     remaining_mail = settings.MAIL_MAX_PER_TICK
-    for model, filters in (
-        (Task, [or_(and_(Task.reminder_enabled.is_(True), Task.reminder_at <= now),
-                    and_(Task.due_date >= today, Task.due_date <= today + timedelta(days=7)))]),
-        (Meeting, []),
-        (CalendarEvent, [or_(CalendarEvent.repeat_frequency != "None", CalendarEvent.ends_at >= now)]),
-        (Call, [or_(and_(Call.call_status == "Scheduled", Call.call_start_time >= now - timedelta(minutes=5), Call.call_start_time <= now + timedelta(days=7)),
-                   and_(Call.follow_up_at.is_not(None), Call.follow_up_at >= now - timedelta(minutes=5), Call.follow_up_at <= now + timedelta(days=7)))]),
-        (EmailMarketing, [EmailMarketing.status.in_(CAMPAIGN_STATES),
-                          or_(EmailMarketing.scheduled_at.is_(None), EmailMarketing.scheduled_at <= now)]),
-    ):
+    for model in (Task, Meeting, CalendarEvent, Call):
+        try:
+            await process_due_batch(model, now, template_setting, notification_settings)
+        except Exception:
+            logger.exception("Mail worker could not process due %s", model.__tablename__)
+    if remaining_mail > 0:
         async with AsyncSessionLocal() as session:
-            ids = list(await session.scalars(select(model.id).where(model.deleted_at.is_(None), *filters)))
-        for source_id in ids:
+            campaign_ids = list(await session.scalars(select(EmailMarketing.id).where(
+                EmailMarketing.deleted_at.is_(None), EmailMarketing.status.in_(CAMPAIGN_STATES),
+                or_(EmailMarketing.scheduled_at.is_(None), EmailMarketing.scheduled_at <= now),
+            ).order_by(EmailMarketing.scheduled_at, EmailMarketing.id).limit(settings.MAIL_MAX_PER_TICK)))
+        for campaign_id in campaign_ids:
+            if remaining_mail <= 0:
+                break
             try:
-                if model is EmailMarketing:
-                    if remaining_mail <= 0:
-                        break
-                    remaining_mail -= await process_campaign(source_id, remaining_mail, notification_settings)
-                else:
-                    await process_reminder(model, source_id)
+                remaining_mail -= await process_campaign(campaign_id, remaining_mail, notification_settings)
             except Exception:
-                logger.exception("Mail worker could not process %s %s", model.__tablename__, source_id)
+                logger.exception("Mail worker could not process campaign %s", campaign_id)
     async with AsyncSessionLocal() as session:
         completed_ids = list(await session.scalars(select(EmailMarketing.id).where(
             EmailMarketing.deleted_at.is_(None),
             EmailMarketing.status.in_(("Email Sent", "Partially Sent", "Failed")),
             EmailMarketing.summary_sent_at.is_(None),
-        )))
+        ).order_by(EmailMarketing.sent_at, EmailMarketing.id).limit(settings.MAIL_MAX_PER_TICK)))
     for campaign_id in completed_ids:
         try:
             async with AsyncSessionLocal() as session, session.begin():

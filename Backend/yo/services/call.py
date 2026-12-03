@@ -6,6 +6,7 @@ from yo.services.workspace import WorkspaceService
 from yo.core.assignee import validate_assignee
 from yo.repositories.call import CallRepository
 from yo.schemas.requests.call import CallCreateRequest, CallUpdateRequest
+from yo.core.reminders import refresh_next_reminder_at
 
 
 class CallService:
@@ -87,7 +88,9 @@ class CallService:
         values["created_by"] = user_id
         values["updated_by"] = user_id
 
-        return await self.repository.create_call(values)
+        call = await self.repository.create_call(values)
+        await refresh_next_reminder_at(self.repository.session, call)
+        return call
 
     async def update_call(
         self,
@@ -109,7 +112,9 @@ class CallService:
         self._validate_status(values.get("call_status"))
 
         values["updated_by"] = user_id
-        return await self.repository.update_call(call, values)
+        call = await self.repository.update_call(call, values)
+        await refresh_next_reminder_at(self.repository.session, call)
+        return call
 
     async def delete_call(self, call_id: UUID, user_id: UUID):
         await WorkspaceService(self.repository.session).ensure_access(
@@ -117,3 +122,5 @@ class CallService:
         )
         call = await self.get_call(call_id, user_id)
         await self.repository.soft_delete_call(call, user_id)
+        call.next_reminder_at = None
+        await self.repository.session.flush()

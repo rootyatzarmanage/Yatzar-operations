@@ -13,6 +13,7 @@ from yo.schemas.requests.calendar_event import CalendarEventCreateRequest, Calen
 from yo.schemas.responses.calendar_event import CalendarEventResponse, CalendarGuestResponse
 from yo.services.calendar_mail import valid_token
 from yo.services.workspace import WorkspaceService
+from yo.core.reminders import refresh_next_reminder_at
 
 RSVP = {"yes": "accepted", "no": "declined", "maybe": "maybe"}
 DETAIL_FIELDS = ("title", "location", "description", "all_day", "starts_at", "ends_at", "repeat_frequency")
@@ -96,7 +97,9 @@ class CalendarEventService:
             email=self.email, name=self.user.username, response="accepted", is_organizer=True, notified_sequence=0,
         )]
         self._add_guests(event, payload.guests, payload.send_invites)
-        return await self.repository.add(event)
+        event = await self.repository.add(event)
+        await refresh_next_reminder_at(self.repository.session, event)
+        return event
 
     async def update_event(self, event_id: UUID, payload: CalendarEventUpdateRequest) -> CalendarEvent:
         event = await self.get_event(event_id)
@@ -135,6 +138,7 @@ class CalendarEventService:
         event.updated_by = self.user.id
         event.updated_at = datetime.now(timezone.utc)
         await self.repository.session.flush()
+        await refresh_next_reminder_at(self.repository.session, event)
         return event
 
     async def delete_event(self, event_id: UUID) -> CalendarEvent:
@@ -143,6 +147,7 @@ class CalendarEventService:
         now = datetime.now(timezone.utc)
         event.deleted_at, event.deleted_by, event.updated_at, event.updated_by = now, self.user.id, now, self.user.id
         event.sequence += 1
+        event.next_reminder_at = None
         await self.repository.session.flush()
         return event
 

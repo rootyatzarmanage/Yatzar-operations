@@ -9,6 +9,7 @@ from yo.schemas.requests.task import TaskCreateRequest, TaskUpdateRequest
 from yo.models.user import User
 from yo.models.workspace import Workspace
 from yo.services.notifications import create_notification
+from yo.core.reminders import refresh_next_reminder_at
 
 TASK_STATUSES = {"Not Started", "Deferred", "In Progress", "Waiting for input", "Completed"}
 
@@ -104,6 +105,7 @@ class TaskService:
         values["updated_by"] = user_id
 
         task = await self.repository.create(values)
+        await refresh_next_reminder_at(self.repository.session, task)
         if task.assigned_to and task.assigned_to != user_id:
             await self._notify(task, task.assigned_to, "Task assigned", f"{user_label(await self.repository.session.get(User, user_id))} assigned you: {task.subject}", f"task:assign:{uuid4()}")
         return task
@@ -134,6 +136,7 @@ class TaskService:
         values["updated_by"] = user_id
         changed_assignee = values.get("assigned_to") and values.get("assigned_to") != task.assigned_to
         updated = await self.repository.update(task, values)
+        await refresh_next_reminder_at(self.repository.session, updated)
         if changed_assignee and updated.assigned_to != user_id:
             await self._notify(updated, updated.assigned_to, "Task assigned", f"{user_label(await self.repository.session.get(User, user_id))} assigned you: {updated.subject}", f"task:assign:{uuid4()}")
         return updated
@@ -160,6 +163,7 @@ class TaskService:
             task.reply_by = user_id
             task.reply_at = datetime.now(timezone.utc)
         await self.repository.session.flush()
+        await refresh_next_reminder_at(self.repository.session, task)
         actor = user_label(await self.repository.session.get(User, user_id))
         workspace = await self.repository.session.get(Workspace, task.workspace_id)
         details = f"{actor} updated {task.subject} in {workspace.name if workspace else 'Workspace'}; status: {task.status}."
@@ -172,3 +176,5 @@ class TaskService:
         )
         task = await self.get_task(task_id, user_id)
         await self.repository.soft_delete(task, user_id)
+        task.next_reminder_at = None
+        await self.repository.session.flush()

@@ -171,6 +171,7 @@ async def sweep_calendar_mail() -> None:
         ids = list(await session.scalars(
             select(CalendarEvent.id).join(CalendarEventGuest, CalendarEventGuest.event_id == CalendarEvent.id)
             .where(CalendarEventGuest.is_organizer.is_(False), or_(pending_new, pending_cancel)).distinct()
+            .limit(settings.MAIL_BATCH_SIZE)
         ))
     for event_id in ids:
         try:
