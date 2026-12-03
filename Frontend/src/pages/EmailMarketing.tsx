@@ -1387,6 +1387,9 @@ function EmailCampaignForm({
       ),
     [contacts, tagIds],
   );
+  const enabledBulkRecipientCount = bulkRecipients.filter(
+    (contact) => !contact.email_opt_out,
+  ).length;
 
   async function toggleEmailOptOut(
     contact: Contact,
@@ -1746,11 +1749,9 @@ function EmailCampaignForm({
                       <p className="text-sm font-medium text-gray-700 dark:text-gray-300">
                         {selectedTags.length} tag{selectedTags.length === 1 ? "" : "s"} selected ·{" "}
                         <span className="font-semibold text-brand-600">
-                          {
-                            bulkRecipients.length
-                          }
+                          {enabledBulkRecipientCount}
                         </span>{" "}
-                        {bulkRecipients.length === 1 ? "eligible contact" : "eligible contacts"} across the selected tags.
+                        {enabledBulkRecipientCount === 1 ? "enabled contact" : "enabled contacts"} across the selected tags.
                       </p>
 
                       <button

@@ -131,7 +131,6 @@ const workspaceNavItems: NavItem[] = [
       { name: "Calls", path: "/calls" },
     ],
   },
-  { icon: <Bell size={24} />, name: "Notifications", path: "/notifications" },
   {
     icon: <Volume1 size={24} />,
     name: "Marketing",
