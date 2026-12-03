@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import asyncio
 import logging
 import re
 from uuid import UUID
@@ -42,9 +43,21 @@ async def lifespan(application: FastAPI):
     logger.info("Starting %s", settings.PROJECT_NAME)
     warn_secret_fallbacks()
     warn_rsvp_secret_fallback()
+    worker_stop = None
+    worker_task = None
+    if settings.MAIL_WORKER_ENABLED:
+        from yo.services.mail_worker import run_mail_worker
+
+        worker_stop = asyncio.Event()
+        worker_task = asyncio.create_task(run_mail_worker(worker_stop), name="mail-worker")
+        logger.info("Mail worker started inside the web process")
     try:
         yield
     finally:
+        if worker_task is not None:
+            worker_stop.set()
+            await worker_task
+            logger.info("Mail worker stopped")
         await engine.dispose()
         logger.info("Stopped %s", settings.PROJECT_NAME)
  

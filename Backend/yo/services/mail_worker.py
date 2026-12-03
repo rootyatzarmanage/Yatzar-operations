@@ -158,7 +158,8 @@ async def send_activity_reminders(session, source, kind, activity_type, title, e
         "meeting_link": escape(meeting_link or ""),
     }
     for milestone_at, milestone in targets:
-        if milestone_at > datetime.now(timezone.utc) or datetime.now(timezone.utc) >= event_time + timedelta(minutes=5):
+        now = datetime.now(timezone.utc)
+        if milestone_at > now or now >= milestone_at + timedelta(minutes=5):
             continue
         delivery_results = []
         for email, recipient_id in recipients:

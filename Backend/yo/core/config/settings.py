@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     MAIL_FROM_ADDRESS: str = Field(default="", validation_alias=AliasChoices("MAIL_FROM_ADDRESS", "SMTP_FROM"))
     MAIL_FROM_NAME: str = "Yatzar Operations"
     MAIL_TIMEOUT: float = Field(default=30, gt=0, le=120)
-    MAIL_WORKER_ENABLED: bool = False
+    MAIL_WORKER_ENABLED: bool = True
     SEED_ON_STARTUP: bool = False
     MAIL_POLL_SECONDS: float = Field(default=30, ge=1)
     MAIL_MAX_IDLE_SECONDS: float = Field(default=3600, ge=1)
