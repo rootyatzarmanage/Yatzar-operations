@@ -7,7 +7,10 @@ const EMAIL_DESIGN_WIDTH = 600;
 
 function createSrcDoc(content: string, editable: boolean) {
   const isFullDocument = /<html[\s>]/i.test(content);
-  const safeContent = DOMPurify.sanitize(content, isFullDocument ? { WHOLE_DOCUMENT: true } : undefined);
+  const safeContent = DOMPurify.sanitize(
+    content,
+    isFullDocument ? { WHOLE_DOCUMENT: true } : undefined,
+  );
   const responsiveStyles = `<style id="${RESPONSIVE_STYLE_ID}">
     html,body{box-sizing:border-box;width:100%!important;max-width:100%!important;min-width:0!important;margin:0;padding:0;overflow-x:hidden!important}
     *,table,img,video{box-sizing:border-box;min-width:0!important;max-width:100%!important}
@@ -25,15 +28,15 @@ function createSrcDoc(content: string, editable: boolean) {
 function fitIframeToWidth(iframe: HTMLIFrameElement, containerWidth: number) {
   const scale = Math.min(1, containerWidth / EMAIL_DESIGN_WIDTH);
 
-  iframe.style.setProperty("width", `${EMAIL_DESIGN_WIDTH}px`, "important");
-  iframe.style.setProperty("min-width", `${EMAIL_DESIGN_WIDTH}px`, "important");
-  iframe.style.setProperty("max-width", "none", "important");
+  // iframe.style.setProperty("width", `${EMAIL_DESIGN_WIDTH}px`, "important");
+  // iframe.style.setProperty("min-width", `${EMAIL_DESIGN_WIDTH}px`, "important");
+  // iframe.style.setProperty("max-width", "none", "important");
   iframe.style.setProperty("zoom", String(scale), "important");
 }
 
 export default function EmailHtmlPreview({
   content,
-  height = "h-[720px]",
+  height = "h-[1220px]",
   editable = false,
   fitToWidth = false,
   showNavigationControls = false,
@@ -100,7 +103,11 @@ export default function EmailHtmlPreview({
       renderedEditableRef.current = editable;
       return;
     }
-    if (content === renderedContentRef.current && editable === renderedEditableRef.current) return;
+    if (
+      content === renderedContentRef.current &&
+      editable === renderedEditableRef.current
+    )
+      return;
 
     lastEditedContentRef.current = null;
     renderedContentRef.current = content;
@@ -110,7 +117,8 @@ export default function EmailHtmlPreview({
 
   const navigateHistory = (direction: -1 | 1) => {
     const nextIndex = navigationIndexRef.current + direction;
-    if (nextIndex < 0 || nextIndex >= navigationHistoryRef.current.length) return;
+    if (nextIndex < 0 || nextIndex >= navigationHistoryRef.current.length)
+      return;
 
     navigationIndexRef.current = nextIndex;
     setCanGoBack(nextIndex > 0);
@@ -122,33 +130,42 @@ export default function EmailHtmlPreview({
     const frameDocument = event.currentTarget.contentDocument;
     const frameWindow = frameDocument?.defaultView;
     if (showNavigationControls && frameDocument && frameWindow) {
-      frameDocument.addEventListener("click", (clickEvent) => {
-        const target = clickEvent.target;
-        if (!(target instanceof frameWindow.Element)) return;
+      frameDocument.addEventListener(
+        "click",
+        (clickEvent) => {
+          const target = clickEvent.target;
+          if (!(target instanceof frameWindow.Element)) return;
 
-        const link = target.closest("a[href]");
-        if (
-          !(link instanceof frameWindow.HTMLAnchorElement) ||
-          (link.target && link.target !== "_self") ||
-          !/^https?:\/\//i.test(link.href)
-        ) return;
+          const link = target.closest("a[href]");
+          if (
+            !(link instanceof frameWindow.HTMLAnchorElement) ||
+            (link.target && link.target !== "_self") ||
+            !/^https?:\/\//i.test(link.href)
+          )
+            return;
 
-        clickEvent.preventDefault();
-        const nextHistory = [
-          ...navigationHistoryRef.current.slice(0, navigationIndexRef.current + 1),
-          link.href,
-        ];
-        navigationHistoryRef.current = nextHistory;
-        navigationIndexRef.current = nextHistory.length - 1;
-        setCanGoBack(true);
-        setCanGoForward(false);
-        setFrameVersion((version) => version + 1);
-      }, true);
+          clickEvent.preventDefault();
+          const nextHistory = [
+            ...navigationHistoryRef.current.slice(
+              0,
+              navigationIndexRef.current + 1,
+            ),
+            link.href,
+          ];
+          navigationHistoryRef.current = nextHistory;
+          navigationIndexRef.current = nextHistory.length - 1;
+          setCanGoBack(true);
+          setCanGoForward(false);
+          setFrameVersion((version) => version + 1);
+        },
+        true,
+      );
     }
     if (fitToWidth) {
       fitIframeToWidth(
         event.currentTarget,
-        event.currentTarget.parentElement?.clientWidth ?? event.currentTarget.clientWidth,
+        event.currentTarget.parentElement?.clientWidth ??
+          event.currentTarget.clientWidth,
       );
     }
     if (!editable || !frameDocument?.body) {
@@ -158,13 +175,20 @@ export default function EmailHtmlPreview({
 
     onDocumentReady?.(frameDocument);
     frameDocument.body.contentEditable = "true";
-    frameDocument.body.setAttribute("aria-label", "Email content. Click to edit.");
+    frameDocument.body.setAttribute(
+      "aria-label",
+      "Email content. Click to edit.",
+    );
     frameDocument.body.addEventListener("input", () => {
-      const documentCopy = frameDocument.documentElement.cloneNode(true) as HTMLElement;
+      const documentCopy = frameDocument.documentElement.cloneNode(
+        true,
+      ) as HTMLElement;
       documentCopy.querySelector(`#${RESPONSIVE_STYLE_ID}`)?.remove();
-      documentCopy.querySelectorAll(".email-editor-image-selected").forEach((image) => {
-        image.classList.remove("email-editor-image-selected");
-      });
+      documentCopy
+        .querySelectorAll(".email-editor-image-selected")
+        .forEach((image) => {
+          image.classList.remove("email-editor-image-selected");
+        });
       documentCopy.querySelector("body")?.removeAttribute("contenteditable");
       documentCopy.querySelector("body")?.removeAttribute("aria-label");
       const serialized = `${frameDocument.doctype ? "<!doctype html>" : ""}${documentCopy.outerHTML}`;
@@ -180,29 +204,34 @@ export default function EmailHtmlPreview({
     : null;
 
   return (
-    <div className="h-full min-h-0 w-full min-w-0 max-w-full overflow-x-hidden">
+    <div className="h-full min-h-0 w-full max-w-full min-w-0 overflow-x-hidden">
       {showNavigationControls && (
-        <div className="flex items-center border-b border-gray-200 bg-white px-2 py-1 dark:border-gray-700 dark:bg-gray-900">
-          <button
-            type="button"
-            aria-label="Back in email preview"
-            title="Back"
-            disabled={!canGoBack}
-            onClick={() => navigateHistory(-1)}
-            className="flex size-8 items-center justify-center rounded text-gray-600 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-300 dark:hover:bg-white/10"
-          >
-            <ArrowLeft size={16} />
-          </button>
-          <button
-            type="button"
-            aria-label="Forward in email preview"
-            title="Forward"
-            disabled={!canGoForward}
-            onClick={() => navigateHistory(1)}
-            className="flex size-8 items-center justify-center rounded text-gray-600 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-300 dark:hover:bg-white/10"
-          >
-            <ArrowRight size={16} />
-          </button>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:gap-6 xl:grid-cols-2">
+          <div>
+            <h3 className="pl-5 pt-2 font-semibold">Thiru</h3>
+          </div>
+          <div className="flex items-end border-b border-gray-200 bg-white px-2 py-1 dark:border-gray-700 dark:bg-gray-900">
+            <button
+              type="button"
+              aria-label="Back in email preview"
+              title="Back"
+              disabled={!canGoBack}
+              onClick={() => navigateHistory(-1)}
+              className="flex size-8 items-center justify-center rounded text-gray-600 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-300 dark:hover:bg-white/10"
+            >
+              <ArrowLeft size={16} />
+            </button>
+            <button
+              type="button"
+              aria-label="Forward in email preview"
+              title="Forward"
+              disabled={!canGoForward}
+              onClick={() => navigateHistory(1)}
+              className="flex size-8 items-center justify-center rounded text-gray-600 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-300 dark:hover:bg-white/10"
+            >
+              <ArrowRight size={16} />
+            </button>
+          </div>
         </div>
       )}
       <iframe
@@ -213,7 +242,7 @@ export default function EmailHtmlPreview({
         srcDoc={currentUrl ? undefined : srcDoc}
         sandbox={editable || showNavigationControls ? "allow-same-origin" : ""}
         onLoad={handleLoad}
-        className={`block w-full min-w-0 max-w-full border-0 bg-white ${fitToWidth ? "mx-auto" : ""} ${height}`}
+        className={`block w-full max-w-full min-w-0 border-0 bg-white ${fitToWidth ? "mx-auto" : ""} ${height}`}
       />
     </div>
   );

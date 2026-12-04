@@ -1858,21 +1858,22 @@ function EmailCampaignForm({
 
           {/* Preview */}
 
-          <section className="min-w-0 rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
-            <h2 className="border-b border-gray-200 pb-5 text-center text-lg font-semibold text-gray-800 dark:border-gray-800 dark:text-white/90">
+          <section className="min-w-0 rounded-2xl border border-gray-200 bg-white  shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
+            <h2 className="border-b border-gray-200 pb-2 text-center text-lg font-semibold text-gray-800 dark:border-gray-800 dark:text-white/90 mt-2">
               Preview
             </h2>
 
-            <div className="mt-5 min-w-0 overflow-x-hidden rounded-xl bg-gray-100 p-3 sm:p-5 dark:bg-white/[0.03]">
-              <article className="mx-auto min-h-64 w-full min-w-0 max-w-lg overflow-hidden bg-white p-4 text-sm text-gray-600 sm:p-7 dark:bg-gray-900 dark:text-gray-300">
-                <h3 className="mb-6 text-center font-semibold">
+            <div className="mt-5 min-w-0 overflow-x-hidden rounded-xl bg-gray-100  dark:bg-white/[0.03]">
+              <article className="min-h-64 w-full bg-white  text-sm text-gray-600 dark:bg-gray-900 dark:text-gray-300">
+                {/* <h3 className="mb-6 text-center font-semibold">
                   {campaignName ||
                     "Campaign preview"}
-                </h3>
+                </h3> */}
 
                 {isContentEmpty(content) ? (
                   <p>Your email content will appear here.</p>
                 ) : (
+                  // <p>Your email content will appear here.</p>
                   <EmailHtmlPreview content={content} fitToWidth showNavigationControls />
                 )}
               </article>
