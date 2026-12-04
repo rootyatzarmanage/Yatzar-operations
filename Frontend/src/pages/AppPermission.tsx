@@ -320,6 +320,22 @@ export default function AppPermission() {
                 </div>
               </div>
             </div>
+            <div className="flex items-center border-b border-gray-200 px-5 py-4 dark:border-gray-800">
+              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+                Show
+                <select
+                  value={menuItemsPerPage}
+                  onChange={(event) => {
+                    setMenuItemsPerPage(Number(event.target.value));
+                    setMenuPage(1);
+                  }}
+                  className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                >
+                  {[5, 10, 25, 50].map((size) => <option key={size} value={size}>{size}</option>)}
+                </select>
+                entries
+              </label>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[680px] text-start">
                 <thead>
@@ -380,20 +396,6 @@ export default function AppPermission() {
                 Showing {menuItems.length ? menuStartIndex + 1 : 0} to {Math.min(menuStartIndex + menuItemsPerPage, menuItems.length)} of {menuItems.length} menu items
               </span>
               <div className="flex flex-wrap items-center gap-2">
-                <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-                  Show
-                  <select
-                    value={menuItemsPerPage}
-                    onChange={(event) => {
-                      setMenuItemsPerPage(Number(event.target.value));
-                      setMenuPage(1);
-                    }}
-                    className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
-                  >
-                    {[5, 10, 25, 50].map((size) => <option key={size} value={size}>{size}</option>)}
-                  </select>
-                  entries
-                </label>
                 <button type="button" disabled={currentMenuPage === 1} onClick={() => setMenuPage(currentMenuPage - 1)} className="h-9 rounded-lg border border-gray-200 px-3 text-sm disabled:opacity-40 dark:border-gray-800">Previous</button>
                 {menuPageNumbers.map((pageNumber) => (
                   <button key={pageNumber} type="button" onClick={() => setMenuPage(pageNumber)} aria-current={currentMenuPage === pageNumber ? "page" : undefined} className={`size-9 rounded-lg border text-sm ${currentMenuPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"}`}>
@@ -427,6 +429,17 @@ export default function AppPermission() {
               </button>}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
+              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+                Show
+                <select
+                  value={rolesPerPage}
+                  onChange={(event) => { setRolesPerPage(Number(event.target.value)); setRolesPage(1); }}
+                  className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                >
+                  {[5, 10, 25, 50].map((size) => <option key={size} value={size}>{size}</option>)}
+                </select>
+                entries
+              </label>
               <input
                 value={roleSearch}
                 onChange={(event) => { setRoleSearch(event.target.value); setRolesPage(1); }}
@@ -489,17 +502,6 @@ export default function AppPermission() {
                 Showing {filteredRoles.length ? rolesStartIndex + 1 : 0} to {Math.min(rolesStartIndex + rolesPerPage, filteredRoles.length)} of {filteredRoles.length} roles
               </span>
               <div className="flex flex-wrap items-center gap-2">
-                <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-                  Show
-                  <select
-                    value={rolesPerPage}
-                    onChange={(event) => { setRolesPerPage(Number(event.target.value)); setRolesPage(1); }}
-                    className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
-                  >
-                    {[5, 10, 25, 50].map((size) => <option key={size} value={size}>{size}</option>)}
-                  </select>
-                  entries
-                </label>
                 <button type="button" disabled={currentRolesPage === 1} onClick={() => setRolesPage(currentRolesPage - 1)} className="h-9 rounded-lg border border-gray-200 px-3 text-sm disabled:opacity-40 dark:border-gray-800">Previous</button>
                 {rolePageNumbers.map((pageNumber) => (
                   <button key={pageNumber} type="button" onClick={() => setRolesPage(pageNumber)} aria-current={currentRolesPage === pageNumber ? "page" : undefined} className={`size-9 rounded-lg border text-sm ${currentRolesPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"}`}>

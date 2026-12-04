@@ -101,6 +101,7 @@ const fieldGroups: {
         label: "Employee type",
         required: true,
         options: ["Full-time", "Part-time", "Contract", "Intern"],
+        searchable: false,
       },
       {
         name: "date_of_birth",
@@ -220,6 +221,7 @@ const fieldGroups: {
         label: "Department",
         required: true,
         options: [],
+        searchable: false,
       },
       {
         name: "designation",
@@ -230,6 +232,7 @@ const fieldGroups: {
         name: "reporting_manager",
         label: "Reporting manager",
         options: [],
+        searchable: false,
       },
       {
         name: "work_location",
@@ -353,6 +356,7 @@ const fieldGroups: {
       {
         name: "workspace_ids",
         label: "Workspace",
+        searchable: false,
         type: "multi-select",
       },
       {
@@ -575,7 +579,6 @@ function FieldControl({
 }) {
   const [isDragging, setIsDragging] = useState(false);
   const [isWorkspaceMenuOpen, setIsWorkspaceMenuOpen] = useState(false);
-  const [workspaceQuery, setWorkspaceQuery] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [photoPreviewError, setPhotoPreviewError] = useState(false);
   const workspaceWrapperRef = useRef<HTMLDivElement>(null);
@@ -613,9 +616,6 @@ function FieldControl({
 
   if (field.type === "multi-select") {
     const selectedIds = new Set(value.split(",").filter(Boolean));
-    const filteredWorkspaces = workspaceOptions.filter((workspace) =>
-      workspace.name.toLowerCase().includes(workspaceQuery.toLowerCase()),
-    );
     const selectedNames = workspaceOptions
       .filter((workspace) => selectedIds.has(workspace.id))
       .map((workspace) => workspace.name);
@@ -650,16 +650,9 @@ function FieldControl({
                   : undefined;
               })()}
             >
-              <input
-                value={workspaceQuery}
-                onChange={(event) => setWorkspaceQuery(event.target.value)}
-                className={`${inputClass} h-9`}
-                placeholder="Search workspaces"
-                autoFocus
-              />
-              <div className="mt-1 max-h-52 overflow-y-auto">
-                {filteredWorkspaces.length ? (
-                  filteredWorkspaces.map((workspace) => (
+              <div className="max-h-52 overflow-y-auto">
+                {workspaceOptions.length ? (
+                  workspaceOptions.map((workspace) => (
                     <label
                       key={workspace.id}
                       className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5"
@@ -1577,7 +1570,21 @@ export default function Teams() {
             </div>
           )}
           <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-            <div className="flex w-full flex-col gap-3 sm:flex-1 sm:flex-row">
+            <label className="flex shrink-0 items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+              Show
+              <select
+                value={pageSize}
+                onChange={(event) => {
+                  setPageSize(Number(event.target.value));
+                  setPage(1);
+                }}
+                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
+              >
+                {[5, 10, 25].map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
+              entries
+            </label>
+            <div className="flex w-full flex-col gap-3 sm:flex-1 sm:flex-row sm:items-center sm:justify-end">
               <div className="relative w-full sm:max-w-xs">
                 <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 text-gray-400">
                   <svg
@@ -1605,13 +1612,12 @@ export default function Teams() {
                   placeholder="Search team members"
                 />
               </div>
-            </div>
             <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
-              {/* <span className="text-sm text-gray-500 dark:text-gray-400">
+              <span className="text-sm text-gray-500 dark:text-gray-400">
                 {isLoading
                   ? "Loading employees..."
                   : `${filteredTeams.length} of ${teams.length} members`}
-              </span> */}
+              </span>
               <div ref={filterPanelRef} className="relative">
                 <button
                   type="button"
@@ -1685,6 +1691,7 @@ export default function Teams() {
                   </div>
                 )}
               </div>
+            </div>
             </div>
           </div>
           {canDelete && selectedCount > 0 && (
@@ -1894,24 +1901,6 @@ export default function Teams() {
               <span>{selectedCount} selected</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-                Show
-                <select
-                  value={pageSize}
-                  onChange={(event) => {
-                    setPageSize(Number(event.target.value));
-                    setPage(1);
-                  }}
-                  className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
-                >
-                  {[5, 10, 25].map((size) => (
-                    <option key={size} value={size}>
-                      {size}
-                    </option>
-                  ))}
-                </select>
-                entries
-              </label>
               <button
                 type="button"
                 disabled={currentPage === 1}
