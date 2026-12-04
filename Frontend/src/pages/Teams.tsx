@@ -1607,11 +1607,11 @@ export default function Teams() {
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
-              {/* <span className="text-sm text-gray-500 dark:text-gray-400">
+              <span className="text-sm text-gray-500 dark:text-gray-400">
                 {isLoading
                   ? "Loading employees..."
                   : `${filteredTeams.length} of ${teams.length} members`}
-              </span> */}
+              </span>
               <div ref={filterPanelRef} className="relative">
                 <button
                   type="button"
