@@ -82,7 +82,10 @@ async def public_email_image(owner_id: UUID, filename: str):
  
 @app.get("/storage/workspaces/{workspace_id}/{filename}", include_in_schema=False)
 async def public_workspace_image(workspace_id: UUID, filename: str):
-    if not re.fullmatch(r"workspace_image_[0-9a-fA-F]{32}\.(jpg|jpeg|png|gif|webp)", filename):
+    if not (
+        re.fullmatch(r"workspace_image_[0-9a-fA-F]{32}\.(jpg|jpeg|png|gif|webp)", filename)
+        or re.fullmatch(r"image-[0-9a-fA-F-]{36}\.(jpg|png|gif|webp)", filename)
+    ):
         raise AppException("Image not found.", 404)
     directory = (STORAGE_DIR / "workspaces" / str(workspace_id)).resolve()
     destination = (directory / filename).resolve()

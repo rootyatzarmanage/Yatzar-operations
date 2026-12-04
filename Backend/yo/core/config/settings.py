@@ -50,6 +50,10 @@ class Settings(BaseSettings):
     MAIL_TIMEZONE: str = "Asia/Kolkata"
     EMAIL_TRACKING_BASE_URL: str = ""
     EMAIL_TRACKING_SECRET: str = ""
+    TEAMS_TENANT_ID: str = Field(default="", validation_alias=AliasChoices("TEAMS_TENANT_ID", "MICROSOFT_TENANT_ID", "MS_TENANT_ID"))
+    TEAMS_CLIENT_ID: str = Field(default="", validation_alias=AliasChoices("TEAMS_CLIENT_ID", "MICROSOFT_CLIENT_ID", "MS_CLIENT_ID"))
+    TEAMS_CLIENT_SECRET: str = Field(default="", validation_alias=AliasChoices("TEAMS_CLIENT_SECRET", "MICROSOFT_CLIENT_SECRET", "MS_CLIENT_SECRET"))
+    TEAMS_REDIRECT_URI: str = "http://localhost:8000/api/v1/meeting-providers/teams/callback"
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -4,7 +4,6 @@ import { listCustomers } from "@/api/customers";
 import { listLeads } from "@/api/leads";
 import { listTags, type Tag } from "@/api/tags";
 import {
-  bulkDeleteMeetings,
   createMeeting,
   deleteMeeting,
   getMeeting,
@@ -24,9 +23,10 @@ import { useLocation, useNavigate } from "react-router";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
-import { Eye } from "lucide-react";
+import { Eye, Pencil } from "lucide-react";
+import { beginTeamsConnection, createTeamsMeetingDraft, disconnectTeams, getTeamsConnection, type TeamsConnectionStatus } from "@/api/meetingProviders";
 
-type ParticipantType = "contact" | "lead" | "customer";
+type ParticipantType = "contact" | "lead" | "customer" | "team";
 
 type Person = {
   key: string;
@@ -54,16 +54,18 @@ type Meeting = {
   reminder: string;
   description: string;
   assignedTo: string;
+  createdBy?: string | null;
 };
 
 const sourceLabels: Record<ParticipantType, string> = {
   contact: "Contact",
   lead: "Lead",
   customer: "Customer",
+  team: "Team member",
 };
 
 const venues = ["Client location", "In-office", "Online"];
-const meetingProviders: MeetingProvider[] = ["Google Meet", "Zoom", "Microsoft Teams", "Webex", "Skype", "Other"];
+const meetingProviders: MeetingProvider[] = ["Microsoft Teams"];
 const repeats = ["None", "Daily", "Weekly", "Monthly", "Yearly"];
 const participantReminders = ["None", "Email"];
 const reminders = [
@@ -90,8 +92,14 @@ function pad(n: number) {
 
 function defaultRange() {
   const now = new Date();
-  const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  return { from: `${day}T15:00`, to: `${day}T16:00` };
+  const start = new Date(now);
+  start.setMinutes(0, 0, 0);
+  start.setHours(start.getHours() + 1);
+  const end = new Date(start);
+  end.setHours(end.getHours() + 1);
+  const localDateTime = (date: Date) =>
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return { from: localDateTime(start), to: localDateTime(end) };
 }
 
 function makeEmptyForm() {
@@ -163,7 +171,83 @@ export default function Meetings({ embed }: EmbedProps = {}) {
   const [notice, setNotice] = useState("");
   const [reminderMeeting, setReminderMeeting] = useState<Meeting | null>(null);
   const [selectedMeeting, setSelectedMeeting] = useState<Meeting | null>(null);
+  const [teamsConnection, setTeamsConnection] = useState<TeamsConnectionStatus>({ connected: false, account: null });
+  const [connectingTeams, setConnectingTeams] = useState(false);
+  const [generatingTeamsLink, setGeneratingTeamsLink] = useState(false);
+  const [teamsDraftId, setTeamsDraftId] = useState<string | null>(null);
+  const formRef = useRef(form);
+  formRef.current = form;
   useAutoDismissMessage(notice, setNotice);
+
+  const generateTeamsLink = async (draftForm = formRef.current) => {
+    if (teamsDraftId) return;
+    if (!draftForm.title.trim() || !draftForm.from || !draftForm.to) {
+      setApiError("Enter a title and meeting start and end times before creating the Teams link.");
+      return;
+    }
+    setGeneratingTeamsLink(true);
+    setApiError("");
+    try {
+      const draft = await createTeamsMeetingDraft({
+        title: draftForm.title.trim(),
+        starts_at: toApiDateTime(draftForm.from, draftForm.allDay),
+        ends_at: toApiDateTime(draftForm.to, draftForm.allDay),
+      });
+      setTeamsDraftId(draft.meeting_provider_id);
+      setForm((current) => ({ ...current, venue: "Online", meetingProvider: "Microsoft Teams", meetingLink: draft.meeting_link }));
+      setNotice("Teams meeting link created.");
+    } catch (error) {
+      setApiError(error instanceof Error ? error.message : "Unable to create the Teams meeting link.");
+    } finally {
+      setGeneratingTeamsLink(false);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    void getTeamsConnection().then((status) => { if (active) setTeamsConnection(status); }).catch(() => {
+      if (active) setTeamsConnection({ connected: false, account: null });
+    });
+    return () => { active = false; };
+  }, []);
+
+  const startTeamsConnection = async () => {
+    const popup = window.open("about:blank", "yatzar-teams-oauth", "popup,width=620,height=720");
+    if (!popup) {
+      setApiError("Allow popups to connect your Microsoft Teams account.");
+      return;
+    }
+    setConnectingTeams(true);
+    try {
+      const { authorization_url } = await beginTeamsConnection();
+      popup.location.href = authorization_url;
+      const startedAt = Date.now();
+      const watcher = window.setInterval(async () => {
+        try {
+          const status = await getTeamsConnection();
+          if (status.connected) {
+            window.clearInterval(watcher);
+            setConnectingTeams(false);
+            setTeamsConnection(status);
+            setForm((current) => ({ ...current, venue: "Online", meetingProvider: "Microsoft Teams", meetingLink: "" }));
+            void generateTeamsLink(formRef.current);
+            return;
+          }
+        } catch {
+          // Keep polling through temporary API or network errors.
+        }
+        if (Date.now() - startedAt >= 120_000) {
+          window.clearInterval(watcher);
+          setConnectingTeams(false);
+          setApiError("Microsoft sign-in was not completed. Finish the sign-in window and try again.");
+        }
+      }, 1500);
+    } catch (error) {
+      popup.close();
+      setConnectingTeams(false);
+      setApiError(error instanceof Error ? error.message : "Unable to connect Microsoft Teams.");
+    }
+  };
 
   // Bulk selection
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -175,7 +259,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
     useState<ParticipantType>("contact");
   const [pickerSearch, setPickerSearch] = useState("");
   const [pickerSelection, setPickerSelection] = useState<Person[]>([]);
-  const [pickerMode, setPickerMode] = useState<"engagement" | "tags">("engagement");
+  const [pickerMode, setPickerMode] = useState<"engagement" | "teams" | "tags">("engagement");
   const [pickerTagId, setPickerTagId] = useState("");
 
   useEffect(() => {
@@ -224,6 +308,12 @@ export default function Meetings({ embed }: EmbedProps = {}) {
           email: String(r.email ?? ""),
           tagId: String(r.tagId ?? "") || null,
         })),
+      ...workspaceMembers.map<Person>((member) => ({
+        key: `team:${member.id}`,
+        type: "team",
+        name: member.name,
+        email: member.email ?? "",
+      })),
     ]);
     void peoplePromise.then((availablePeople) => {
       if (!active) return;
@@ -236,7 +326,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
     });
 
     return () => { active = false; };
-  }, [currentWorkspace?.id]);
+  }, [currentWorkspace?.id, workspaceMembers]);
 
   useEffect(() => { void listTags().then(setTags).catch(() => setTags([])); }, [currentWorkspace?.id]);
 
@@ -274,6 +364,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
       reminder: meeting.reminder,
       description: meeting.description ?? "",
       assignedTo: meeting.assigned_to ?? "",
+      createdBy: meeting.created_by,
     };
   }
 
@@ -323,13 +414,17 @@ export default function Meetings({ embed }: EmbedProps = {}) {
   const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
   const start = (currentPage - 1) * entriesPerPage;
   const visible = filtered.slice(start, start + entriesPerPage);
+  const canEditMeeting = (meeting: Meeting) => canUpdate && meeting.createdBy === user?.id;
+  const canDeleteMeeting = (meeting: Meeting) => canDelete && meeting.createdBy === user?.id;
 
   const selectedCount = selectedIds.length;
+  const deletableVisible = visible.filter(canDeleteMeeting);
   const allVisibleSelected =
-    visible.length > 0 &&
-    visible.every((meeting) => selectedIds.includes(meeting.id));
+    deletableVisible.length > 0 &&
+    deletableVisible.every((meeting) => selectedIds.includes(meeting.id));
 
   const toggleMeeting = (id: string) => {
+    if (!meetings.some((meeting) => meeting.id === id && canDeleteMeeting(meeting))) return;
     setSelectedIds((current) =>
       current.includes(id)
         ? current.filter((selectedId) => selectedId !== id)
@@ -345,7 +440,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
         );
       }
 
-      const additions = visible
+      const additions = deletableVisible
         .filter((meeting) => !current.includes(meeting.id))
         .map((meeting) => meeting.id);
 
@@ -358,7 +453,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
   const handleBulkDelete = async () => {
     if (!canDelete) return;
     const idsToDelete = selectedIds.filter((id) =>
-      meetings.some((meeting) => meeting.id === id),
+      meetings.some((meeting) => meeting.id === id && canDeleteMeeting(meeting)),
     );
 
     if (idsToDelete.length === 0 || isBulkDeleting) return;
@@ -374,14 +469,14 @@ export default function Meetings({ embed }: EmbedProps = {}) {
     setNotice("");
 
     try {
-      const result = await bulkDeleteMeetings(idsToDelete);
+      await Promise.all(idsToDelete.map((id) => deleteMeeting(id)));
 
       setMeetings((current) =>
         current.filter((meeting) => !idsToDelete.includes(meeting.id)),
       );
       setSelectedIds([]);
       setPage(1);
-      setNotice(`${result.deleted} meeting(s) deleted successfully.`);
+      setNotice(`${idsToDelete.length} meeting(s) deleted successfully.`);
     } catch (error) {
       setApiError(
         error instanceof Error
@@ -398,7 +493,9 @@ export default function Meetings({ embed }: EmbedProps = {}) {
 
     return people.filter(
       (p) =>
-        (pickerMode === "tags" ? Boolean(pickerTagId) && p.tagId === pickerTagId : p.type === pickerSource) &&
+        (pickerMode === "tags"
+          ? p.type !== "team" && Boolean(pickerTagId) && p.tagId === pickerTagId
+          : pickerMode === "teams" ? p.type === "team" : p.type === pickerSource && p.type !== "team") &&
         (!q ||
           p.name.toLowerCase().includes(q) ||
           p.email.toLowerCase().includes(q)),
@@ -450,6 +547,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
   const openAdd = () => {
     if (!canCreate) return;
     setEditingId(null);
+    setTeamsDraftId(null);
     setForm(makeEmptyForm());
     setForm((current) => ({ ...current, assignedTo: user?.id ?? "" }));
     setApiError("");
@@ -458,8 +556,9 @@ export default function Meetings({ embed }: EmbedProps = {}) {
   };
 
   const openEdit = (m: Meeting) => {
-    if (!canUpdate) return;
+    if (!canEditMeeting(m)) return;
     setEditingId(m.id);
+    setTeamsDraftId(null);
     const { id: _id, ...rest } = m;
     void _id;
     setForm(rest);
@@ -492,6 +591,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
         ? (form.meetingProvider as MeetingProvider)
         : null,
       meeting_link: form.venue === "Online" ? form.meetingLink.trim() || null : null,
+      meeting_provider_id: !editingId && form.meetingProvider === "Microsoft Teams" ? teamsDraftId : null,
       all_day: form.allDay,
       starts_at: toApiDateTime(form.from, form.allDay),
       ends_at: toApiDateTime(form.to, form.allDay),
@@ -522,6 +622,14 @@ export default function Meetings({ embed }: EmbedProps = {}) {
           ? cur.map((item) => (item.id === editingId ? meeting : item))
           : [meeting, ...cur],
       );
+
+      if (!editingId && meeting.meetingProvider === "Microsoft Teams" && meeting.meetingLink) {
+        setEditingId(meeting.id);
+        setForm(meeting);
+        setShowForm(true);
+        setNotice("Meeting created. Your Teams link is ready in the Meeting link field.");
+        return;
+      }
 
       setSelectedIds((cur) => cur.filter((id) => id !== meeting.id));
       setPage(1);
@@ -747,13 +855,13 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                     className="transition hover:bg-gray-50 dark:hover:bg-white/2"
                   >
                     {canDelete && <td className="px-4 py-4">
-                      <input
+                      {canDeleteMeeting(m) && <input
                         type="checkbox"
                         checked={selectedIds.includes(m.id)}
                         onChange={() => toggleMeeting(m.id)}
                         aria-label={`Select meeting ${m.title}`}
                         className="size-4 cursor-pointer accent-brand-500"
-                      />
+                      />}
                     </td>}
                     <td className="px-3 py-4 text-sm font-medium text-gray-800 sm:px-5 dark:text-white/90">
                       {m.title || "Untitled meeting"}
@@ -784,7 +892,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                         <button type="button" onClick={() => setSelectedMeeting(m)} title="View meeting" aria-label={`View ${m.title}`} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">
                           <Eye size={16} />
                         </button>
-                        {canUpdate && <button
+                        {canEditMeeting(m) && <button
                           type="button"
                           onClick={() => openEdit(m)}
                           title="Edit"
@@ -802,7 +910,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                             <path d="m13.5 6.5 4 4" />
                           </svg>
                         </button>}
-                        {canDelete && <button
+                        {canDeleteMeeting(m) && <button
                           type="button"
                           onClick={() => setDeleteId(m.id)}
                           title="Delete"
@@ -963,26 +1071,55 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                 <>
                   <div>
                     <label htmlFor="meeting-provider" className={labelClass}>Online meeting platform</label>
-                    <select
-                      id="meeting-provider"
-                      value={form.meetingProvider}
-                      onChange={(event) => setForm({ ...form, meetingProvider: event.target.value as MeetingProvider | "" })}
-                      className={inputClass}
-                      required
+                    <div role="radiogroup" aria-labelledby="meeting-provider" className="mt-2 grid grid-cols-2 items-stretch gap-3">
+                      {meetingProviders.map((provider) => (
+                        <div key={provider} className="flex min-w-0 flex-col gap-2">
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={form.meetingProvider === provider}
+                          onClick={() => {
+                            if (!teamsConnection.connected) {
+                              void startTeamsConnection();
+                              return;
+                            }
+                            setForm((current) => ({ ...current, venue: "Online", meetingProvider: provider }));
+                            void generateTeamsLink();
+                          }}
+                          className={`min-h-24 w-full rounded-xl border p-3 text-left transition ${form.meetingProvider === provider ? "border-brand-500 bg-brand-50 ring-1 ring-brand-500 dark:bg-brand-500/10" : "border-gray-200 hover:border-brand-300 dark:border-gray-700"}`}
+                        >
+                          <span className="block text-sm font-semibold text-gray-800 dark:text-white/90">{provider}</span>
+                          <span className="mt-2 block text-xs text-gray-500 dark:text-gray-400">
+                            {generatingTeamsLink ? "Creating your meeting link…" : teamsConnection.connected ? `Connected${teamsConnection.account ? ` as ${teamsConnection.account}` : ""}` : connectingTeams ? "Connecting your account…" : "Connect your Microsoft account"}
+                          </span>
+                        </button>
+                        {provider === "Microsoft Teams" && teamsConnection.connected && <button type="button" onClick={() => { void disconnectTeams().then(() => { setTeamsConnection({ connected: false, account: null }); setForm((current) => ({ ...current, meetingProvider: "", meetingLink: "" })); }).catch((error: unknown) => setApiError(error instanceof Error ? error.message : "Unable to disconnect Microsoft Teams.")); }} className="text-xs font-medium text-error-600 hover:underline">Disconnect {teamsConnection.account || "account"}</button>}
+                        </div>
+                      ))}
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={form.meetingProvider === "Other"}
+                      onClick={() => {
+                        setTeamsDraftId(null);
+                        setForm((current) => ({ ...current, venue: "Online", meetingProvider: "Other", meetingLink: "" }));
+                      }}
+                      className={`min-h-24 w-full rounded-xl border p-3 text-left text-sm font-semibold transition ${form.meetingProvider === "Other" ? "border-brand-500 bg-brand-50 text-brand-700 ring-1 ring-brand-500 dark:bg-brand-500/10 dark:text-brand-300" : "border-gray-200 text-gray-700 hover:border-brand-300 dark:border-gray-700 dark:text-gray-300"}`}
                     >
-                      <option value="">Select a platform</option>
-                      {meetingProviders.map((provider) => <option key={provider} value={provider}>{provider}</option>)}
-                    </select>
+                      <span>External Provider</span>
+                    </button>
+                  </div>
                   </div>
                   <div>
-                    <label htmlFor="meeting-link" className={labelClass}>Meeting link</label>
+                    <label htmlFor="meeting-link" className={labelClass}>{form.meetingProvider === "Other" ? "External meeting link" : "Teams meeting link"}</label>
                     <input
                       id="meeting-link"
                       type="url"
                       maxLength={1000}
                       value={form.meetingLink}
                       onChange={(event) => setForm({ ...form, meetingLink: event.target.value })}
-                      placeholder="https://..."
+                      placeholder={form.meetingProvider === "Other" ? "Paste the external meeting link" : generatingTeamsLink ? "Creating Teams link…" : "Connect Teams and select the provider to generate a link"}
+                      readOnly={form.meetingProvider !== "Other"}
                       className={inputClass}
                     />
                   </div>
@@ -1137,19 +1274,19 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                 Select participants
               </h3>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                Choose from contacts, leads and customers. Your selections are
-                kept when you switch the list.
+                Choose contacts, leads, customers, or members of this workspace.
+                Your selections are kept when you switch the list.
               </p>
             </div>
 
             <div className="flex-1 space-y-4 overflow-y-auto p-6">
               <div className="flex gap-3">
-                <select value={pickerMode} onChange={(event) => setPickerMode(event.target.value as "engagement" | "tags")} className={`${inputClass} !w-40`}>
-                  <option value="engagement">Engagement</option><option value="tags">Tags</option>
+                <select value={pickerMode} onChange={(event) => setPickerMode(event.target.value as "engagement" | "teams" | "tags")} className={`${inputClass} !w-40`}>
+                  <option value="engagement">Engagement</option><option value="teams">Teams</option><option value="tags">Tags</option>
                 </select>
                 {pickerMode === "engagement" ? <select value={pickerSource} onChange={(event) => setPickerSource(event.target.value as ParticipantType)} className={`${inputClass} !w-40`}>
-                  {(Object.keys(sourceLabels) as ParticipantType[]).map((type) => <option key={type} value={type}>{sourceLabels[type]}</option>)}
-                </select> : <select value={pickerTagId} onChange={(event) => { setPickerTagId(event.target.value); setPickerSelection([]); }} className={`${inputClass} !w-48`}><option value="">Select tag</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select>}
+                  {(Object.keys(sourceLabels) as ParticipantType[]).filter((type) => type !== "team").map((type) => <option key={type} value={type}>{sourceLabels[type]}</option>)}
+                </select> : pickerMode === "tags" ? <select value={pickerTagId} onChange={(event) => { setPickerTagId(event.target.value); setPickerSelection([]); }} className={`${inputClass} !w-48`}><option value="">Select tag</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select> : <div className={`${inputClass} !w-48 flex items-center`}>Workspace members</div>}
                 <input
                   value={pickerSearch}
                   onChange={(e) => setPickerSearch(e.target.value)}
@@ -1285,12 +1422,12 @@ export default function Meetings({ embed }: EmbedProps = {}) {
 
       {selectedMeeting && (
         <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-gray-900/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedMeeting(null); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="meeting-details-title" className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl dark:bg-gray-dark sm:p-8">
-            <div className="flex items-start justify-between gap-4">
+          <section role="dialog" aria-modal="true" aria-labelledby="meeting-details-title" className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-dark">
+            <div className="flex items-start justify-between gap-4 border-b border-gray-200 px-6 py-5 dark:border-gray-700 sm:px-8">
               <div><h2 id="meeting-details-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">{selectedMeeting.title || "Untitled meeting"}</h2><p className="mt-2 text-sm text-gray-500">{formatDateTime(selectedMeeting.from)} – {formatDateTime(selectedMeeting.to)}</p></div>
-              <button type="button" aria-label="Close meeting details" onClick={() => setSelectedMeeting(null)} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">×</button>
+              <div className="flex items-center gap-2">{canEditMeeting(selectedMeeting) && <button type="button" aria-label="Edit meeting" title="Edit meeting" onClick={() => { const meeting = selectedMeeting; setSelectedMeeting(null); openEdit(meeting); }} className="rounded-lg border border-gray-200 p-2 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/10"><Pencil size={18} /></button>}<button type="button" aria-label="Close meeting details" onClick={() => setSelectedMeeting(null)} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">×</button></div>
             </div>
-            <div className="mt-6 grid gap-x-8 gap-y-4 rounded-xl bg-gray-50 p-5 text-sm leading-6 dark:bg-white/5 sm:grid-cols-2">
+            <div className="p-6 sm:p-8"><h3 className="mb-4 border-b border-gray-200 pb-3 text-sm font-semibold text-gray-700 dark:border-gray-700 dark:text-gray-200">Meeting information</h3><div className="grid gap-x-8 gap-y-4 rounded-xl bg-gray-50 p-5 text-sm leading-6 dark:bg-white/5 sm:grid-cols-2">
               <p><b>Venue:</b> {selectedMeeting.venue || "—"}</p><p><b>Location:</b> {selectedMeeting.location || "—"}</p>
               <p><b>Platform:</b> {selectedMeeting.meetingProvider || "—"}</p><p><b>Assigned to:</b> {workspaceMembers.find((member) => member.id === selectedMeeting.assignedTo)?.name || "—"}</p>
               <p><b>Related to:</b> {selectedMeeting.relatedTo || "—"}</p><p><b>All day:</b> {selectedMeeting.allDay ? "Yes" : "No"}</p>
@@ -1298,7 +1435,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
               <p className="sm:col-span-2"><b>Participants:</b> {selectedMeeting.participants.map((participant) => participant.name).join(", ") || "—"}</p>
               <p className="sm:col-span-2 whitespace-pre-wrap"><b>Description:</b> {selectedMeeting.description || "—"}</p>
               {selectedMeeting.meetingLink && <p className="sm:col-span-2"><b>Meeting link:</b> <a href={selectedMeeting.meetingLink} target="_blank" rel="noreferrer" className="text-brand-500 underline">{selectedMeeting.meetingLink}</a></p>}
-            </div>
+            </div></div>
           </section>
         </div>
       )}

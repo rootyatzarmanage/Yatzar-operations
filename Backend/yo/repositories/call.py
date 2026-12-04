@@ -17,13 +17,6 @@ class CallRepository:
         self.session = session
         self.workspace_id = workspace_id
 
-    def access_condition(self, user_id: uuid.UUID):
-        return select(Contact.id).where(
-            Contact.id == Call.contact_id, Contact.deleted_at.is_(None),
-            ContactRepository.access_condition(user_id),
-            Contact.workspace_id == Call.workspace_id,
-        ).exists()
-
     async def get_contact(self, contact_id: uuid.UUID, user_id: uuid.UUID):
         result = await self.session.execute(
             select(Contact).where(
@@ -39,7 +32,7 @@ class CallRepository:
         result = await self.session.execute(
             select(Call).where(
                 Call.id == call_id,
-                self.access_condition(user_id),
+                or_(Call.created_by == user_id, Call.assigned_to == user_id),
                 Call.deleted_at.is_(None),
                 Call.workspace_id == self.workspace_id,
             )
@@ -57,7 +50,7 @@ class CallRepository:
         conditions = [
             Call.deleted_at.is_(None),
             WorkspaceRepository.scope_condition(Call.workspace_id, user_id, self.workspace_id),
-            self.access_condition(user_id),
+            or_(Call.created_by == user_id, Call.assigned_to == user_id),
         ]
 
         if call_id is not None:

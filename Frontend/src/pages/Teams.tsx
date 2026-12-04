@@ -37,11 +37,11 @@ import {
   UsersIcon,
   WorkspaceIcon,
 } from "@/icons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { hasPermission, useAuth } from "@/context/AuthContext";
-import { ApiValidationError } from "@/api/client";
+import { API_BASE, ApiValidationError } from "@/api/client";
 import { Eye, EyeOff } from "lucide-react";
 
 type Field = {
@@ -64,6 +64,13 @@ type Team = {
   email: string;
 };
 type TeamFormValues = Record<string, string>;
+
+function getEmployeeFileUrl(path: string) {
+  if (/^https?:\/\//i.test(path)) return path;
+  const backendOrigin = API_BASE.startsWith("/") ? "" : API_BASE.replace(/\/api\/v1\/?$/, "");
+  return `${backendOrigin}/storage/workspaces/${path.replace(/^storage\//, "").replace(/^\/+/, "")}`;
+}
+
 const fieldGroups: {
   label: string;
   icon: React.FC<React.SVGProps<SVGSVGElement>>;
@@ -526,11 +533,23 @@ function FieldControl({
   const [isWorkspaceMenuOpen, setIsWorkspaceMenuOpen] = useState(false);
   const [workspaceQuery, setWorkspaceQuery] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [photoPreviewError, setPhotoPreviewError] = useState(false);
   const workspaceWrapperRef = useRef<HTMLDivElement>(null);
   const workspaceMenuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const photoPreviewUrl = useMemo(() => selectedFile?.type.startsWith("image/")
+    ? URL.createObjectURL(selectedFile)
+    : field.name === "photo" && value
+        ? getEmployeeFileUrl(value)
+        : "", [field.name, selectedFile, value]);
+  useEffect(() => () => {
+    if (selectedFile?.type.startsWith("image/") && photoPreviewUrl.startsWith("blob:")) {
+      URL.revokeObjectURL(photoPreviewUrl);
+    }
+  }, [field.name, photoPreviewUrl, selectedFile]);
   const readProfilePhoto = (file: File | undefined) => {
     if (!file) return;
+    setPhotoPreviewError(false);
     onFileChange?.(file);
     onValueChange(file.name);
   };
@@ -666,6 +685,31 @@ function FieldControl({
         {field.label}
       </label>
     );
+  if (field.type === "file" && field.name === "photo")
+    return (
+      <div className="space-y-3">
+        {photoPreviewUrl && !photoPreviewError ? (
+          <div className="flex items-center gap-4 rounded-xl border border-gray-200 bg-gray-50 p-3 dark:border-gray-700 dark:bg-white/[0.02]">
+            <img src={photoPreviewUrl} alt="Employee profile preview" onError={() => setPhotoPreviewError(true)} className="size-20 rounded-lg border border-gray-200 object-cover dark:border-gray-700" />
+            <div className="min-w-0 flex-1"><p className="text-sm font-medium text-gray-800 dark:text-white/90">{selectedFile?.name || "Current profile photo"}</p><p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Photo preview</p></div>
+          </div>
+        ) : photoPreviewError ? <p role="status" className="text-xs text-gray-500">The saved photo preview could not be loaded.</p> : null}
+        <div
+          className={`flex min-h-40 w-full min-w-0 flex-col items-center justify-center rounded-2xl border border-dashed px-5 py-6 text-center transition ${isDragging ? "border-brand-500 bg-brand-50 shadow-focus-ring dark:bg-brand-500/10" : "border-gray-300 bg-gray-50/40 hover:border-brand-400 dark:border-gray-700 dark:bg-white/[0.02] dark:hover:border-brand-500"}`}
+          onDragEnter={(event) => { event.preventDefault(); setIsDragging(true); }}
+          onDragOver={(event) => event.preventDefault()}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={(event) => { event.preventDefault(); setIsDragging(false); setPhotoPreviewError(false); readProfilePhoto(event.dataTransfer.files?.[0]); }}
+        >
+          <div className="mb-3 flex size-11 items-center justify-center rounded-full bg-gray-200/80 text-gray-700 dark:bg-white/10 dark:text-gray-200"><UploadIcon className="size-5" /></div>
+          <p className="text-base font-semibold text-gray-900 dark:text-white">Upload a profile photo</p>
+          <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">Choose an image or drag it here.</p>
+          <button type="button" onClick={() => fileInputRef.current?.click()} className="mt-3 text-sm font-medium text-blue-600 underline underline-offset-2 hover:text-blue-700 dark:text-blue-400">Browse image</button>
+          <input ref={fileInputRef} type="file" accept="image/*" onChange={(event) => { setPhotoPreviewError(false); readProfilePhoto(event.target.files?.[0]); }} className="hidden" />
+          {(selectedFile || value) && <button type="button" onClick={() => { onFileChange?.(null); onValueChange(""); setPhotoPreviewError(false); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="mt-2 text-xs font-medium text-error-600 hover:text-error-700 dark:text-error-400">Remove photo</button>}
+        </div>
+      </div>
+    );
   if (field.type === "file")
     return (
       <div
@@ -703,6 +747,10 @@ function FieldControl({
             Selected: {selectedFile.name}
           </p>
         )}
+        {selectedFile?.type.startsWith("image/") && photoPreviewUrl && !photoPreviewError && (
+          <img src={photoPreviewUrl} alt={`${field.label} preview`} onError={() => setPhotoPreviewError(true)} className="mt-3 max-h-40 max-w-full rounded-lg border border-gray-200 object-contain dark:border-gray-700" />
+        )}
+        {selectedFile?.type.startsWith("image/") && photoPreviewError && <p role="status" className="mt-3 text-xs text-error-600">Image preview could not be loaded.</p>}
         {!selectedFile && value && (
           <p className="mt-4 max-w-full truncate text-xs text-gray-500 dark:text-gray-400">
             Current file: {value.split("/").pop()}
@@ -850,6 +898,7 @@ function FieldControl({
 export default function Teams() {
   const { t } = useTranslation();
   const { user } = useAuth();
+  const canView = hasPermission(user, "Teams", "view");
   const canCreate = hasPermission(user, "Teams", "create");
   const canUpdate = hasPermission(user, "Teams", "update");
   const canDelete = hasPermission(user, "Teams", "delete");
@@ -881,6 +930,8 @@ export default function Teams() {
   const [selectedCodes, setSelectedCodes] = useState<string[]>([]);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Team | null>(null);
+  const [previewEmployee, setPreviewEmployee] = useState<EmployeeRecord | null>(null);
+  const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const [confirmAction, setConfirmAction] = useState<"create" | "update" | "draft" | null>(null);
   const [departments, setDepartments] = useState<string[]>([]);
   const [reportingManagers, setReportingManagers] = useState<string[]>([]);
@@ -1547,7 +1598,7 @@ export default function Teams() {
                     )
                     .filter(Boolean)
                     .map((heading) => heading)}
-                  {(canUpdate || canDelete) && <th className="px-3 py-3 text-xs font-medium tracking-wide whitespace-nowrap text-gray-500 uppercase sm:px-5 dark:text-gray-400">
+                  {(canView || canUpdate || canDelete) && <th className="px-3 py-3 text-xs font-medium tracking-wide whitespace-nowrap text-gray-500 uppercase sm:px-5 dark:text-gray-400">
                     Actions
                   </th>}
                 </tr>
@@ -1598,8 +1649,9 @@ export default function Teams() {
                     <td className="hidden px-3 py-4 text-sm text-gray-500 sm:px-5 lg:table-cell dark:text-gray-400">
                       {team.email}
                     </td>
-                    {(canUpdate || canDelete) && <td className="px-3 py-4 sm:px-5">
+                    {(canView || canUpdate || canDelete) && <td className="px-3 py-4 sm:px-5">
                       <div className="flex items-center gap-1 text-sm font-medium sm:gap-3">
+                        {canView && <button type="button" onClick={() => { setIsLoadingPreview(true); setPreviewEmployee(null); void getEmployee(team.id).then(setPreviewEmployee).catch((error) => setApiError(error instanceof Error ? error.message : "Unable to load employee details.")).finally(() => setIsLoadingPreview(false)); }} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/10" aria-label={`Preview ${team.name}`} title="Preview details"><Eye className="size-4" /></button>}
                         {canUpdate && <button
                           type="button"
                           onClick={() => {
@@ -1874,6 +1926,21 @@ export default function Teams() {
             )}
           </div>
         </section>
+      )}
+      {(isLoadingPreview || previewEmployee) && (
+        <div className="fixed inset-0 z-9999 flex items-center justify-center bg-gray-950/45 p-4 backdrop-blur-[2px]" onMouseDown={(event) => { if (event.target === event.currentTarget && !isLoadingPreview) setPreviewEmployee(null); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="employee-preview-title" className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-gray-200 bg-white shadow-theme-xl dark:border-gray-800 dark:bg-gray-dark">
+            <header className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-gray-200 bg-white px-6 py-5 dark:border-gray-800 dark:bg-gray-dark">
+              <div><h2 id="employee-preview-title" className="text-lg font-semibold text-gray-900 dark:text-white">{isLoadingPreview ? "Loading employee…" : previewEmployee?.employee_name || "Employee details"}</h2>{previewEmployee?.employee_code && <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{previewEmployee.employee_code}</p>}</div>
+              <button type="button" onClick={() => setPreviewEmployee(null)} disabled={isLoadingPreview} aria-label="Close employee preview" className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-white/10">×</button>
+            </header>
+            {previewEmployee && <div className="space-y-6 p-6">
+              {typeof previewEmployee.photo === "string" && previewEmployee.photo && <img src={getEmployeeFileUrl(previewEmployee.photo)} alt={`${previewEmployee.employee_name || "Employee"} profile`} className="size-24 rounded-xl border border-gray-200 object-cover dark:border-gray-700" />}
+              {fieldGroups.map((group) => <section key={group.label}><h3 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">{group.label}</h3><div className="grid gap-3 sm:grid-cols-2">{group.fields.filter((field) => field.type !== "password-toggle" && field.type !== "file").map((field) => { const rawValue = (previewEmployee as unknown as Record<string, unknown>)[field.name]; const value = typeof rawValue === "boolean" ? (rawValue ? "Yes" : "No") : typeof rawValue === "string" || typeof rawValue === "number" ? String(rawValue) : "—"; return <div key={field.name}><span className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">{field.label}</span><div className="min-h-10 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:border-gray-700 dark:bg-white/[0.02] dark:text-gray-200">{value || "—"}</div></div>; })}</div></section>)}
+              <div className="flex justify-end"><button type="button" onClick={() => setPreviewEmployee(null)} className="h-10 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5">Close</button></div>
+            </div>}
+          </section>
+        </div>
       )}
       {confirmAction && (
         <div

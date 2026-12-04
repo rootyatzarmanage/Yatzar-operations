@@ -14,20 +14,22 @@ EMAIL_IMAGE_EXTENSIONS = {".jpg", ".png", ".gif", ".webp"}
 
 
 class EmailImageService:
-    def __init__(self, user_id: UUID):
-        self.user_id = user_id
-        self.directory = STORAGE_DIR / "teams" / str(user_id) / "uploads"
+    def __init__(self, workspace_id: UUID):
+        self.workspace_id = workspace_id
+        self.directory = STORAGE_DIR / "workspaces" / str(workspace_id)
 
     def _url(self, filename: str) -> str:
         api_root = settings.PUBLIC_API_URL.rstrip("/").removesuffix("/api/v1")
-        return f"{api_root}/storage/teams/{self.user_id}/uploads/{filename}"
+        return f"{api_root}/storage/workspaces/{self.workspace_id}/{filename}"
 
     async def list_images(self) -> list[dict[str, str]]:
         if not self.directory.is_dir():
             return []
         files = await run_in_threadpool(
             lambda: sorted(
-                (path for path in self.directory.iterdir() if path.is_file() and path.suffix.lower() in EMAIL_IMAGE_EXTENSIONS),
+                (path for path in self.directory.iterdir()
+                 if path.is_file() and path.suffix.lower() in EMAIL_IMAGE_EXTENSIONS
+                 and re.fullmatch(r"image-[0-9a-fA-F-]{36}\.(jpg|png|gif|webp)", path.name)),
                 key=lambda path: path.stat().st_mtime,
                 reverse=True,
             )

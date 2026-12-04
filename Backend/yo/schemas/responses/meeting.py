@@ -7,7 +7,7 @@ from pydantic import (BaseModel,ConfigDict,Field,field_validator)
 
 class MeetingParticipantResponse(BaseModel):
     id: UUID
-    type: Literal["contact", "lead", "customer"]
+    type: Literal["contact", "lead", "customer", "team"]
 
 
 class MeetingResponse(BaseModel):

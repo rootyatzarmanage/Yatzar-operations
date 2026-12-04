@@ -1,19 +1,13 @@
 import { SidebarProvider, useSidebar } from "@/context/SidebarContext";
-import { WorkspaceProvider, useWorkspace } from "@/context/WorkspaceContext";
+import { WorkspaceProvider } from "@/context/WorkspaceContext";
 import { cn } from "@/utils";
-import { Outlet, useLocation } from "react-router";
+import { Outlet } from "react-router";
 import AppHeader from "./AppHeader";
 import AppSidebar from "./AppSidebar";
 import Backdrop from "./Backdrop";
 
 const LayoutContent: React.FC = () => {
   const { isExpanded, isHovered, isMobileOpen } = useSidebar();
-  const { currentWorkspace } = useWorkspace();
-  const location = useLocation();
-  const workspaceRouteId = location.pathname.match(/^\/workspace\/([^/]+)(?:\/|$)/)?.[1];
-  const isWorkspaceRoute = Boolean(
-    workspaceRouteId && currentWorkspace?.id === workspaceRouteId,
-  );
 
   return (
     <div className="min-h-screen xl:flex">
@@ -23,7 +17,7 @@ const LayoutContent: React.FC = () => {
       <div
         className={cn(
           "min-w-0 flex-1 transition-[margin] duration-300 ease-in-out",
-          isWorkspaceRoute || isExpanded || isHovered
+          isExpanded || isHovered
             ? "xl:ms-72.5"
             : "xl:ms-22.5",
           isMobileOpen ? "ms-0" : "",

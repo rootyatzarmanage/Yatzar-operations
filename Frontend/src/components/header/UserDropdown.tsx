@@ -8,6 +8,14 @@ import { Dropdown } from "../ui/dropdown/Dropdown";
 import { useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { useNavigate } from "react-router";
+import { API_BASE } from "@/api/client";
+
+function getProfilePhotoUrl(photo: string | null | undefined) {
+  if (!photo) return "/images/user/owner.png";
+  if (/^https?:\/\//i.test(photo)) return photo;
+  const backendOrigin = API_BASE.startsWith("/") ? "" : API_BASE.replace(/\/api\/v1\/?$/, "");
+  return `${backendOrigin}/storage/workspaces/${photo.replace(/^storage\//, "").replace(/^\/+/, "")}`;
+}
 
 export default function UserDropdown() {
   const [isOpen, setIsOpen] = useState(false);
@@ -60,7 +68,7 @@ export default function UserDropdown() {
         className="dropdown-toggle flex items-center text-gray-700 dark:text-gray-400"
       >
         <span className="me-3 h-11 w-11 overflow-hidden rounded-full">
-          <img src={user?.photo || "/images/user/owner.png"} alt={user?.employee_name || "User"} />
+          <img src={getProfilePhotoUrl(user?.photo)} alt={user?.employee_name || "User"} className="h-full w-full object-cover" onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = "/images/user/owner.png"; }} />
         </span>
 
         <span className="me-1 block text-theme-sm font-medium">{user?.display_name || user?.employee_name || user?.username}</span>
