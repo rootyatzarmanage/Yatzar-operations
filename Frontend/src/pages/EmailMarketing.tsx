@@ -401,7 +401,7 @@ function ViewCampaignModal({
         }
       }}
     >
-      <section className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-2xl bg-white shadow-theme-xl dark:bg-gray-dark">
+      <section className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white shadow-theme-xl dark:bg-gray-dark">
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-5 dark:border-gray-800">
           <div>
             <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">
@@ -422,10 +422,11 @@ function ViewCampaignModal({
           </button>
         </div>
 
-        <div className="p-4 sm:p-6">
+        <div className="mx-auto max-w-sm p-4 sm:p-6">
           <EmailHtmlPreview
             content={campaign.content}
             height="h-[70vh] min-h-[420px]"
+            fitToWidth
             showNavigationControls
           />
         </div>
@@ -1860,7 +1861,7 @@ function EmailCampaignForm({
             </h2>
 
             <div className="mt-5 min-w-0 overflow-x-hidden rounded-xl bg-gray-100 p-3 sm:p-5 dark:bg-white/[0.03]">
-              <article className="mx-auto min-h-64 w-full min-w-0 max-w-lg overflow-hidden bg-white p-4 text-sm text-gray-600 sm:p-7 dark:bg-gray-900 dark:text-gray-300">
+              <article className="mx-auto min-h-64 w-full min-w-0 max-w-sm overflow-hidden bg-white p-4 text-sm text-gray-600 sm:p-7 dark:bg-gray-900 dark:text-gray-300">
                 <h3 className="mb-6 text-center font-semibold">
                   {campaignName ||
                     "Campaign preview"}

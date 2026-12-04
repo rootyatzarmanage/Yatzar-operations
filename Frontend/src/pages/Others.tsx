@@ -114,7 +114,7 @@ export default function Others() {
             Manage the values available in the team form.
           </p>
         </div>
-        <div className="flex gap-6 border-b border-gray-200 px-5 dark:border-gray-800">
+        <div className="flex justify-end gap-6 border-b border-gray-200 px-5 dark:border-gray-800">
           {(["departments", "reportingManagers"] as const).map((type) => (
             <button
               key={type}
@@ -132,6 +132,22 @@ export default function Others() {
           ))}
         </div>
         <div className="p-5">
+          <div className="mb-5 flex items-center">
+            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+              Show
+              <select
+                value={entriesPerPage}
+                onChange={(event) => {
+                  setEntriesPerPage(Number(event.target.value));
+                  setPage(1);
+                }}
+                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
+              >
+                {[5, 10, 25].map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
+              entries
+            </label>
+          </div>
           {canUpdate && <div className="flex flex-col gap-3 sm:flex-row">
             <input
               value={value}
@@ -194,20 +210,6 @@ export default function Others() {
                 Total Records <b className="text-gray-800 dark:text-white/90">{values.length}</b>
               </span>
               <div className="flex flex-wrap items-center justify-end gap-2">
-                <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-                  Show
-                  <select
-                    value={entriesPerPage}
-                    onChange={(event) => {
-                      setEntriesPerPage(Number(event.target.value));
-                      setPage(1);
-                    }}
-                    className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
-                  >
-                    {[5, 10, 25].map((size) => <option key={size} value={size}>{size}</option>)}
-                  </select>
-                  entries
-                </label>
                 <button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)} className="h-9 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 disabled:opacity-40 dark:border-gray-800 dark:text-gray-300">Previous</button>
                 {pageNumbers.map((pageNumber) => (
                   <button key={pageNumber} type="button" onClick={() => setPage(pageNumber)} aria-current={currentPage === pageNumber ? "page" : undefined} className={`size-9 rounded-lg border text-sm ${currentPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"}`}>
