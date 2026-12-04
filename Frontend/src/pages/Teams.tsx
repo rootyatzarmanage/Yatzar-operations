@@ -101,6 +101,7 @@ const fieldGroups: {
         label: "Employee type",
         required: true,
         options: ["Full-time", "Part-time", "Contract", "Intern"],
+        searchable: false,
       },
       {
         name: "date_of_birth",
@@ -220,6 +221,7 @@ const fieldGroups: {
         label: "Department",
         required: true,
         options: [],
+        searchable: false,
       },
       {
         name: "designation",
@@ -230,6 +232,7 @@ const fieldGroups: {
         name: "reporting_manager",
         label: "Reporting manager",
         options: [],
+        searchable: false,
       },
       {
         name: "work_location",
@@ -353,6 +356,7 @@ const fieldGroups: {
       {
         name: "workspace_ids",
         label: "Workspace",
+        searchable: false,
         type: "multi-select",
       },
       {
@@ -575,7 +579,6 @@ function FieldControl({
 }) {
   const [isDragging, setIsDragging] = useState(false);
   const [isWorkspaceMenuOpen, setIsWorkspaceMenuOpen] = useState(false);
-  const [workspaceQuery, setWorkspaceQuery] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [photoPreviewError, setPhotoPreviewError] = useState(false);
   const workspaceWrapperRef = useRef<HTMLDivElement>(null);
@@ -613,9 +616,6 @@ function FieldControl({
 
   if (field.type === "multi-select") {
     const selectedIds = new Set(value.split(",").filter(Boolean));
-    const filteredWorkspaces = workspaceOptions.filter((workspace) =>
-      workspace.name.toLowerCase().includes(workspaceQuery.toLowerCase()),
-    );
     const selectedNames = workspaceOptions
       .filter((workspace) => selectedIds.has(workspace.id))
       .map((workspace) => workspace.name);
@@ -650,16 +650,9 @@ function FieldControl({
                   : undefined;
               })()}
             >
-              <input
-                value={workspaceQuery}
-                onChange={(event) => setWorkspaceQuery(event.target.value)}
-                className={`${inputClass} h-9`}
-                placeholder="Search workspaces"
-                autoFocus
-              />
-              <div className="mt-1 max-h-52 overflow-y-auto">
-                {filteredWorkspaces.length ? (
-                  filteredWorkspaces.map((workspace) => (
+              <div className="max-h-52 overflow-y-auto">
+                {workspaceOptions.length ? (
+                  workspaceOptions.map((workspace) => (
                     <label
                       key={workspace.id}
                       className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5"
