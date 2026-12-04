@@ -103,7 +103,10 @@ const bdr = "border-gray-200 dark:border-gray-700";
 /* ---------------------------------------------------------------- helpers */
 const pad = (n: number) => String(n).padStart(2, "0");
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const minutesOf = (v: string) => Number(v.slice(11, 13)) * 60 + Number(v.slice(14, 16));
+const minutesOf = (v: string) => {
+  const date = new Date(v);
+  return date.getHours() * 60 + date.getMinutes();
+};
 const t12 = (hhmm: string) => {
   const [h, m] = hhmm.split(":").map(Number);
   return `${h % 12 || 12}:${pad(m)} ${h < 12 ? "AM" : "PM"}`;
@@ -270,8 +273,8 @@ export default function Calendar() {
         k: "meetings",
         id: m.id,
         t: m.title,
-        s: m.starts_at.slice(0, 10),
-        e: (m.ends_at || m.starts_at).slice(0, 10),
+        s: ymd(new Date(m.starts_at)),
+        e: ymd(new Date(m.ends_at || m.starts_at)),
         y: "Meeting",
         tf: m.starts_at,
         tt: m.ends_at,
@@ -284,12 +287,13 @@ export default function Calendar() {
     });
     if (canViewCalls) calls.forEach((c) => {
       if (!c.call_start_time) return;
+      const callDate = ymd(new Date(c.call_start_time));
       out.push({
         k: "calls",
         id: c.id,
         t: c.subject,
-        s: c.call_start_time.slice(0, 10),
-        e: c.call_start_time.slice(0, 10),
+        s: callDate,
+        e: callDate,
         y: "Call",
         tf: c.call_start_time,
         du: (c.duration_minutes ?? 0) + (c.duration_seconds ?? 0) / 60,
@@ -726,8 +730,10 @@ export default function Calendar() {
       .filter((e) => e.s <= k && k <= e.e)
       .forEach((e) => {
         if (e.tf && !e.ad) {
-          const a = e.tf.slice(0, 10) === k ? minutesOf(e.tf) : 0;
-          let z = e.tt ? (e.tt.slice(0, 10) === k ? minutesOf(e.tt) : 1440) : Math.min(1440, minutesOf(e.tf) + (e.du || 30));
+          const startsOnDay = ymd(new Date(e.tf)) === k;
+          const endsOnDay = e.tt ? ymd(new Date(e.tt)) === k : startsOnDay;
+          const a = startsOnDay ? minutesOf(e.tf) : 0;
+          let z = e.tt ? (endsOnDay ? minutesOf(e.tt) : 1440) : Math.min(1440, minutesOf(e.tf) + (e.du || 30));
           if (z <= a) z = Math.min(1440, a + 30);
           tm.push({ ...e, a, z, c: 0, w: 1 });
         } else allDay.push(e);

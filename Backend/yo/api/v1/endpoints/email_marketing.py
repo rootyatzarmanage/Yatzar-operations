@@ -16,6 +16,7 @@ from yo.repositories.email_marketing import EmailMarketingRepository
 from yo.services.email_marketing import EmailMarketingService
 from yo.services.role import RoleService
 from yo.services.email_images import EmailImageService
+from yo.services.workspace import WorkspaceService
 
 from yo.schemas.requests.email_marketing import (
     EmailMarketingCreateRequest,
@@ -41,26 +42,38 @@ router = APIRouter(
 )
 
 @router.get("/images", response_model=SuccessResponse[list[dict[str, str]]])
-async def list_email_images(session: DatabaseSession, current_user: CurrentUser):
+async def list_email_images(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    workspace_id: UUID = Query(...),
+):
     await RoleService(session).check_permission(current_user, "emailMarketing", "view")
-    return SuccessResponse(data=await EmailImageService(current_user.id).list_images())
+    await WorkspaceService(session).ensure_access(current_user.id, workspace_id)
+    return SuccessResponse(data=await EmailImageService(workspace_id).list_images())
 
 
 @router.post("/images", status_code=status.HTTP_201_CREATED)
 async def upload_email_image(
     session: DatabaseSession,
     current_user: CurrentUser,
+    workspace_id: UUID = Query(...),
     file: UploadFile = File(...),
 ):
     await RoleService(session).check_permission(current_user, "emailMarketing", "create")
+    await WorkspaceService(session).ensure_access(current_user.id, workspace_id)
     return SuccessResponse(
         message="Image uploaded successfully",
-        data=await EmailImageService(current_user.id).upload(file),
+        data=await EmailImageService(workspace_id).upload(file),
     )
 
 
 @router.delete("/images/{filename}")
-async def delete_email_image(filename: str, session: DatabaseSession, current_user: CurrentUser):
+async def delete_email_image(
+    filename: str,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    workspace_id: UUID = Query(...),
+):
     roles = RoleService(session)
     try:
         await roles.check_permission(current_user, "emailMarketing", "delete")
@@ -68,7 +81,8 @@ async def delete_email_image(filename: str, session: DatabaseSession, current_us
         if error.status_code != 403:
             raise
         await roles.check_permission(current_user, "emailMarketing", "create")
-    await EmailImageService(current_user.id).delete(filename)
+    await WorkspaceService(session).ensure_access(current_user.id, workspace_id)
+    await EmailImageService(workspace_id).delete(filename)
     return SuccessResponse(message="Image deleted successfully", data={"deleted": filename})
 
 TRANSPARENT_GIF = base64.b64decode(

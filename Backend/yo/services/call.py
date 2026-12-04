@@ -103,6 +103,8 @@ class CallService:
             self.user_id, self.repository.workspace_id,
         )
         call = await self.get_call(call_id, user_id)
+        if call.created_by != user_id:
+            raise HTTPException(403, "Only the call owner can edit call details.")
         values = payload.model_dump(exclude_unset=True)
 
         if values.get("contact_id") is not None:
@@ -122,6 +124,8 @@ class CallService:
             self.user_id, self.repository.workspace_id,
         )
         call = await self.get_call(call_id, user_id)
+        if call.created_by != user_id:
+            raise HTTPException(403, "Only the call owner can delete this call.")
         await self.repository.soft_delete_call(call, user_id)
         call.next_reminder_at = None
         await self.repository.session.flush()

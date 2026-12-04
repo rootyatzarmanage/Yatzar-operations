@@ -31,6 +31,7 @@ from yo.models.meeting import Meeting
 from yo.models.task import Task
 from yo.models.tag import Tag
 from yo.models.user import User
+from yo.models.user import user_workspaces
 from yo.models.workspace import Workspace
 from yo.repositories.email_marketing import EmailMarketingRepository
 from yo.repositories.workspace import WorkspaceRepository
@@ -355,12 +356,25 @@ async def process_reminder(model, source_id=None, session=None, settings_row=Non
         if owner_email:
             recipients.append((owner_email, source.created_by))
         if "email" in source.participants_reminder.lower():
-            ids = [UUID(p["id"]) for p in source.participants if p.get("id")]
+            contact_ids = [UUID(p["id"]) for p in source.participants if p.get("id") and p.get("type") != "team"]
+            team_ids = [UUID(p["id"]) for p in source.participants if p.get("id") and p.get("type") == "team"]
             contacts = await session.scalars(select(Contact).where(
-                Contact.id.in_(ids), Contact.workspace_id == source.workspace_id,
+                Contact.id.in_(contact_ids), Contact.workspace_id == source.workspace_id,
                 Contact.deleted_at.is_(None), Contact.email_opt_out.is_(False), Contact.email.is_not(None),
-            )) if ids else []
+            )) if contact_ids else []
             recipients.extend((contact.email.strip(), None) for contact in contacts if contact.email and contact.email.strip())
+            if team_ids and source.workspace_id:
+                team_users = await session.scalars(select(User).join(
+                    user_workspaces, user_workspaces.c.user_id == User.id,
+                ).where(
+                    User.id.in_(team_ids), user_workspaces.c.workspace_id == source.workspace_id,
+                    User.is_active.is_(True), User.deleted_at.is_(None), User.email.is_not(None),
+                ))
+                recipients.extend((team_user.email.strip(), team_user.id) for team_user in team_users if team_user.email and team_user.email.strip())
+            unique_recipients = {}
+            for email, user_id in recipients:
+                unique_recipients.setdefault(email.strip().lower(), (email.strip(), user_id))
+            recipients = list(unique_recipients.values())
         location = source.location if (source.venue or "").lower() in {"in-office", "in office", "office"} else ""
         meeting_link = source.meeting_link if (source.venue or "").lower() not in {"in-office", "in office", "office"} else ""
         await send_activity_reminders(session, source, "meeting_reminder", "meetings", title,

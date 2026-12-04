@@ -11,7 +11,7 @@ MeetingProvider = Literal["Google Meet", "Zoom", "Microsoft Teams", "Webex", "Sk
 
 class MeetingParticipantRequest(BaseModel):
     id: UUID
-    type: Literal["contact", "lead", "customer"]
+    type: Literal["contact", "lead", "customer", "team"]
 
 class MeetingCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -32,6 +32,7 @@ class MeetingCreateRequest(BaseModel):
     location: str | None = None
     meeting_provider: MeetingProvider | None = None
     meeting_link: str | None = Field(default=None, max_length=1000)
+    meeting_provider_id: str | None = Field(default=None, max_length=255)
     all_day: bool = False
     starts_at: datetime
     ends_at: datetime

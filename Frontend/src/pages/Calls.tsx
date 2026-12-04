@@ -18,7 +18,7 @@ import { useLocation, useNavigate } from "react-router";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
-import { Eye } from "lucide-react";
+import { Eye, Pencil } from "lucide-react";
 
 type CallType = "Outbound" | "Inbound" | "Missed";
 type CallStatus = "Completed" | "Scheduled" | "Missed";
@@ -39,6 +39,7 @@ type Call = {
   owner: string;
   assignedToId: string;
   assignedTo: string;
+  createdBy?: string | null;
   voiceRecording: string;
   reminder: string;
   purpose: string;
@@ -73,13 +74,24 @@ function nowLocal() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function toLocalDateTime(value: string) {
+  if (!value) return "";
+  if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return value.slice(0, 16);
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value.slice(0, 16);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function toApiDateTime(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toISOString();
+}
+
 function formatDateTime(value: string) {
   if (!value) return "—";
-  const [date, time = ""] = value.split("T");
-  const [y, m, d] = date.split("-");
-  const [h, min] = time.split(":").map(Number);
-  const suffix = h >= 12 ? "PM" : "AM";
-  return `${d}/${m}/${y} ${pad(h % 12 || 12)}:${pad(min)} ${suffix}`;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours() % 12 || 12)}:${pad(date.getMinutes())} ${date.getHours() >= 12 ? "PM" : "AM"}`;
 }
 
 function formatDuration(seconds: number | null) {
@@ -177,7 +189,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
       subject: call.subject,
       callType: call.call_type,
       status: call.call_status,
-      startTime: call.call_start_time.slice(0, 16),
+      startTime: toLocalDateTime(call.call_start_time),
       durationSeconds,
       account: call.related_to ?? "",
       contactId: call.contact_id,
@@ -185,12 +197,13 @@ export default function Calls({ embed }: EmbedProps = {}) {
       owner: workspaceMembers.find((member) => member.id === call.created_by)?.name ?? (call.created_by === user?.id ? callOwner : call.created_by ? "Unknown user" : callOwner),
       assignedToId: call.assigned_to ?? "",
       assignedTo: workspaceMembers.find((member) => member.id === call.assigned_to)?.name ?? (call.assigned_to === user?.id ? callOwner : ""),
+      createdBy: call.created_by,
       voiceRecording: call.voice_recording ?? "",
       reminder: call.reminder ?? "None",
       purpose: call.call_purpose?.startsWith("Other: ") ? "Other" : call.call_purpose ?? "-None-",
       agenda: call.call_agenda ?? "",
       description: call.follow_up ?? "",
-      followUpAt: call.follow_up_at ? new Date(call.follow_up_at).toISOString().slice(0, 16) : "",
+      followUpAt: call.follow_up_at ? toLocalDateTime(call.follow_up_at) : "",
     };
   }
 
@@ -225,6 +238,8 @@ export default function Calls({ embed }: EmbedProps = {}) {
   const isSchedule = view === "schedule";
   const isOutbound = isSchedule || form.callType === "Outbound";
   const selectedContact = contacts.find((c) => c.id === form.contactId);
+  const canEditCall = (call: Call) => canUpdate && call.createdBy === user?.id;
+  const canDeleteCall = (call: Call) => canDelete && call.createdBy === user?.id;
   const selectedName = selectedContact ? contactFullName(selectedContact) : "";
   const subjectValue = form.subjectEdited
     ? form.subject
@@ -245,14 +260,15 @@ export default function Calls({ embed }: EmbedProps = {}) {
   const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
   const start = (currentPage - 1) * entriesPerPage;
   const visible = filtered.slice(start, start + entriesPerPage);
-  const visibleIds = visible.map((call) => call.id);
+  const visibleIds = visible.filter(canDeleteCall).map((call) => call.id);
   const allSelected =
     visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
   const bulkDelete = async () => {
-    if (!canDelete || !selectedIds.length || !window.confirm(`Delete ${selectedIds.length} calls?`)) return;
+    const idsToDelete = selectedIds.filter((id) => calls.some((call) => call.id === id && canDeleteCall(call)));
+    if (!idsToDelete.length || !window.confirm(`Delete ${idsToDelete.length} calls?`)) return;
     try {
-      await Promise.all(selectedIds.map((id) => deleteCall(id)));
-      setCalls((current) => current.filter((call) => !selectedIds.includes(call.id)));
+      await Promise.all(idsToDelete.map((id) => deleteCall(id)));
+      setCalls((current) => current.filter((call) => !idsToDelete.includes(call.id)));
       setSelectedIds([]);
     } catch (error: unknown) {
       setApiError(error instanceof Error ? error.message : "Unable to delete calls.");
@@ -275,7 +291,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
   };
 
   const openEdit = (call: Call) => {
-    if (!canUpdate) return;
+    if (!canEditCall(call)) return;
     const secs = call.durationSeconds === null ? "" : String(call.durationSeconds % 60);
     setEditingId(call.id);
     setErrors({});
@@ -349,7 +365,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
         subject: subjectValue.trim() || defaultSubject(isSchedule ? "schedule" : "log", form.callType, selectedName),
         call_type: isSchedule ? "Outbound" : form.callType,
         call_status: isSchedule ? "Scheduled" : form.status,
-        call_start_time: form.startTime,
+        call_start_time: toApiDateTime(form.startTime),
         duration_minutes: durationSeconds === null ? null : Math.floor(durationSeconds / 60),
         duration_seconds: durationSeconds === null ? null : durationSeconds % 60,
         related_to: form.account.trim() || null,
@@ -357,7 +373,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
         call_purpose: isOutbound ? (form.purpose === "Other" ? `Other: ${form.otherPurpose.trim()}` : form.purpose) : "-None-",
         call_agenda: isOutbound ? form.agenda.trim() || null : null,
         follow_up: form.description.trim() || null,
-        follow_up_at: form.followUpAt ? new Date(form.followUpAt).toISOString() : null,
+        follow_up_at: form.followUpAt ? toApiDateTime(form.followUpAt) : null,
         reminder: isSchedule ? form.reminder : "None",
       };
       const savedApi = editingId
@@ -475,7 +491,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
             <table className="w-full min-w-[1000px] text-start">
               <thead className="border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/2">
                 <tr>
-                  {canDelete && <th className="w-12 px-5 py-3"><input type="checkbox" checked={allSelected} onChange={() => setSelectedIds((current) => allSelected ? current.filter((id) => !visibleIds.includes(id)) : [...new Set([...current, ...visibleIds])])} className="size-4 accent-brand-500" aria-label="Select all" /></th>}
+                  {canDelete && <th className="w-12 px-5 py-3"><input type="checkbox" checked={allSelected} onChange={() => setSelectedIds((current) => allSelected ? current.filter((id) => !visibleIds.includes(id)) : [...new Set([...current, ...visibleIds])])} className="size-4 accent-brand-500" aria-label="Select all owned calls" /></th>}
                   <th className={thClass}>Subject</th>
                   <th className={thClass}>Call type</th>
                   <th className={thClass}>Call start time</th>
@@ -490,7 +506,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
                 {visible.map((call) => (
                   <tr key={call.id} className="transition hover:bg-gray-50 dark:hover:bg-white/2">
-                    {canDelete && <td className="px-5 py-4"><input type="checkbox" checked={selectedIds.includes(call.id)} onChange={() => setSelectedIds((current) => current.includes(call.id) ? current.filter((id) => id !== call.id) : [...current, call.id])} className="size-4 accent-brand-500" aria-label={`Select ${call.subject}`} /></td>}
+                    {canDelete && <td className="px-5 py-4">{canDeleteCall(call) && <input type="checkbox" checked={selectedIds.includes(call.id)} onChange={() => setSelectedIds((current) => current.includes(call.id) ? current.filter((id) => id !== call.id) : [...current, call.id])} className="size-4 accent-brand-500" aria-label={`Select ${call.subject}`} />}</td>}
                     <td className="px-3 py-4 text-sm font-medium whitespace-nowrap text-gray-800 sm:px-5 dark:text-white/90">
                       {call.subject}
                       <span className={`ml-3 rounded-full px-2.5 py-1 text-xs font-normal ${statusBadge[call.status]}`}>{call.status}</span>
@@ -507,10 +523,10 @@ export default function Calls({ embed }: EmbedProps = {}) {
                         <button type="button" onClick={() => setSelectedCall(call)} title="View call" aria-label={`View ${call.subject}`} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">
                           <Eye size={16} />
                         </button>
-                        {canUpdate && <button type="button" onClick={() => openEdit(call)} title="Edit" aria-label="Edit" className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50">
+                        {canEditCall(call) && <button type="button" onClick={() => openEdit(call)} title="Edit" aria-label="Edit" className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17l-1 3Z" /><path d="m13.5 6.5 4 4" /></svg>
                         </button>}
-                        {canDelete && <button type="button" onClick={() => setDeleteId(call.id)} title="Delete" aria-label="Delete" className="rounded-md p-1.5 text-error-500 hover:bg-error-50">
+                        {canDeleteCall(call) && <button type="button" onClick={() => setDeleteId(call.id)} title="Delete" aria-label="Delete" className="rounded-md p-1.5 text-error-500 hover:bg-error-50">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 7h16" /><path d="M9 7V4h6v3" /><path d="M7 7l1 12h8l1-12" /><path d="M10 11v5M14 11v5" /></svg>
                         </button>}
                       </div>
@@ -798,12 +814,12 @@ export default function Calls({ embed }: EmbedProps = {}) {
 
       {selectedCall && (
         <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-gray-900/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedCall(null); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="call-details-title" className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl dark:bg-gray-dark sm:p-8">
-            <div className="flex items-start justify-between gap-4">
+          <section role="dialog" aria-modal="true" aria-labelledby="call-details-title" className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-dark">
+            <div className="flex items-start justify-between gap-4 border-b border-gray-200 px-6 py-5 dark:border-gray-700 sm:px-8">
               <div><h2 id="call-details-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">{selectedCall.subject}</h2><p className="mt-2 text-sm text-gray-500">{formatDateTime(selectedCall.startTime)}</p></div>
-              <button type="button" aria-label="Close call details" onClick={() => setSelectedCall(null)} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">×</button>
+              <div className="flex items-center gap-2">{canEditCall(selectedCall) && <button type="button" aria-label="Edit call" title="Edit call" onClick={() => { const call = selectedCall; setSelectedCall(null); openEdit(call); }} className="rounded-lg border border-gray-200 p-2 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/10"><Pencil size={18} /></button>}<button type="button" aria-label="Close call details" onClick={() => setSelectedCall(null)} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">×</button></div>
             </div>
-            <div className="mt-6 grid gap-x-8 gap-y-4 rounded-xl bg-gray-50 p-5 text-sm leading-6 dark:bg-white/5 sm:grid-cols-2">
+            <div className="p-6 sm:p-8"><h3 className="mb-4 border-b border-gray-200 pb-3 text-sm font-semibold text-gray-700 dark:border-gray-700 dark:text-gray-200">Information</h3><div className="grid gap-x-8 gap-y-4 rounded-xl bg-gray-50 p-5 text-sm leading-6 dark:bg-white/5 sm:grid-cols-2">
               <p><b>Status:</b> {selectedCall.status}</p><p><b>Call type:</b> {selectedCall.callType}</p>
               <p><b>Contact:</b> {selectedCall.contactName || "—"}</p><p><b>Call owner:</b> {selectedCall.owner || "—"}</p>
               <p><b>Assigned to:</b> {selectedCall.assignedTo || "—"}</p><p><b>Duration:</b> {formatDuration(selectedCall.durationSeconds)}</p>
@@ -812,8 +828,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
               <p className="sm:col-span-2"><b>Agenda:</b> {selectedCall.agenda || "—"}</p>
               <p className="sm:col-span-2 whitespace-pre-wrap"><b>Description:</b> {selectedCall.description || "—"}</p>
               {selectedCall.voiceRecording && <p className="sm:col-span-2"><b>Recording:</b> <a href={selectedCall.voiceRecording} target="_blank" rel="noreferrer" className="text-brand-500 underline">Open recording</a></p>}
-            </div>
-            <div className="mt-8 flex justify-end"><button type="button" onClick={() => setSelectedCall(null)} className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm dark:border-gray-700">Close</button></div>
+            </div></div>
           </section>
         </div>
       )}

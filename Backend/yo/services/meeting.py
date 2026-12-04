@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import HTTPException
+from starlette.concurrency import run_in_threadpool
 
 from yo.core.exceptions import AppException
 from yo.services.workspace import WorkspaceService
@@ -15,6 +16,8 @@ from yo.schemas.requests.meeting import (
 )
 from yo.core.reminders import refresh_next_reminder_at
 from yo.core.mail_worker_notify import notify_mail_worker
+from yo.core.microsoft_teams import create_online_meeting, get_online_meeting, update_online_meeting
+from yo.services.meeting_provider import get_teams_access_token
 
 
 class MeetingService:
@@ -26,7 +29,7 @@ class MeetingService:
         await WorkspaceService(self.repository.session).ensure_access(
             self.user_id, self.repository.workspace_id,
         )
-        meeting = await self.repository.get_meeting(meeting_id)
+        meeting = await self.repository.get_meeting(meeting_id, self.user_id)
 
         if meeting is None:
             raise HTTPException(404, "Meeting not found.")
@@ -82,6 +85,28 @@ class MeetingService:
         values["created_by"] = user_id
         values["updated_by"] = user_id
 
+        if (values.get("venue") or "").strip().lower() == "online" and values.get("meeting_provider") == "Microsoft Teams":
+            requested_provider_id = values.pop("meeting_provider_id", None)
+            access_token, provider_connection = await get_teams_access_token(self.repository.session, user_id)
+            if requested_provider_id:
+                provider_meeting = await run_in_threadpool(get_online_meeting, access_token, requested_provider_id)
+                provider_id = provider_meeting["id"]
+                meeting_link = provider_meeting["joinWebUrl"]
+                await run_in_threadpool(
+                    update_online_meeting,
+                    access_token, provider_id, values["title"], values["starts_at"], values["ends_at"],
+                )
+            else:
+                provider_id, meeting_link = await run_in_threadpool(
+                    create_online_meeting,
+                    access_token, values["title"], values["starts_at"], values["ends_at"],
+                )
+            values["meeting_provider_id"] = provider_id
+            values["meeting_provider_user_id"] = provider_connection.provider_user_id
+            values["meeting_link"] = meeting_link
+        else:
+            values.pop("meeting_provider_id", None)
+
         meeting = await self.repository.create_meeting(values)
         await refresh_next_reminder_at(self.repository.session, meeting)
         return meeting
@@ -96,6 +121,8 @@ class MeetingService:
             self.user_id, self.repository.workspace_id,
         )
         meeting = await self.get_meeting(meeting_id)
+        if meeting.created_by != user_id:
+            raise HTTPException(403, "Only the meeting owner can edit meeting details.")
 
         values = payload.model_dump(exclude_unset=True)
 
@@ -108,6 +135,8 @@ class MeetingService:
         elif "venue" in values or "meeting_provider" in values or "meeting_link" in values:
             values["meeting_provider"] = None
             values["meeting_link"] = None
+            values["meeting_provider_id"] = None
+            values["meeting_provider_user_id"] = None
 
         self._validate_schedule(starts_at, ends_at)
         if values.get("assigned_to") is not None:
@@ -122,6 +151,50 @@ class MeetingService:
         values["updated_by"] = user_id
         values["updated_at"] = datetime.now(timezone.utc)
 
+        provider = values.get("meeting_provider", meeting.meeting_provider)
+        if (venue or "").strip().lower() == "online" and provider == "Microsoft Teams":
+            if meeting.meeting_provider_id:
+                if any(key in values for key in ("title", "starts_at", "ends_at")):
+                    access_token, provider_connection = await get_teams_access_token(self.repository.session, user_id)
+                    if meeting.meeting_provider_user_id and provider_connection.provider_user_id != meeting.meeting_provider_user_id:
+                        raise AppException("This meeting belongs to a different Microsoft account. Reconnect the original account to edit its Teams link.", 409)
+                    if meeting.meeting_provider_user_id:
+                        await run_in_threadpool(
+                            update_online_meeting,
+                            access_token,
+                            meeting.meeting_provider_id,
+                            values.get("title", meeting.title), starts_at, ends_at,
+                        )
+                        values["meeting_link"] = meeting.meeting_link
+                        values["meeting_provider_id"] = meeting.meeting_provider_id
+                        values["meeting_provider_user_id"] = meeting.meeting_provider_user_id
+                    else:
+                        provider_id, meeting_link = await run_in_threadpool(
+                            create_online_meeting,
+                            access_token,
+                            values.get("title", meeting.title), starts_at, ends_at,
+                        )
+                        values["meeting_provider_id"] = provider_id
+                        values["meeting_provider_user_id"] = provider_connection.provider_user_id
+                        values["meeting_link"] = meeting_link
+                else:
+                    values["meeting_link"] = meeting.meeting_link
+                    values["meeting_provider_id"] = meeting.meeting_provider_id
+                    values["meeting_provider_user_id"] = meeting.meeting_provider_user_id
+            else:
+                access_token, provider_connection = await get_teams_access_token(self.repository.session, user_id)
+                provider_id, meeting_link = await run_in_threadpool(
+                    create_online_meeting,
+                    access_token,
+                    values.get("title", meeting.title), starts_at, ends_at,
+                )
+                values["meeting_provider_id"] = provider_id
+                values["meeting_provider_user_id"] = provider_connection.provider_user_id
+                values["meeting_link"] = meeting_link
+        elif provider != "Microsoft Teams" and "meeting_provider" in values:
+            values["meeting_provider_id"] = None
+            values["meeting_provider_user_id"] = None
+
         meeting = await self.repository.update_meeting(meeting, values)
         await refresh_next_reminder_at(self.repository.session, meeting)
         return meeting
@@ -135,6 +208,8 @@ class MeetingService:
             self.user_id, self.repository.workspace_id,
         )
         meeting = await self.get_meeting(meeting_id)
+        if meeting.created_by != user_id:
+            raise HTTPException(403, "Only the meeting owner can delete this meeting.")
         await self.repository.soft_delete_meeting(meeting, user_id)
         meeting.next_reminder_at = None
         await self.repository.session.flush()
@@ -148,6 +223,11 @@ class MeetingService:
     async def _validate_participants(self, participants) -> None:
         repository = ContactRepository(self.repository.session)
         for participant in participants:
+            if participant.type == "team":
+                await validate_assignee(
+                    self.repository.session, participant.id, self.repository.workspace_id,
+                )
+                continue
             contact = await repository.get_detail(participant.id, self.user_id)
             if (
                 contact is None or contact.workspace_id != self.repository.workspace_id

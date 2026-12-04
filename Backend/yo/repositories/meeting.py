@@ -16,20 +16,30 @@ class MeetingRepository(BaseRepository):
         super().__init__(Meeting, session)
         self.workspace_id = workspace_id
 
-    async def get_meeting(self, meeting_id: uuid.UUID) -> Meeting | None:
+    async def get_meeting(self, meeting_id: uuid.UUID, user_id: uuid.UUID) -> Meeting | None:
         result = await self.session.execute(
             select(Meeting).where(
                 Meeting.id == meeting_id,
+                self.user_can_access(user_id),
                 Meeting.deleted_at.is_(None),
                 Meeting.workspace_id == self.workspace_id,
             )
         )
         return result.scalar_one_or_none()
 
+    @staticmethod
+    def user_can_access(user_id: uuid.UUID):
+        return or_(
+            Meeting.created_by == user_id,
+            Meeting.assigned_to == user_id,
+            Meeting.participants.contains([{"id": str(user_id), "type": "team"}]),
+        )
+
     async def list_meetings(self, user_id: uuid.UUID, search: str | None = None,page: int = 1,per_page: int = 5) -> dict:
         conditions = [
             Meeting.deleted_at.is_(None),
             WorkspaceRepository.scope_condition(Meeting.workspace_id, user_id, self.workspace_id),
+            self.user_can_access(user_id),
         ]
 
         term = ilike_pattern(search)

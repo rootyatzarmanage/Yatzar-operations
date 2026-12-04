@@ -26,6 +26,8 @@ class Meeting(Base):
     location: Mapped[str | None] = mapped_column(String(500), nullable=True)
     meeting_provider: Mapped[str | None] = mapped_column(String(50), nullable=True)
     meeting_link: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    meeting_provider_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    meeting_provider_user_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     all_day: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     next_reminder_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
