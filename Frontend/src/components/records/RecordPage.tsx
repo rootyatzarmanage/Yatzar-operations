@@ -704,6 +704,23 @@ export default function RecordPage<T extends StoredRecord>({
           </div>
 
           <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+            <label className="flex shrink-0 items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+              Show
+              <select
+                value={entriesPerPage}
+                onChange={(event) => {
+                  setEntriesPerPage(Number(event.target.value));
+                  setPage(1);
+                }}
+                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
+              >
+                {[5, 10, 25, 50].map((size) => (
+                  <option key={size} value={size}>{size}</option>
+                ))}
+              </select>
+              entries
+            </label>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
             <div className="relative w-full sm:max-w-xs">
               <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 text-gray-400">⌕</span>
               <input
@@ -771,6 +788,7 @@ export default function RecordPage<T extends StoredRecord>({
                   <button type="button" onClick={() => setSortState(null)} className="w-full border-t border-gray-200 px-4 py-2.5 text-start text-sm text-gray-500 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-white/5">Clear sort</button>
                 </div>
               )}
+            </div>
             </div>
           </div>
 
@@ -861,22 +879,6 @@ export default function RecordPage<T extends StoredRecord>({
               {canDelete && <span>{selectedCount} selected</span>}
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-                Show
-                <select
-                  value={entriesPerPage}
-                  onChange={(event) => {
-                    setEntriesPerPage(Number(event.target.value));
-                    setPage(1);
-                  }}
-                  className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
-                >
-                  {[5, 10, 25, 50].map((size) => (
-                    <option key={size} value={size}>{size}</option>
-                  ))}
-                </select>
-                entries
-              </label>
               <button type="button" disabled={currentPage === 1} onClick={() => setPage((c) => Math.max(1, c - 1))} className="h-9 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-600 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-800 dark:bg-transparent dark:text-gray-300">
                 Previous
               </button>
