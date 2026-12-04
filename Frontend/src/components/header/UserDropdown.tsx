@@ -9,6 +9,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { useNavigate } from "react-router";
 import { API_BASE } from "@/api/client";
+import { UserRound } from "lucide-react";
 
 function getProfilePhotoUrl(photo: string | null | undefined) {
   if (!photo) return "/images/user/owner.png";
@@ -106,7 +107,23 @@ export default function UserDropdown() {
           </span>
         </div>
 
-<ul className="flex flex-col gap-1">
+        <ul className="mt-2 flex flex-col gap-1 border-t border-gray-200 pt-2 dark:border-gray-800">
+          <li>
+            <button
+              type="button"
+              onClick={() => {
+                closeDropdown();
+                navigate("/profile");
+              }}
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-start text-theme-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-white/5 dark:hover:text-white"
+            >
+              <UserRound size={18} aria-hidden="true" />
+              <span>Edit profile</span>
+            </button>
+          </li>
+          <li>
+            <div className="my-1 border-t border-gray-200 dark:border-gray-800" />
+          </li>
           <li className="relative" ref={subDropdownRef}>
             <button
               type="button"

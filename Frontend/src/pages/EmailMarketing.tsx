@@ -255,6 +255,23 @@ function EmailListModal({
             ))}
           </div>
 
+          <div className="mb-4 flex items-center">
+            <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+              Show
+              <select
+                value={perPage}
+                onChange={(event) => {
+                  setPerPage(Number(event.target.value));
+                  setPage(1);
+                }}
+                className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 dark:border-gray-800 dark:bg-gray-900"
+              >
+                {[5, 10, 25, 50].map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
+              entries
+            </label>
+          </div>
+
           <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800">
             <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-800">
               <thead className="bg-gray-50 dark:bg-white/[0.03]">
@@ -328,25 +345,6 @@ function EmailListModal({
         </div>
 
         <footer className="flex items-center justify-between border-t border-gray-200 px-6 py-4 dark:border-gray-800">
-          <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-              Show
-              <select
-                value={perPage}
-                onChange={(event) => {
-                  setPerPage(Number(event.target.value));
-                  setPage(1);
-                }}
-                className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 dark:border-gray-800 dark:bg-gray-900"
-              >
-                {[5, 10, 25, 50].map((size) => (
-                  <option key={size} value={size}>
-                    {size}
-                  </option>
-                ))}
-              </select>
-              entries
-            </label>
-
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
@@ -527,6 +525,22 @@ function ReportCampaignModal({
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-sm font-semibold text-gray-800 dark:text-white/90">Recipient activity</h3>
           </div>
+          <div className="mb-3 flex items-center">
+            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+              Show
+              <select
+                value={recipientsPerPage}
+                onChange={(event) => {
+                  setRecipientsPerPage(Number(event.target.value));
+                  setRecipientsPage(1);
+                }}
+                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
+              >
+                {[5, 10, 25, 50].map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
+              entries
+            </label>
+          </div>
           <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
             <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-800">
               <thead className="bg-gray-50 dark:bg-white/[0.03]">
@@ -555,22 +569,6 @@ function ReportCampaignModal({
               {Math.min(currentRecipientsPage * recipientsPerPage, recipients.length)} of {recipients.length}
             </span>
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-                Show
-                <select
-                  value={recipientsPerPage}
-                  onChange={(event) => {
-                    setRecipientsPerPage(Number(event.target.value));
-                    setRecipientsPage(1);
-                  }}
-                  className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
-                >
-                  {[5, 10, 25, 50].map((size) => (
-                    <option key={size} value={size}>{size}</option>
-                  ))}
-                </select>
-                entries
-              </label>
               <button
                 type="button"
                 disabled={currentRecipientsPage === 1}
@@ -963,6 +961,20 @@ export default function EmailMarketing() {
           {/* Search / Entries */}
 
           <div className="flex flex-col gap-3 border-b border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 dark:border-gray-800">
+            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+              Show
+              <select
+                value={entriesPerPage}
+                onChange={(event) => {
+                  setEntriesPerPage(Number(event.target.value));
+                  setPage(1);
+                }}
+                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
+              >
+                {[5, 10, 25, 50].map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
+              entries
+            </label>
             <div className="relative w-full sm:max-w-xs">
               <Search
                 size={16}
@@ -1180,22 +1192,6 @@ export default function EmailMarketing() {
             </span>
 
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-                Show
-                <select
-                  value={entriesPerPage}
-                  onChange={(event) => {
-                    setEntriesPerPage(Number(event.target.value));
-                    setPage(1);
-                  }}
-                  className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 outline-none dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-300"
-                >
-                  {[5, 10, 25, 50].map((size) => (
-                    <option key={size} value={size}>{size}</option>
-                  ))}
-                </select>
-                entries
-              </label>
               <button
                 type="button"
                 disabled={currentPage === 1}

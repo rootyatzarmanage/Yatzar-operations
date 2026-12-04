@@ -5,7 +5,9 @@ export type ContactFields = {
   workspace: string;
   secondaryEmail: string;
   homePhone: string;
+  homePhoneCountryCode: string;
   mobile: string;
+  mobileCountryCode: string;
   dateOfBirth: string;
   emailOptOut: boolean;
   description: string;
@@ -13,8 +15,11 @@ export type ContactFields = {
   lastName: string;
   company: string;
   email: string;
+  linkedinUrl: string;
+  phoneCountryCode: string;
   phone: string;
   otherPhone: string;
+  otherPhoneCountryCode: string;
   department: string;
   leadSource: string;
   tagId: string;
@@ -43,7 +48,9 @@ export type ContactPayload = {
   workspace_id?: string | null;
   secondary_email: string | null;
   home_phone: string | null;
+  home_phone_country_code: string | null;
   mobile: string | null;
+  mobile_country_code: string | null;
   date_of_birth: string | null;
   email_opt_out: boolean;
   description: string | null;
@@ -51,8 +58,11 @@ export type ContactPayload = {
   last_name: string | null;
   company: string | null;
   email: string | null;
+  linkedin_url: string | null;
+  phone_country_code: string | null;
   phone: string | null;
   other_phone: string | null;
+  other_phone_country_code: string | null;
   department: string | null;
   lead_source: string | null;
   tag_id: string | null;
@@ -108,7 +118,9 @@ export function toContactPayload(fields: ContactFields): ContactPayload {
   return {
     secondary_email: nullable(fields.secondaryEmail),
     home_phone: nullable(fields.homePhone),
+    home_phone_country_code: nullable(fields.homePhoneCountryCode),
     mobile: nullable(fields.mobile),
+    mobile_country_code: nullable(fields.mobileCountryCode),
     date_of_birth: nullable(fields.dateOfBirth),
     email_opt_out: fields.emailOptOut,
     description: nullable(fields.description),
@@ -116,8 +128,11 @@ export function toContactPayload(fields: ContactFields): ContactPayload {
     last_name: nullable(fields.lastName),
     company: nullable(fields.company),
     email: nullable(fields.email),
+    linkedin_url: nullable(fields.linkedinUrl),
+    phone_country_code: nullable(fields.phoneCountryCode),
     phone: fields.phone.trim(),
     other_phone: nullable(fields.otherPhone),
+    other_phone_country_code: nullable(fields.otherPhoneCountryCode),
     department: nullable(fields.department),
     lead_source: nullable(fields.leadSource),
     tag_id: nullable(fields.tagId),

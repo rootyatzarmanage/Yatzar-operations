@@ -2,7 +2,8 @@ import type { RecordValues, StoredRecord } from "@/storage/localStore";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import RecordView from "@/components/records/RecordView";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useLocation, useNavigate } from "react-router";
 import type { EmbedConfig } from "@/components/records/embed";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { hasPermission, useAuth } from "@/context/AuthContext";
@@ -111,6 +112,13 @@ const headerClass =
   "px-3 py-3 text-start text-xs font-medium tracking-wide whitespace-nowrap text-gray-500 uppercase sm:px-5 dark:text-gray-400";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const phoneCountryCodeFieldByNumber: Record<string, string> = {
+  phone: "phoneCountryCode",
+  otherPhone: "otherPhoneCountryCode",
+  homePhone: "homePhoneCountryCode",
+  mobile: "mobileCountryCode",
+  fax: "faxCountryCode",
+};
 
 export function validateCoordinate(
   min: number,
@@ -153,6 +161,8 @@ export default function RecordPage<T extends StoredRecord>({
   embed,
 }: Props<T>) {
   const { currentWorkspace } = useWorkspace();
+  const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const canCreate = hasPermission(user, permissionMenu, "create");
   const canUpdate = hasPermission(user, permissionMenu, "update");
@@ -277,7 +287,7 @@ export default function RecordPage<T extends StoredRecord>({
     setShowForm(true);
   };
 
-  const openEdit = (record: T) => {
+  const openEdit = useCallback((record: T) => {
     if (!canUpdate) return;
     setViewing(false);
     setNotice("");
@@ -294,7 +304,18 @@ export default function RecordPage<T extends StoredRecord>({
     setErrors({});
     setFormError("");
     setShowForm(true);
-  };
+  }, [allFields, canUpdate, defaults]);
+
+  const handledTagMemberEditId = useRef<string | null>(null);
+  useEffect(() => {
+    const requestedId = (location.state as { tagMemberEditId?: unknown } | null)?.tagMemberEditId;
+    if (typeof requestedId !== "string" || handledTagMemberEditId.current === requestedId) return;
+    const record = records.find((item) => item.id === requestedId);
+    if (!record) return;
+    handledTagMemberEditId.current = requestedId;
+    openEdit(record);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.pathname, location.state, navigate, openEdit, records]);
 
   const openView = (record: T) => {
     setNotice("");
@@ -393,15 +414,24 @@ export default function RecordPage<T extends StoredRecord>({
     sections.map((section) => ({
       title: section.title,
       subtitle: section.subtitle,
-      items: section.fields.map((f) => ({
-        label: f.label,
+      items: section.fields.filter((f) => ![
+        "phoneCountryCode", "otherPhoneCountryCode", "homePhoneCountryCode",
+        "mobileCountryCode", "faxCountryCode",
+      ].includes(f.key) && (f.key !== "linkedinUrl" || String(record[f.key] ?? "").trim())).map((f) => ({
+        label: f.key === "linkedinUrl" ? "LinkedIn" : f.label,
         value: f.type === "checkbox"
           ? (record[f.key] ? "Yes" : "No")
           : f.type === "purchased-products"
             ? readPurchasedProducts(String(record[f.key] ?? "[]"))
                 .map((product) => `${product.name || "Unnamed product"} × ${product.quantity}${product.purchased_on ? ` (${product.purchased_on})` : ""}`)
                 .join(", ")
-            : String(record[f.key] ?? ""),
+            : ["phone", "otherPhone", "homePhone", "mobile", "fax"].includes(f.key)
+              ? [
+                  String(record[phoneCountryCodeFieldByNumber[f.key]] ?? "").trim(),
+                  String(record[f.key] ?? "").trim(),
+                ].filter(Boolean).join(" ")
+              : String(record[f.key] ?? ""),
+        link: f.key === "linkedinUrl",
       })),
     }));
 
@@ -704,6 +734,23 @@ export default function RecordPage<T extends StoredRecord>({
           </div>
 
           <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+            <label className="flex shrink-0 items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+              Show
+              <select
+                value={entriesPerPage}
+                onChange={(event) => {
+                  setEntriesPerPage(Number(event.target.value));
+                  setPage(1);
+                }}
+                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
+              >
+                {[5, 10, 25, 50].map((size) => (
+                  <option key={size} value={size}>{size}</option>
+                ))}
+              </select>
+              entries
+            </label>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
             <div className="relative w-full sm:max-w-xs">
               <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 text-gray-400">⌕</span>
               <input
@@ -771,6 +818,7 @@ export default function RecordPage<T extends StoredRecord>({
                   <button type="button" onClick={() => setSortState(null)} className="w-full border-t border-gray-200 px-4 py-2.5 text-start text-sm text-gray-500 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-white/5">Clear sort</button>
                 </div>
               )}
+            </div>
             </div>
           </div>
 
@@ -861,22 +909,6 @@ export default function RecordPage<T extends StoredRecord>({
               {canDelete && <span>{selectedCount} selected</span>}
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-                Show
-                <select
-                  value={entriesPerPage}
-                  onChange={(event) => {
-                    setEntriesPerPage(Number(event.target.value));
-                    setPage(1);
-                  }}
-                  className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
-                >
-                  {[5, 10, 25, 50].map((size) => (
-                    <option key={size} value={size}>{size}</option>
-                  ))}
-                </select>
-                entries
-              </label>
               <button type="button" disabled={currentPage === 1} onClick={() => setPage((c) => Math.max(1, c - 1))} className="h-9 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-600 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-800 dark:bg-transparent dark:text-gray-300">
                 Previous
               </button>

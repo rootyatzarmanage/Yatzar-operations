@@ -651,6 +651,20 @@ export default function Workspace() {
 
           {/* Search + page size */}
           <div className="flex flex-col gap-3 border-t border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-5 dark:border-gray-800">
+            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+              Show
+              <select
+                value={entriesPerPage}
+                onChange={(event) => {
+                  setEntriesPerPage(Number(event.target.value));
+                  setPage(1);
+                }}
+                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
+              >
+                {[5, 10, 25].map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
+              entries
+            </label>
             <div className="relative w-full sm:max-w-xs">
               <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 text-gray-400">
                 <svg
@@ -883,22 +897,6 @@ export default function Workspace() {
               </div>
             )}
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-                Show
-                <select
-                  value={entriesPerPage}
-                  onChange={(event) => {
-                    setEntriesPerPage(Number(event.target.value));
-                    setPage(1);
-                  }}
-                  className="h-10 rounded-lg border border-gray-200 bg-transparent px-3 text-gray-700 dark:border-gray-800 dark:bg-gray-dark dark:text-gray-300"
-                >
-                  <option value={5}>5</option>
-                  <option value={10}>10</option>
-                  <option value={25}>25</option>
-                </select>
-                entries
-              </label>
               <button
                 type="button"
                 disabled={currentPage === 1}

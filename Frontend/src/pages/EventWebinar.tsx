@@ -408,6 +408,22 @@ export default function EventWebinar() {
 
         {/* SEARCH + ENTRIES */}
         <div className="flex flex-col gap-3 border-b border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 dark:border-gray-800">
+          <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+            Show
+            <select
+              value={entriesPerPage}
+              onChange={(e) => {
+                setEntriesPerPage(Number(e.target.value));
+                setPage(1);
+              }}
+              className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 outline-none dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-300"
+            >
+              {[5, 10, 25, 50].map((count) => (
+                <option key={count} value={count}>{count}</option>
+              ))}
+            </select>
+            entries
+          </label>
           <div className="relative w-full sm:max-w-xs">
             <Search
               size={16}
@@ -606,24 +622,6 @@ export default function EventWebinar() {
           </span>
 
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-              Show
-              <select
-                value={entriesPerPage}
-                onChange={(e) => {
-                  setEntriesPerPage(Number(e.target.value));
-                  setPage(1);
-                }}
-                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 outline-none dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-300"
-              >
-                {[5, 10, 25, 50].map((count) => (
-                  <option key={count} value={count}>
-                    {count}
-                  </option>
-                ))}
-              </select>
-              entries
-            </label>
             <button
               type="button"
               disabled={currentPage === 1}
