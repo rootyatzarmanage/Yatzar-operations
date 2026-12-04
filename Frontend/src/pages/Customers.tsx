@@ -16,6 +16,7 @@ import RecordPage, {
 } from "@/components/records/RecordPage";
 import { useEffect, useMemo, useState } from "react";
 import type { EmbedProps } from "@/components/records/embed";
+import { validateLinkedInUrl, validatePhoneCountryCode } from "@/utils/linkedin";
 
 const fallbackSources = ["Website", "Referral", "Social media", "Cold call", "Event"];
 const text = (value: string | boolean | undefined) => String(value ?? "");
@@ -36,7 +37,7 @@ const columns: Column<CustomerRecord>[] = [
   { header: "Customer ID", render: (r) => text(r.customerId) || "—" },
   { header: "Customer Name", render: (r) => <span className="font-medium text-gray-800 dark:text-white/90">{customerName(r)}</span> },
   { header: "Email", render: (r) => text(r.email) || "—" },
-  { header: "Phone", render: (r) => text(r.phone) || "—" },
+  { header: "Phone", render: (r) => [text(r.phoneCountryCode), text(r.phone)].filter(Boolean).join(" ") || "—" },
   { header: "Department", render: (r) => text(r.department) || "—" },
   { header: "Lead Source", render: (r) => text(r.leadSource) || "—" },
   { header: "Purchased Products", render: (r) => {
@@ -51,7 +52,10 @@ const bulkImportFields = [
   { key: "firstName", label: "First name", required: true },
   { key: "lastName", label: "Last name" },
   { key: "email", label: "Email", type: "email" as const },
+  { key: "linkedinUrl", label: "LinkedIn URL", validate: validateLinkedInUrl },
+  { key: "phoneCountryCode", label: "Country code", validate: validatePhoneCountryCode },
   { key: "phone", label: "Phone", required: true },
+  { key: "otherPhoneCountryCode", label: "Other phone country code", validate: validatePhoneCountryCode },
   { key: "otherPhone", label: "Other phone" },
   { key: "department", label: "Department" },
   { key: "leadSource", label: "Lead source" },
@@ -129,8 +133,11 @@ export default function Customers({ embed }: EmbedProps = {}) {
           { key: "firstName", label: "First name", required: true, placeholder: "Enter first name" },
           { key: "lastName", label: "Last name", placeholder: "Enter last name" },
           { key: "email", label: "Email", type: "email", placeholder: "name@example.com" },
+          { key: "linkedinUrl", label: "LinkedIn URL", placeholder: "https://www.linkedin.com/in/username", validate: validateLinkedInUrl },
           { key: "tagId", label: "Tag", type: "select", options: tags.map((tag) => ({ value: tag.id, label: tag.name })), placeholder: "Select tag" },
+          { key: "phoneCountryCode", label: "Country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
           { key: "phone", label: "Phone", type: "tel", required: true },
+          { key: "otherPhoneCountryCode", label: "Other phone country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
           { key: "otherPhone", label: "Other phone", type: "tel" },
           { key: "department", label: "Department" },
           { key: "leadSource", label: "Lead source", type: "select", options: sources, placeholder: "Select lead source" },

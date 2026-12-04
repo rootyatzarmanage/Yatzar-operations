@@ -6,6 +6,7 @@ export type SpreadsheetImportField = {
   label: string;
   required?: boolean;
   type?: "text" | "email" | "number" | "date" | "checkbox";
+  validate?: (value: string) => string | undefined;
 };
 
 type Props = {
@@ -182,6 +183,8 @@ export default function SpreadsheetBulkImport({
           const cell = column >= 0 ? (cells[column] ?? "").trim() : "";
           if (field.required && !cell) rowValidationErrors.push(`Row ${rowNumber}: ${field.label} is required.`);
           if (field.type === "email" && cell && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cell)) rowValidationErrors.push(`Row ${rowNumber}: enter a valid ${field.label.toLowerCase()}.`);
+          const validationError = field.validate?.(cell);
+          if (validationError) rowValidationErrors.push(`Row ${rowNumber}: ${validationError}`);
           if (field.type === "checkbox") row[field.key] = /^(true|yes|1)$/i.test(cell);
           else row[field.key] = cell;
         }

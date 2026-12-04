@@ -20,7 +20,12 @@ class ContactCreateRequest(BaseModel):
     last_name: str | None = Field(default=None, max_length=100)
     company: str | None = Field(default=None, max_length=255)
     email: EmailStr | None = None
+    linkedin_url: str | None = Field(default=None, max_length=500)
     secondary_email: EmailStr | None = None
+    phone_country_code: str | None = Field(default=None, max_length=10)
+    other_phone_country_code: str | None = Field(default=None, max_length=10)
+    home_phone_country_code: str | None = Field(default=None, max_length=10)
+    mobile_country_code: str | None = Field(default=None, max_length=10)
     phone: str | None = Field(default=None, max_length=30)
     other_phone: str | None = Field(default=None, max_length=30)
     home_phone: str | None = Field(default=None, max_length=30)
@@ -55,7 +60,12 @@ class ContactUpdateRequest(BaseModel):
     last_name: str | None = Field(default=None, max_length=100)
     company: str | None = Field(default=None, max_length=255)
     email: EmailStr | None = None
+    linkedin_url: str | None = Field(default=None, max_length=500)
     secondary_email: EmailStr | None = None
+    phone_country_code: str | None = Field(default=None, max_length=10)
+    other_phone_country_code: str | None = Field(default=None, max_length=10)
+    home_phone_country_code: str | None = Field(default=None, max_length=10)
+    mobile_country_code: str | None = Field(default=None, max_length=10)
     phone: str | None = Field(default=None, max_length=30)
     other_phone: str | None = Field(default=None, max_length=30)
     home_phone: str | None = Field(default=None, max_length=30)

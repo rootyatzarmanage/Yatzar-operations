@@ -31,9 +31,11 @@ import type { EmbedProps } from "@/components/records/embed";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import { getEmployeeWorkspaceIds } from "@/utils/workspaceAccess";
+import { validatePhoneCountryCode, validateLinkedInUrl } from "@/utils/linkedin";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { ChevronDown, FileText, Plus, Zap } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -41,6 +43,7 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
+import { useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 
 const emptyForm: ContactFields = {
@@ -48,7 +51,9 @@ const emptyForm: ContactFields = {
   workspace: "",
   secondaryEmail: "",
   homePhone: "",
+  homePhoneCountryCode: "",
   mobile: "",
+  mobileCountryCode: "",
   dateOfBirth: "",
   emailOptOut: false,
   description: "",
@@ -56,8 +61,11 @@ const emptyForm: ContactFields = {
   lastName: "",
   company: "",
   email: "",
+  linkedinUrl: "",
+  phoneCountryCode: "",
   phone: "",
   otherPhone: "",
+  otherPhoneCountryCode: "",
   department: "",
   leadSource: "",
   tagId: "",
@@ -98,10 +106,15 @@ function contactSignature(contact: LocalContact): string {
 const contactFieldLimits: Partial<Record<StringFieldKey, { maxLength?: number; maxDigits?: number }>> = {
   firstName: { maxLength: 100 },
   lastName: { maxLength: 100 },
-  phone: { maxLength: 30, maxDigits: 10 },
-  otherPhone: { maxLength: 30, maxDigits: 10 },
-  homePhone: { maxLength: 30, maxDigits: 10 },
-  mobile: { maxLength: 30, maxDigits: 10 },
+  phone: { maxLength: 30 },
+  otherPhone: { maxLength: 30 },
+  homePhone: { maxLength: 30 },
+  mobile: { maxLength: 30 },
+  linkedinUrl: { maxLength: 500 },
+  phoneCountryCode: { maxLength: 10 },
+  otherPhoneCountryCode: { maxLength: 10 },
+  homePhoneCountryCode: { maxLength: 10 },
+  mobileCountryCode: { maxLength: 10 },
   leadSource: { maxLength: 100 },
   department: { maxLength: 150 },
 };
@@ -111,10 +124,15 @@ const contactBulkImportFields: SpreadsheetImportField[] = [
   { key: "lastName", label: "Last name" },
   { key: "company", label: "Company" },
   { key: "email", label: "Email", type: "email" },
+  { key: "linkedinUrl", label: "LinkedIn URL", validate: validateLinkedInUrl },
   { key: "secondaryEmail", label: "Secondary email", type: "email" },
+  { key: "phoneCountryCode", label: "Country code", validate: validatePhoneCountryCode },
   { key: "phone", label: "Phone" },
+  { key: "otherPhoneCountryCode", label: "Other phone country code", validate: validatePhoneCountryCode },
   { key: "otherPhone", label: "Other phone" },
+  { key: "homePhoneCountryCode", label: "Home phone country code", validate: validatePhoneCountryCode },
   { key: "homePhone", label: "Home phone" },
+  { key: "mobileCountryCode", label: "Mobile country code", validate: validatePhoneCountryCode },
   { key: "mobile", label: "Mobile" },
   { key: "dateOfBirth", label: "Date of birth", type: "date" },
   { key: "department", label: "Department" },
@@ -137,6 +155,13 @@ const contactBulkImportFields: SpreadsheetImportField[] = [
 ];
 
 function contactFieldError(field: StringFieldKey, value: string) {
+  if (field === "linkedinUrl") {
+    const error = validateLinkedInUrl(value);
+    if (error) return error;
+    if (value.length > 500) return "Use 500 characters or fewer.";
+    return "";
+  }
+  if (field.endsWith("CountryCode")) return validatePhoneCountryCode(value) ?? "";
   const limits = contactFieldLimits[field];
   if (!limits || !value) return "";
   if (limits.maxDigits && /\D/.test(value)) return "Enter digits only.";
@@ -171,7 +196,9 @@ function fromApiContact(contact: Contact): LocalContact {
     workspace: contact.workspace_id ?? "",
     secondaryEmail: contact.secondary_email ?? "",
     homePhone: contact.home_phone ?? "",
+    homePhoneCountryCode: contact.home_phone_country_code ?? "",
     mobile: contact.mobile ?? "",
+    mobileCountryCode: contact.mobile_country_code ?? "",
     dateOfBirth: contact.date_of_birth ?? "",
     emailOptOut: contact.email_opt_out,
     description: contact.description ?? "",
@@ -179,8 +206,11 @@ function fromApiContact(contact: Contact): LocalContact {
     lastName: contact.last_name ?? "",
     company: contact.company ?? "",
     email: contact.email ?? "",
+    linkedinUrl: contact.linkedin_url ?? "",
+    phoneCountryCode: contact.phone_country_code ?? "",
     phone: contact.phone ?? "",
     otherPhone: contact.other_phone ?? "",
+    otherPhoneCountryCode: contact.other_phone_country_code ?? "",
     department: contact.department ?? "",
     leadSource: contact.lead_source ?? "",
     tagId: contact.tag_id ?? "",
@@ -204,6 +234,8 @@ function fromApiContact(contact: Contact): LocalContact {
 }
 
 export default function Contacts({ embed }: EmbedProps = {}) {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const canCreate = hasPermission(user, "Contacts", "create");
   const canUpdate = hasPermission(user, "Contacts", "update");
@@ -508,9 +540,10 @@ useClickOutside(addMenuRef, () => setAddMenuOpen(false));
     closeQuickForm();
   };
 
-  const openEditForm = (contact: LocalContact) => {
+  const openEditForm = useCallback((contact: LocalContact) => {
     if (!canUpdate) return;
-    clearMessages();
+    setPageError("");
+    setNotice("");
     setEditingId(contact.id);
     setViewing(false);
     setFormValues({
@@ -518,7 +551,9 @@ useClickOutside(addMenuRef, () => setAddMenuOpen(false));
       workspace: contact.workspace,
       secondaryEmail: contact.secondaryEmail,
       homePhone: contact.homePhone,
+      homePhoneCountryCode: contact.homePhoneCountryCode,
       mobile: contact.mobile,
+      mobileCountryCode: contact.mobileCountryCode,
       dateOfBirth: contact.dateOfBirth,
       emailOptOut: contact.emailOptOut,
       description: contact.description,
@@ -526,8 +561,11 @@ useClickOutside(addMenuRef, () => setAddMenuOpen(false));
       lastName: contact.lastName,
       company: contact.company ?? "",
       email: contact.email,
+      linkedinUrl: contact.linkedinUrl,
+      phoneCountryCode: contact.phoneCountryCode,
       phone: contact.phone,
       otherPhone: contact.otherPhone,
+      otherPhoneCountryCode: contact.otherPhoneCountryCode,
       department: contact.department,
       leadSource: contact.leadSource,
       tagId: contact.tagId,
@@ -550,7 +588,18 @@ useClickOutside(addMenuRef, () => setAddMenuOpen(false));
     setFormError("");
     setShowForm(true);
     setWorkspaceIds(contact.workspace ? [contact.workspace] : []);
-  };
+  }, [canUpdate]);
+
+  const handledTagMemberEditId = useRef<string | null>(null);
+  useEffect(() => {
+    const requestedId = (location.state as { tagMemberEditId?: unknown } | null)?.tagMemberEditId;
+    if (typeof requestedId !== "string" || handledTagMemberEditId.current === requestedId) return;
+    const contact = contacts.find((item) => item.id === requestedId);
+    if (!contact) return;
+    handledTagMemberEditId.current = requestedId;
+    openEditForm(contact);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [contacts, location.pathname, location.state, navigate, openEditForm]);
 
   const openViewForm = (contact: LocalContact) => {
     clearMessages();
@@ -560,7 +609,9 @@ useClickOutside(addMenuRef, () => setAddMenuOpen(false));
       workspace: contact.workspace,
       secondaryEmail: contact.secondaryEmail,
       homePhone: contact.homePhone,
+      homePhoneCountryCode: contact.homePhoneCountryCode,
       mobile: contact.mobile,
+      mobileCountryCode: contact.mobileCountryCode,
       dateOfBirth: contact.dateOfBirth,
       emailOptOut: contact.emailOptOut,
       description: contact.description,
@@ -568,8 +619,11 @@ useClickOutside(addMenuRef, () => setAddMenuOpen(false));
       lastName: contact.lastName,
       company: contact.company ?? "",
       email: contact.email,
+      linkedinUrl: contact.linkedinUrl,
+      phoneCountryCode: contact.phoneCountryCode,
       phone: contact.phone,
       otherPhone: contact.otherPhone,
+      otherPhoneCountryCode: contact.otherPhoneCountryCode,
       department: contact.department,
       leadSource: contact.leadSource,
       tagId: contact.tagId,
@@ -1214,10 +1268,10 @@ const handleBulkTag = async () => {
                       {contactName(contact)}
                     </td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
-                      {contact.email}
+                      {contact.email || "—"}
                     </td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
-                      {contact.phone}
+                      {[contact.phoneCountryCode, contact.phone].filter(Boolean).join(" ")}
                     </td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
                       {workspaceIds.length
@@ -1434,7 +1488,7 @@ const handleBulkTag = async () => {
           singular="Contact"
           plural="contacts"
           name={`${formValues.firstName} ${formValues.lastName}`.trim()}
-          subtitle={`${formValues.email || "—"}  |  ${formValues.phone || "—"}`}
+          subtitle={`${formValues.email || "—"}  |  ${[formValues.phoneCountryCode, formValues.phone].filter(Boolean).join(" ") || "—"}`}
           badge={workspaceNames.get(formValues.workspace) ?? ""}
           imageUrl={photoPreview || undefined}
           onBack={closeForm}
@@ -1457,11 +1511,12 @@ const handleBulkTag = async () => {
               { label: "First name", value: formValues.firstName },
               { label: "Last name", value: formValues.lastName },
               { label: "Email", value: formValues.email },
+              ...(formValues.linkedinUrl ? [{ label: "LinkedIn", value: formValues.linkedinUrl, link: true }] : []),
               { label: "Secondary email", value: formValues.secondaryEmail },
-              { label: "Phone", value: formValues.phone },
-              { label: "Other phone", value: formValues.otherPhone },
-              { label: "Home phone", value: formValues.homePhone },
-              { label: "Mobile", value: formValues.mobile },
+              { label: "Phone", value: [formValues.phoneCountryCode, formValues.phone].filter(Boolean).join(" ") },
+              { label: "Other phone", value: [formValues.otherPhoneCountryCode, formValues.otherPhone].filter(Boolean).join(" ") },
+              { label: "Home phone", value: [formValues.homePhoneCountryCode, formValues.homePhone].filter(Boolean).join(" ") },
+              { label: "Mobile", value: [formValues.mobileCountryCode, formValues.mobile].filter(Boolean).join(" ") },
               { label: "Email opt out", value: formValues.emailOptOut ? "Yes" : "No" },
             ] },
             { title: "Mailing address", items: [
@@ -1663,18 +1718,23 @@ const handleBulkTag = async () => {
                       inputMode: "email",
                       placeholder: "name@example.com",
                     })}
+                    {renderInput("linkedinUrl", "LinkedIn URL", { placeholder: "https://www.linkedin.com/in/username" })}
                     {renderInput("secondaryEmail", "Secondary email", { type: "email", inputMode: "email", placeholder: "secondary@example.com" })}
+                    {renderInput("phoneCountryCode", "Country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
                     {renderInput("phone", "Phone", {
                       type: "tel",
                       inputMode: "tel",
                       placeholder: "Enter phone number",
                     })}
+                    {renderInput("otherPhoneCountryCode", "Other phone country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
                     {renderInput("otherPhone", "Other Phone", {
                       type: "tel",
                       inputMode: "tel",
                       placeholder: "Enter alternate phone number",
                     })}
+                    {renderInput("homePhoneCountryCode", "Home phone country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
                     {renderInput("homePhone", "Home phone", { type: "tel", inputMode: "tel", placeholder: "Enter home phone" })}
+                    {renderInput("mobileCountryCode", "Mobile country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
                     {renderInput("mobile", "Mobile", { type: "tel", inputMode: "tel", placeholder: "Enter mobile number" })}
                     {renderInput("dateOfBirth", "Date of birth", { type: "date" })}
                     <label className="flex items-center gap-2 self-end pb-2 text-xs text-gray-600 dark:text-gray-300">
