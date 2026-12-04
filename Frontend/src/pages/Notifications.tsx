@@ -194,21 +194,18 @@ export default function Notifications() {
                 key={item.id}
                 type="button"
                 onClick={() => void open(item)}
-                className={`group flex w-full items-start gap-4 p-4 text-left transition hover:bg-gray-50 sm:px-6 dark:hover:bg-white/[0.03] ${
-                  item.read_at ? "" : "bg-brand-25/70 dark:bg-brand-500/[0.06]"
-                }`}
+                className="group flex w-full items-start gap-4 p-4 text-left transition sm:px-6"
               >
-                <span className={`relative flex size-11 shrink-0 items-center justify-center rounded-xl ${
-                  item.read_at
-                    ? "bg-gray-100 text-gray-500 dark:bg-white/5 dark:text-gray-400"
-                    : "bg-brand-100 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300"
-                }`}>
+                <span className="relative flex size-11 shrink-0 items-center justify-center rounded-xl text-gray-500 dark:text-gray-400">
                   <TypeIcon className="size-5" />
-                  {!item.read_at && <span className="absolute -end-1 -top-1 size-3 rounded-full border-2 border-white bg-brand-500 dark:border-gray-dark" />}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="font-semibold text-gray-900 group-hover:text-brand-600 dark:text-white dark:group-hover:text-brand-300">
+                    <span className={`font-semibold ${
+                      item.read_at
+                        ? "text-gray-500 dark:text-gray-400"
+                        : "text-gray-900 group-hover:text-brand-600 dark:text-white dark:group-hover:text-brand-300"
+                    }`}>
                       {item.title}
                     </span>
                     <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600 dark:bg-white/5 dark:text-gray-400">
@@ -218,7 +215,11 @@ export default function Notifications() {
                       <span className="text-[11px] font-semibold text-brand-600 dark:text-brand-300">New</span>
                     )}
                   </span>
-                  <span className="mt-1 block text-sm leading-5 text-gray-600 dark:text-gray-300">
+                  <span className={`mt-1 block text-sm leading-5 ${
+                    item.read_at
+                      ? "text-gray-500 dark:text-gray-400"
+                      : "text-gray-900 dark:text-gray-200"
+                  }`}>
                     {item.message}
                   </span>
                   <span className="mt-2 flex items-center gap-1.5 text-xs text-gray-400 dark:text-gray-500">

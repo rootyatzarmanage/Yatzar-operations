@@ -104,7 +104,24 @@ export default function NotificationDropdown() {
         </div>
 
         <div className="max-h-80 overflow-y-auto">
-          {items.map((item) => <button key={item.id} type="button" onClick={() => void openNotification(item)} className={`block w-full rounded-lg px-3 py-2 text-left hover:bg-gray-100 dark:hover:bg-white/5 ${item.read_at ? "" : "bg-blue-50/60 dark:bg-blue-900/10"}`}><span className="block text-sm font-medium text-gray-800 dark:text-gray-200">{item.title}</span><span className="mt-1 block text-xs text-gray-500">{item.message}</span></button>)}
+          {items.map((item) => {
+            const isRead = Boolean(item.read_at);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => void openNotification(item)}
+                className="block w-full rounded-lg px-3 py-2 text-left transition-colors"
+              >
+                <span className={`block text-sm font-medium ${isRead ? "text-gray-500 dark:text-gray-400" : "text-gray-900 dark:text-white"}`}>
+                  {item.title}
+                </span>
+                <span className={`mt-1 block text-xs ${isRead ? "text-gray-500 dark:text-gray-400" : "text-gray-900 dark:text-gray-200"}`}>
+                  {item.message}
+                </span>
+              </button>
+            );
+          })}
           {items.length === 0 && <div className="py-6 text-center"><p className="text-sm font-medium text-gray-800 dark:text-gray-200">No notifications</p><p className="mt-1 text-xs text-gray-500">You’re all caught up.</p></div>}
         </div>
         <button type="button" onClick={() => { setIsOpen(false); navigate("/notifications"); }} className="mt-2 w-full border-t border-gray-100 pt-3 text-sm font-medium text-brand-600 dark:border-gray-700">View all</button>
