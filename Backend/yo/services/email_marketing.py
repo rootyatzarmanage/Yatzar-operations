@@ -22,6 +22,8 @@ from yo.core.mail_worker_notify import notify_mail_worker
 
 logger = logging.getLogger(__name__)
 
+EMAIL_CONTENT_WIDTH = 600
+
 
 class EmailMarketingService:
 
@@ -136,8 +138,75 @@ class EmailMarketingService:
             f"&signature={signature}"
         )
 
+    @staticmethod
+    def _add_email_width_wrapper(soup: BeautifulSoup) -> None:
+        html = soup.html
+        if html is None:
+            html = soup.new_tag("html")
+            for child in list(soup.contents):
+                html.append(child.extract())
+            soup.append(html)
+
+        head = html.find("head", recursive=False)
+        if head is None:
+            head = soup.new_tag("head")
+            html.insert(0, head)
+
+        if head.find("meta", attrs={"name": "viewport"}) is None:
+            viewport = soup.new_tag("meta", attrs={
+                "name": "viewport",
+                "content": "width=device-width, initial-scale=1",
+            })
+            head.append(viewport)
+
+        body = html.find("body", recursive=False)
+        if body is None:
+            body = soup.new_tag("body")
+            for child in list(html.contents):
+                if child is not head:
+                    body.append(child.extract())
+            html.append(body)
+
+        outer_table = soup.new_tag("table", attrs={
+            "role": "presentation",
+            "width": "100%",
+            "border": "0",
+            "cellpadding": "0",
+            "cellspacing": "0",
+            "style": "width:100%;border-collapse:collapse;margin:0;padding:0;",
+        })
+        outer_row = soup.new_tag("tr")
+        outer_cell = soup.new_tag("td", attrs={
+            "align": "center",
+            "style": "padding:0;margin:0;",
+        })
+        content_table = soup.new_tag("table", attrs={
+            "role": "presentation",
+            "width": str(EMAIL_CONTENT_WIDTH),
+            "border": "0",
+            "cellpadding": "0",
+            "cellspacing": "0",
+            "style": (
+                f"width:100%;max-width:{EMAIL_CONTENT_WIDTH}px;"
+                "margin:0 auto;border-collapse:collapse;"
+            ),
+        })
+        content_row = soup.new_tag("tr")
+        content_cell = soup.new_tag("td", attrs={"style": "padding:0;margin:0;"})
+
+        for child in list(body.contents):
+            content_cell.append(child.extract())
+
+        content_row.append(content_cell)
+        content_table.append(content_row)
+        outer_cell.append(content_table)
+        outer_row.append(outer_cell)
+        outer_table.append(outer_row)
+        body.append(outer_table)
+
     def prepare_email_content(self, html_content: str, campaign_id: UUID, user_id: UUID) -> str:
         soup = BeautifulSoup(html_content, "html.parser")
+        self._add_email_width_wrapper(soup)
 
         for anchor in soup.find_all("a", href=True):
             original_url = anchor.get("href")
