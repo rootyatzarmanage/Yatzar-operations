@@ -180,6 +180,23 @@ export default function Tags() {
             <input value={value} onChange={(event) => setValue(event.target.value)} className="h-11 min-w-0 flex-1 rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 dark:border-gray-800 dark:text-white/90" placeholder="Enter tag" />
             <button type="submit" className="h-11 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600">{editingId ? "Update" : "Add"}</button>
           </form>}
+          <div className="mt-5 flex items-center">
+            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+              Show
+              <select
+                value={entriesPerPage}
+                onChange={(event) => {
+                  setEntriesPerPage(Number(event.target.value));
+                  setTagPage(1);
+                  setMemberPage(1);
+                }}
+                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
+              >
+                {[5, 10, 25].map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
+              entries
+            </label>
+          </div>
           <div className="mt-5 divide-y divide-gray-100 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
             {visibleTags.map((tag) => <div key={tag.id} className="flex items-center justify-between gap-3 px-4 py-3">
               <span className="text-sm text-gray-700 dark:text-gray-300">{tag.name}</span>
@@ -197,21 +214,6 @@ export default function Tags() {
                 Total Records <b className="text-gray-800 dark:text-white/90">{tags.length}</b>
               </span>
               <div className="flex flex-wrap items-center justify-end gap-2">
-                <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-                  Show
-                  <select
-                    value={entriesPerPage}
-                    onChange={(event) => {
-                      setEntriesPerPage(Number(event.target.value));
-                      setTagPage(1);
-                      setMemberPage(1);
-                    }}
-                    className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
-                  >
-                    {[5, 10, 25].map((size) => <option key={size} value={size}>{size}</option>)}
-                  </select>
-                  entries
-                </label>
                 <button type="button" disabled={currentTagPage === 1} onClick={() => setTagPage(currentTagPage - 1)} className="h-9 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 disabled:opacity-40 dark:border-gray-800 dark:text-gray-300">Previous</button>
                 {tagPageNumbers.map((pageNumber) => (
                   <button key={pageNumber} type="button" onClick={() => setTagPage(pageNumber)} aria-current={currentTagPage === pageNumber ? "page" : undefined} className={`size-9 rounded-lg border text-sm ${currentTagPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"}`}>
