@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
+import { linkedinHref } from "@/utils/linkedin";
 
-export type ViewItem = { label: string; value: string };
+export type ViewItem = { label: string; value: string; link?: boolean };
 export type ViewBlock = { title: string; subtitle?: string; items: ViewItem[] };
 
 type Props = {
@@ -96,7 +97,11 @@ export default function RecordView({
                 <div key={item.label} className={item.label === "Description" ? "md:col-span-2" : undefined}>
                   <p className="mb-1 text-xs text-gray-500 dark:text-gray-400">{item.label}</p>
                   <p className="text-sm font-medium break-words whitespace-pre-wrap text-gray-800 dark:text-gray-200">
-                    {item.value || "—"}
+                    {item.link
+                      ? linkedinHref(item.value)
+                        ? <a href={linkedinHref(item.value) ?? undefined} target="_blank" rel="noreferrer" className="text-brand-500 hover:underline">LinkedIn</a>
+                        : "—"
+                      : item.value || "—"}
                   </p>
                 </div>
               ))}

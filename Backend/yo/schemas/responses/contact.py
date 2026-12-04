@@ -21,7 +21,12 @@ class ContactResponse(BaseModel):
     company: str | None = None
     photo: str | None = None
     email: str | None = None
+    linkedin_url: str | None = None
     secondary_email: str | None = None
+    phone_country_code: str | None = None
+    other_phone_country_code: str | None = None
+    home_phone_country_code: str | None = None
+    mobile_country_code: str | None = None
     phone: str | None = None
     other_phone: str | None = None
     home_phone: str | None = None

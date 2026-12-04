@@ -16,6 +16,10 @@ export type LeadRecord = StoredRecord & {
   firstName: string;
   lastName: string;
   email: string;
+  linkedinUrl: string;
+  phoneCountryCode: string;
+  faxCountryCode: string;
+  mobileCountryCode: string;
   tagId: string;
   phone: string;
 };
@@ -29,6 +33,11 @@ function toPayload(values: RecordValues): ContactPayload {
     last_name: nullable(values, "lastName"),
     company: nullable(values, "company"),
     email: nullable(values, "email"),
+    linkedin_url: nullable(values, "linkedinUrl"),
+    phone_country_code: nullable(values, "phoneCountryCode"),
+    other_phone_country_code: nullable(values, "faxCountryCode"),
+    home_phone_country_code: null,
+    mobile_country_code: nullable(values, "mobileCountryCode"),
     phone: nullable(values, "phone"),
     mobile: nullable(values, "mobile"),
     other_phone: nullable(values, "fax"),
@@ -67,6 +76,10 @@ function fromContact(contact: Contact): LeadRecord {
     firstName: contact.first_name ?? "",
     lastName: contact.last_name ?? "",
     email: contact.email ?? "",
+    linkedinUrl: contact.linkedin_url ?? "",
+    phoneCountryCode: contact.phone_country_code ?? "",
+    faxCountryCode: contact.other_phone_country_code ?? "",
+    mobileCountryCode: contact.mobile_country_code ?? "",
     tagId: contact.tag_id ?? "",
     phone: contact.phone ?? "",
     mobile: contact.mobile ?? "",

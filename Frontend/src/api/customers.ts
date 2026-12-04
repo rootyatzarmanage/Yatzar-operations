@@ -16,6 +16,9 @@ export type CustomerRecord = StoredRecord & {
   firstName: string;
   lastName: string;
   email: string;
+  linkedinUrl: string;
+  phoneCountryCode: string;
+  otherPhoneCountryCode: string;
   tagId: string;
   phone: string;
   department: string;
@@ -52,6 +55,11 @@ function toPayload(values: RecordValues): ContactPayload {
     last_name: nullable(values, "lastName"),
     company: null,
     email: nullable(values, "email"),
+    linkedin_url: nullable(values, "linkedinUrl"),
+    phone_country_code: nullable(values, "phoneCountryCode"),
+    other_phone_country_code: nullable(values, "otherPhoneCountryCode"),
+    home_phone_country_code: null,
+    mobile_country_code: null,
     phone: nullable(values, "phone"),
     other_phone: nullable(values, "otherPhone"),
     department: nullable(values, "department"),
@@ -90,6 +98,9 @@ function fromContact(contact: Contact): CustomerRecord {
     firstName: contact.first_name ?? "",
     lastName: contact.last_name ?? "",
     email: contact.email ?? "",
+    linkedinUrl: contact.linkedin_url ?? "",
+    phoneCountryCode: contact.phone_country_code ?? "",
+    otherPhoneCountryCode: contact.other_phone_country_code ?? "",
     tagId: contact.tag_id ?? "",
     phone: contact.phone ?? "",
     otherPhone: contact.other_phone ?? "",

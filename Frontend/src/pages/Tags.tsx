@@ -4,8 +4,9 @@ import PageMeta from "@/components/common/PageMeta";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { EditIcon, TrashIcon } from "@/icons";
-import { ChevronDown, Search } from "lucide-react";
+import { ChevronDown, Eye, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import { listContacts, updateContact } from "@/api/contacts";
 import { listLeads } from "@/api/leads";
@@ -13,6 +14,11 @@ import { listCustomers } from "@/api/customers";
 
 type TagMember = { id: string; name: string; email: string; stage: "Contact" | "Lead" | "Customer"; tagId: string | null };
 type MemberStageFilter = "all" | TagMember["stage"];
+const memberRoute: Record<TagMember["stage"], { path: string; permission: "Contacts" | "Leads" | "Customers" }> = {
+  Contact: { path: "contacts", permission: "Contacts" },
+  Lead: { path: "leads", permission: "Leads" },
+  Customer: { path: "customers", permission: "Customers" },
+};
 const memberStageFilters: { value: MemberStageFilter; label: string }[] = [
   { value: "all", label: "All types" },
   { value: "Lead", label: "Leads" },
@@ -21,6 +27,7 @@ const memberStageFilters: { value: MemberStageFilter; label: string }[] = [
 ];
 
 export default function Tags() {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { currentWorkspace } = useWorkspace();
   const canCreate = hasPermission(user, "Tags", "create");
@@ -42,6 +49,26 @@ export default function Tags() {
   const [untaggedStageFilter, setUntaggedStageFilter] = useState<MemberStageFilter>("all");
   const [isMemberPickerOpen, setIsMemberPickerOpen] = useState(false);
   const memberPickerRef = useRef<HTMLDivElement>(null);
+
+  const openTagMembers = (tagId: string) => {
+    setSelectedTagId(tagId);
+    setMemberPage(1);
+    setMemberSearch("");
+    setMemberStageFilter("all");
+    setUntaggedSearch("");
+    setUntaggedStageFilter("all");
+    setAddMemberId("");
+    setIsMemberPickerOpen(false);
+  };
+
+  const editTaggedMember = (member: TagMember) => {
+    if (!currentWorkspace?.id) return;
+    const route = memberRoute[member.stage];
+    navigate(`/workspace/${currentWorkspace.id}/${route.path}`, {
+      state: { tagMemberEditId: member.id },
+    });
+    setSelectedTagId(null);
+  };
 
   const refresh = async () => {
     if (!currentWorkspace?.id) {
@@ -81,6 +108,15 @@ export default function Tags() {
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [isMemberPickerOpen]);
+
+  useEffect(() => {
+    if (!selectedTagId) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelectedTagId(null);
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [selectedTagId]);
 
   const save = async () => {
     const name = value.trim();
@@ -145,10 +181,11 @@ export default function Tags() {
             <button type="submit" className="h-11 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600">{editingId ? "Update" : "Add"}</button>
           </form>}
           <div className="mt-5 divide-y divide-gray-100 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
-            {visibleTags.map((tag) => <div key={tag.id} className={`flex items-center justify-between gap-3 px-4 py-3 ${selectedTagId === tag.id ? "bg-brand-50 dark:bg-brand-500/10" : ""}`}>
-              <button type="button" onClick={() => { setSelectedTagId(tag.id); setMemberPage(1); setMemberSearch(""); setMemberStageFilter("all"); setUntaggedSearch(""); setUntaggedStageFilter("all"); setAddMemberId(""); setIsMemberPickerOpen(false); }} className="text-left text-sm text-gray-700 dark:text-gray-300">{tag.name}</button>
+            {visibleTags.map((tag) => <div key={tag.id} className="flex items-center justify-between gap-3 px-4 py-3">
+              <span className="text-sm text-gray-700 dark:text-gray-300">{tag.name}</span>
               <div className="flex items-center gap-1">
                 {canUpdate && <button type="button" onClick={() => void updateTag(tag.id, { status: tag.status === 1 ? 0 : 1 }).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to update tag."))} className={`mr-2 rounded-full px-2.5 py-1 text-xs ${tag.status === 1 ? "bg-success-50 text-success-600" : "bg-gray-100 text-gray-500"}`}>{tag.status === 1 ? "Active" : "Inactive"}</button>}
+                <button type="button" onClick={() => openTagMembers(tag.id)} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white/90" aria-label={`View ${tag.name} members`} title="View members"><Eye className="size-4" /></button>
                 {canUpdate && <button type="button" onClick={() => { setValue(tag.name); setEditingId(tag.id); }} className="rounded-md p-1.5 text-brand-500" aria-label={`Edit ${tag.name}`}><EditIcon className="size-4" /></button>}
                 {canDelete && <button type="button" onClick={() => void deleteTag(tag.id).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to delete tag."))} className="rounded-md p-1.5 text-error-500" aria-label={`Delete ${tag.name}`}><TrashIcon className="size-4" /></button>}
               </div>
@@ -187,12 +224,17 @@ export default function Tags() {
           )}
         </div>
       </section>
-      {selectedTag && <section className="mt-5 overflow-visible rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
-        <header className="border-b border-gray-200 p-5 dark:border-gray-800">
-          <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">{selectedTag.name} members</h3>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Search and filter people assigned to this tag, or find untagged people to add.</p>
+      {selectedTag && <div role="presentation" onMouseDown={() => setSelectedTagId(null)} className="fixed inset-0 z-50 grid place-items-center bg-gray-900/50 p-4">
+        <section role="dialog" aria-modal="true" aria-labelledby="tag-members-title" onMouseDown={(event) => event.stopPropagation()} className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-gray-800 dark:bg-gray-dark">
+        <header className="flex items-start justify-between gap-4 border-b border-gray-200 p-5 dark:border-gray-800">
+          <div>
+            <h3 id="tag-members-title" className="text-lg font-semibold text-gray-800 dark:text-white/90">{selectedTag.name} members</h3>
+            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Search and filter people assigned to this tag, or find untagged people to add.</p>
+          </div>
+          <button type="button" onClick={() => setSelectedTagId(null)} aria-label="Close tag members" className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white/90"><X size={18} /></button>
         </header>
-        <div className="grid gap-5 p-5 xl:grid-cols-2">
+        <div className="custom-scrollbar overflow-y-auto p-5">
+        <div className="grid gap-5 xl:grid-cols-2">
           <section className="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-gray-800">
             <div className="flex items-start justify-between gap-3">
               <div><h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">Tagged members</h4><p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{filteredAssignedMembers.length} of {assignedMembers.length} members</p></div>
@@ -212,7 +254,10 @@ export default function Tags() {
             <div className="custom-scrollbar mt-4 max-h-80 overflow-y-auto overscroll-contain rounded-lg border border-gray-200 dark:border-gray-800">
               {visibleAssignedMembers.map((member) => <div key={member.id} className="flex items-center justify-between gap-3 border-b border-gray-100 px-3 py-3 last:border-b-0 dark:border-gray-800">
                 <span className="min-w-0"><b className="block truncate text-sm text-gray-800 dark:text-white/90">{member.name}</b><span className="block truncate text-xs text-gray-500 dark:text-gray-400">{member.stage} · {member.email || "No email"}</span></span>
-                <button type="button" onClick={() => void updateMemberTag(member.id, null)} className="shrink-0 rounded-lg border border-gray-200 px-3 py-1.5 text-xs text-red-600 hover:bg-red-50 dark:border-gray-700 dark:hover:bg-red-500/10">Remove</button>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {hasPermission(user, memberRoute[member.stage].permission, "update") && <button type="button" onClick={() => editTaggedMember(member)} className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs text-brand-600 hover:bg-brand-50 dark:border-gray-700 dark:text-brand-400 dark:hover:bg-brand-500/10"><EditIcon className="size-3.5" />Edit</button>}
+                  <button type="button" onClick={() => void updateMemberTag(member.id, null)} className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs text-red-600 hover:bg-red-50 dark:border-gray-700 dark:hover:bg-red-500/10">Remove</button>
+                </div>
               </div>)}
               {filteredAssignedMembers.length === 0 && <p className="px-4 py-8 text-center text-sm text-gray-500 dark:text-gray-400">{assignedMembers.length ? "No tagged members match these filters." : "No people are assigned to this tag yet."}</p>}
             </div>
@@ -257,7 +302,9 @@ export default function Tags() {
             <p className="mt-3 text-xs leading-5 text-gray-500 dark:text-gray-400">Choose a lead, customer, or contact that does not currently have a tag.</p>
           </section>
         </div>
-      </section>}
+        </div>
+        </section>
+      </div>}
     </>
   );
 }
