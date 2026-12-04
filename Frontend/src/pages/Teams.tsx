@@ -37,12 +37,12 @@ import {
   UsersIcon,
   WorkspaceIcon,
 } from "@/icons";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { API_BASE, ApiValidationError } from "@/api/client";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, Image as ImageIcon } from "lucide-react";
 
 type Field = {
   name: string;
@@ -51,6 +51,7 @@ type Field = {
   required?: boolean;
   options?: string[];
   description?: string;
+  searchable?: boolean;
 };
 type WorkspaceOption = Pick<Workspace, "id" | "name">;
 type Team = {
@@ -118,11 +119,13 @@ const fieldGroups: {
         name: "blood_group",
         label: "Blood group",
         options: ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"],
+        searchable: false,
       },
       {
         name: "marital_status",
         label: "Marital status",
         options: ["Unmarried", "Single", "Married", "Divorced", "Widowed"],
+        searchable: false,
       },
       {
         name: "photo",
@@ -232,12 +235,15 @@ const fieldGroups: {
         name: "work_location",
         label: "Work location",
         required: true,
+        options: ["Coimbatore"],
+        searchable: false,
       },
       {
         name: "employment_status",
         label: "Employment status",
         required: true,
-        options: ["Active", "Inactive", "Resigned", "On Leave"],
+        options: ["Active", "Inactive"],
+        searchable: false,
       },
     ],
   },
@@ -342,6 +348,7 @@ const fieldGroups: {
           "Employee",
           "Viewer",
         ],
+        searchable: false,
       },
       {
         name: "workspace_ids",
@@ -372,18 +379,49 @@ function employeeToFormValues(employee: EmployeeRecord): TeamFormValues {
 const inputClass =
   "h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-transparent px-3 text-base text-gray-800 shadow-theme-xs outline-none transition focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 sm:text-sm dark:border-gray-800 dark:bg-gray-dark dark:text-white/90 dark:focus:border-brand-800";
 
+function ImageUploadPreview({
+  src,
+  fileName,
+  alt,
+  onError,
+}: {
+  src: string;
+  fileName: string;
+  alt: string;
+  onError: () => void;
+}) {
+  return (
+    <div className="w-full max-w-lg">
+      <div className="flex h-64 items-center justify-center">
+        <img src={src} alt={alt} onError={onError} className="max-h-full max-w-full object-contain" />
+      </div>
+      <div className="mt-3 flex items-center gap-3">
+        <ImageIcon className="size-5 shrink-0 text-brand-500 dark:text-brand-300" />
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium text-gray-800 dark:text-white/90" title={fileName}>
+            {fileName}
+          </p>
+          <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">Image preview</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function SearchableSelect({
   label,
   options,
   value,
   onChange,
   hasError,
+  searchable = true,
 }: {
   label: string;
   options: string[];
   value: string;
   onChange: (value: string) => void;
   hasError: boolean;
+  searchable?: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -394,9 +432,11 @@ function SearchableSelect({
     (option): option is string =>
       typeof option === "string" && option.trim().length > 0,
   );
-  const filteredOptions = safeOptions.filter((option) =>
-    option.toLowerCase().includes(query.toLowerCase()),
-  );
+  const filteredOptions = searchable
+    ? safeOptions.filter((option) =>
+        option.toLowerCase().includes(query.toLowerCase()),
+      )
+    : safeOptions;
   useEffect(() => {
     if (!isOpen) return;
     const handleOutsideClick = (event: MouseEvent) => {
@@ -465,12 +505,14 @@ function SearchableSelect({
             style={menuStyle}
             className="fixed z-9999 flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white p-2 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark"
           >
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              className={`${inputClass} h-9 shrink-0`}
-              placeholder={`Search ${label.toLowerCase()}`}
-            />
+            {searchable && (
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                className={`${inputClass} h-9 shrink-0`}
+                placeholder={`Search ${label.toLowerCase()}`}
+              />
+            )}
             <div className="mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain">
               {filteredOptions.length ? (
                 filteredOptions.map((option) => (
@@ -505,6 +547,7 @@ function FieldControl({
   value = "",
   onValueChange,
   selectedFile,
+  selectedFilePreviewUrl,
   onFileChange,
   isDifferentAddress = false,
   onDifferentAddressChange,
@@ -519,6 +562,7 @@ function FieldControl({
   value?: string;
   onValueChange: (value: string) => void;
   selectedFile?: File | null;
+  selectedFilePreviewUrl?: string;
   onFileChange?: (file: File | null) => void;
   isDifferentAddress?: boolean;
   onDifferentAddressChange?: (value: boolean) => void;
@@ -537,16 +581,11 @@ function FieldControl({
   const workspaceWrapperRef = useRef<HTMLDivElement>(null);
   const workspaceMenuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const photoPreviewUrl = useMemo(() => selectedFile?.type.startsWith("image/")
-    ? URL.createObjectURL(selectedFile)
+  const photoPreviewUrl = selectedFile?.type.startsWith("image/")
+    ? selectedFilePreviewUrl ?? ""
     : field.name === "photo" && value
         ? getEmployeeFileUrl(value)
-        : "", [field.name, selectedFile, value]);
-  useEffect(() => () => {
-    if (selectedFile?.type.startsWith("image/") && photoPreviewUrl.startsWith("blob:")) {
-      URL.revokeObjectURL(photoPreviewUrl);
-    }
-  }, [field.name, photoPreviewUrl, selectedFile]);
+        : "";
   const readProfilePhoto = (file: File | undefined) => {
     if (!file) return;
     setPhotoPreviewError(false);
@@ -687,26 +726,34 @@ function FieldControl({
     );
   if (field.type === "file" && field.name === "photo")
     return (
-      <div className="space-y-3">
+      <div
+        className={`flex min-h-52 w-full min-w-0 flex-col items-center justify-center rounded-2xl border border-dashed px-5 py-6 text-center transition ${isDragging ? "border-brand-500 bg-brand-50 shadow-focus-ring dark:bg-brand-500/10" : "border-gray-300 bg-gray-50/40 hover:border-brand-400 dark:border-gray-700 dark:bg-white/[0.02] dark:hover:border-brand-500"}`}
+        onDragEnter={(event) => { event.preventDefault(); setIsDragging(true); }}
+        onDragOver={(event) => event.preventDefault()}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={(event) => { event.preventDefault(); setIsDragging(false); setPhotoPreviewError(false); readProfilePhoto(event.dataTransfer.files?.[0]); }}
+      >
         {photoPreviewUrl && !photoPreviewError ? (
-          <div className="flex items-center gap-4 rounded-xl border border-gray-200 bg-gray-50 p-3 dark:border-gray-700 dark:bg-white/[0.02]">
-            <img src={photoPreviewUrl} alt="Employee profile preview" onError={() => setPhotoPreviewError(true)} className="size-20 rounded-lg border border-gray-200 object-cover dark:border-gray-700" />
-            <div className="min-w-0 flex-1"><p className="text-sm font-medium text-gray-800 dark:text-white/90">{selectedFile?.name || "Current profile photo"}</p><p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Photo preview</p></div>
-          </div>
-        ) : photoPreviewError ? <p role="status" className="text-xs text-gray-500">The saved photo preview could not be loaded.</p> : null}
-        <div
-          className={`flex min-h-40 w-full min-w-0 flex-col items-center justify-center rounded-2xl border border-dashed px-5 py-6 text-center transition ${isDragging ? "border-brand-500 bg-brand-50 shadow-focus-ring dark:bg-brand-500/10" : "border-gray-300 bg-gray-50/40 hover:border-brand-400 dark:border-gray-700 dark:bg-white/[0.02] dark:hover:border-brand-500"}`}
-          onDragEnter={(event) => { event.preventDefault(); setIsDragging(true); }}
-          onDragOver={(event) => event.preventDefault()}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={(event) => { event.preventDefault(); setIsDragging(false); setPhotoPreviewError(false); readProfilePhoto(event.dataTransfer.files?.[0]); }}
-        >
-          <div className="mb-3 flex size-11 items-center justify-center rounded-full bg-gray-200/80 text-gray-700 dark:bg-white/10 dark:text-gray-200"><UploadIcon className="size-5" /></div>
-          <p className="text-base font-semibold text-gray-900 dark:text-white">Upload a profile photo</p>
-          <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">Choose an image or drag it here.</p>
-          <button type="button" onClick={() => fileInputRef.current?.click()} className="mt-3 text-sm font-medium text-blue-600 underline underline-offset-2 hover:text-blue-700 dark:text-blue-400">Browse image</button>
+          <ImageUploadPreview
+            src={photoPreviewUrl}
+            fileName={selectedFile?.name || "Current profile photo"}
+            alt="Employee profile preview"
+            onError={() => setPhotoPreviewError(true)}
+          />
+        ) : (
+          <>
+            <div className="mb-3 flex size-11 items-center justify-center rounded-full bg-gray-200/80 text-gray-700 dark:bg-white/10 dark:text-gray-200"><UploadIcon className="size-5" /></div>
+            <p className="text-base font-semibold text-gray-900 dark:text-white">Upload a profile photo</p>
+            <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">Choose an image or drag it here.</p>
+          </>
+        )}
+        {photoPreviewError && <p role="status" className="mt-3 text-xs text-error-600">Image preview could not be loaded.</p>}
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+          <button type="button" onClick={() => fileInputRef.current?.click()} className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-600">
+            {photoPreviewUrl ? "Change photo" : "Browse image"}
+          </button>
           <input ref={fileInputRef} type="file" accept="image/*" onChange={(event) => { setPhotoPreviewError(false); readProfilePhoto(event.target.files?.[0]); }} className="hidden" />
-          {(selectedFile || value) && <button type="button" onClick={() => { onFileChange?.(null); onValueChange(""); setPhotoPreviewError(false); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="mt-2 text-xs font-medium text-error-600 hover:text-error-700 dark:text-error-400">Remove photo</button>}
+          {(selectedFile || value) && <button type="button" onClick={() => { onFileChange?.(null); onValueChange(""); setPhotoPreviewError(false); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="text-sm font-medium text-error-600 hover:text-error-700 dark:text-error-400">Remove photo</button>}
         </div>
       </div>
     );
@@ -714,68 +761,79 @@ function FieldControl({
     return (
       <div
         className={`flex min-h-52 w-full min-w-0 flex-col items-center justify-center rounded-2xl border border-dashed px-5 py-6 text-center transition ${isDragging ? "border-brand-500 bg-brand-50 shadow-focus-ring dark:bg-brand-500/10" : "border-gray-300 bg-gray-50/40 hover:border-brand-400 dark:border-gray-700 dark:bg-white/[0.02] dark:hover:border-brand-500"}`}
-        onDragEnter={(event) => {
-          event.preventDefault();
-          setIsDragging(true);
-        }}
+          onDragEnter={(event) => { event.preventDefault(); setIsDragging(true); }}
         onDragOver={(event) => event.preventDefault()}
         onDragLeave={() => setIsDragging(false)}
         onDrop={(event) => {
           event.preventDefault();
           setIsDragging(false);
+          setPhotoPreviewError(false);
           readProfilePhoto(event.dataTransfer.files?.[0]);
         }}
       >
-        <div className="mb-4 flex size-14 items-center justify-center rounded-full bg-gray-200/80 text-gray-700 dark:bg-white/10 dark:text-gray-200">
-          <UploadIcon className="size-6" />
-        </div>
-        <p className="text-xl font-semibold tracking-tight text-gray-900 dark:text-white">
-          Drag &amp; Drop Files Here
-        </p>
-        <p className="mt-2 max-w-sm text-sm leading-5 text-gray-600 dark:text-gray-400">
-          Drag and drop a file here or browse. Any file format is supported.
-        </p>
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="mt-4 text-sm font-medium text-blue-600 underline underline-offset-2 hover:text-blue-700 dark:text-blue-400"
-        >
-          Browse File
-        </button>
-        {selectedFile && (
+        {selectedFile?.type.startsWith("image/") && photoPreviewUrl && !photoPreviewError ? (
+          <ImageUploadPreview
+            src={photoPreviewUrl}
+            fileName={selectedFile.name}
+            alt={`${field.label} preview`}
+            onError={() => setPhotoPreviewError(true)}
+          />
+        ) : (
+          <>
+            <div className="mb-4 flex size-14 items-center justify-center rounded-full bg-gray-200/80 text-gray-700 dark:bg-white/10 dark:text-gray-200">
+              <UploadIcon className="size-6" />
+            </div>
+            <p className="text-xl font-semibold tracking-tight text-gray-900 dark:text-white">
+              Drag &amp; Drop Files Here
+            </p>
+            <p className="mt-2 max-w-sm text-sm leading-5 text-gray-600 dark:text-gray-400">
+              Drag and drop a file here or browse. Any file format is supported.
+            </p>
+          </>
+        )}
+        {selectedFile && !selectedFile.type.startsWith("image/") && (
           <p className="mt-4 max-w-full truncate text-xs text-gray-500 dark:text-gray-400">
             Selected: {selectedFile.name}
           </p>
         )}
-        {selectedFile?.type.startsWith("image/") && photoPreviewUrl && !photoPreviewError && (
-          <img src={photoPreviewUrl} alt={`${field.label} preview`} onError={() => setPhotoPreviewError(true)} className="mt-3 max-h-40 max-w-full rounded-lg border border-gray-200 object-contain dark:border-gray-700" />
-        )}
-        {selectedFile?.type.startsWith("image/") && photoPreviewError && <p role="status" className="mt-3 text-xs text-error-600">Image preview could not be loaded.</p>}
         {!selectedFile && value && (
           <p className="mt-4 max-w-full truncate text-xs text-gray-500 dark:text-gray-400">
             Current file: {value.split("/").pop()}
           </p>
         )}
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="*/*"
-          onChange={(event) => readProfilePhoto(event.target.files?.[0])}
-          className="hidden"
-        />
-        {selectedFile && (
+        {selectedFile?.type.startsWith("image/") && photoPreviewError && (
+          <p role="status" className="mt-3 text-xs text-error-600">Image preview could not be loaded.</p>
+        )}
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
           <button
             type="button"
-            onClick={() => {
-              onFileChange?.(null);
-              onValueChange("");
-              if (fileInputRef.current) fileInputRef.current.value = "";
-            }}
-            className="mt-3 shrink-0 text-sm font-medium text-error-600 hover:text-error-700 dark:text-error-400"
+            onClick={() => fileInputRef.current?.click()}
+            className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-600"
           >
-            Delete
+            {selectedFile ? "Change file" : "Browse file"}
           </button>
-        )}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="*/*"
+            onChange={(event) => { setPhotoPreviewError(false); readProfilePhoto(event.target.files?.[0]); }}
+            className="hidden"
+          />
+          {selectedFile && (
+            <button
+              type="button"
+              onClick={() => {
+                onFileChange?.(null);
+                onValueChange("");
+                setPhotoPreviewError(false);
+                if (fileInputRef.current) fileInputRef.current.value = "";
+              }}
+              className="text-sm font-medium text-error-600 hover:text-error-700 dark:text-error-400"
+            >
+              Remove file
+            </button>
+          )}
+        </div>
       </div>
     );
   if (field.type === "conditional-address") {
@@ -855,6 +913,7 @@ function FieldControl({
         value={value}
         onChange={onValueChange}
         hasError={hasError}
+        searchable={field.searchable}
       />
     );
   if (field.type === "date")
@@ -905,6 +964,9 @@ export default function Teams() {
   const [isCreating, setIsCreating] = useState(false);
   const [activeTab, setActiveTab] = useState(0);
   const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState("");
+  const [departmentFilter, setDepartmentFilter] = useState("");
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [teams, setTeams] = useState<Team[]>([]);
   const [apiError, setApiError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
@@ -918,6 +980,8 @@ export default function Teams() {
   >(null);
   const [isDifferentAddress, setIsDifferentAddress] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<Record<string, File>>({});
+  const [selectedFilePreviewUrls, setSelectedFilePreviewUrls] = useState<Record<string, string>>({});
+  const selectedFilePreviewUrlsRef = useRef<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
   const saveLock = useRef(false);
   const [validationErrors, setValidationErrors] = useState<
@@ -948,8 +1012,36 @@ export default function Teams() {
   const [drafts, setDrafts] = useState<EmployeeDraft[]>([]);
   const [draftId, setDraftId] = useState<string | null>(null);
   const [pendingEmployeeId, setPendingEmployeeId] = useState<string | null>(null);
+  const filterPanelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => () => {
+    Object.values(selectedFilePreviewUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
+    selectedFilePreviewUrlsRef.current = {};
+  }, []);
+
+  useEffect(() => {
+    if (!isFilterOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (!filterPanelRef.current?.contains(event.target as Node)) {
+        setIsFilterOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [isFilterOpen]);
 
   const updateFile = (name: string, file: File | null) => {
+    const nextPreviewUrls = { ...selectedFilePreviewUrlsRef.current };
+    const previousPreviewUrl = nextPreviewUrls[name];
+    if (previousPreviewUrl) URL.revokeObjectURL(previousPreviewUrl);
+    if (file?.type.startsWith("image/")) {
+      nextPreviewUrls[name] = URL.createObjectURL(file);
+    } else {
+      delete nextPreviewUrls[name];
+    }
+    selectedFilePreviewUrlsRef.current = nextPreviewUrls;
+    setSelectedFilePreviewUrls(nextPreviewUrls);
+
     setSelectedFiles((current) => {
       const next = { ...current };
       if (file) next[name] = file;
@@ -958,12 +1050,29 @@ export default function Teams() {
     });
   };
 
+  const clearSelectedFiles = () => {
+    Object.values(selectedFilePreviewUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
+    selectedFilePreviewUrlsRef.current = {};
+    setSelectedFilePreviewUrls({});
+    setSelectedFiles({});
+  };
+
+  const typeOptions = [...new Set(teams.map((team) => team.type).filter(Boolean))]
+    .sort((first, second) => first.localeCompare(second));
+  const departmentOptions = [...new Set(teams.map((team) => team.department).filter(Boolean))]
+    .sort((first, second) => first.localeCompare(second));
   const filteredTeams = teams.filter((team) =>
     Object.values(team).some((value) =>
       value.toLowerCase().includes(search.toLowerCase()),
-    ),
+    ) &&
+    (!typeFilter || team.type === typeFilter) &&
+    (!departmentFilter || team.department === departmentFilter),
   );
+  const activeFilterCount = [typeFilter, departmentFilter].filter(Boolean).length;
   const sortedTeams = [...filteredTeams].sort((first, second) => {
+    const firstIsActive = first.status.trim().toLowerCase() === "active";
+    const secondIsActive = second.status.trim().toLowerCase() === "active";
+    if (firstIsActive !== secondIsActive) return firstIsActive ? -1 : 1;
     const comparison = first[sortKey].localeCompare(second[sortKey]);
     return sortDirection === "asc" ? comparison : -comparison;
   });
@@ -1235,7 +1344,7 @@ export default function Teams() {
       setDraftId(null);
       setPendingEmployeeId(null);
       setFormValues({});
-      setSelectedFiles({});
+      clearSelectedFiles();
       setIsDifferentAddress(false);
       setValidationErrors({});
       setIsCreating(false);
@@ -1294,7 +1403,7 @@ export default function Teams() {
       }
       await refreshDrafts();
       setFormValues({});
-      setSelectedFiles({});
+      clearSelectedFiles();
       setDraftId(null);
       setIsDifferentAddress(false);
       setValidationErrors({});
@@ -1468,39 +1577,114 @@ export default function Teams() {
             </div>
           )}
           <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-            <div className="relative w-full sm:max-w-xs">
-              <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 text-gray-400">
-                <svg
-                  className="size-5"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M9.375 17.208a7.833 7.833 0 1 0 0-15.667 7.833 7.833 0 0 0 0 15.667ZM15.418 14.357l2.82 2.821"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </span>
-              <input
-                value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                  setPage(1);
-                }}
-                className={`${inputClass} ps-9`}
-                placeholder="Search team members"
-              />
+            <div className="flex w-full flex-col gap-3 sm:flex-1 sm:flex-row">
+              <div className="relative w-full sm:max-w-xs">
+                <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 text-gray-400">
+                  <svg
+                    className="size-5"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M9.375 17.208a7.833 7.833 0 1 0 0-15.667 7.833 7.833 0 0 0 0 15.667ZM15.418 14.357l2.82 2.821"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </span>
+                <input
+                  value={search}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setPage(1);
+                  }}
+                  className={`${inputClass} ps-9`}
+                  placeholder="Search team members"
+                />
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-3 text-sm text-gray-500 dark:text-gray-400">
-              <span>
+            <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
+              {/* <span className="text-sm text-gray-500 dark:text-gray-400">
                 {isLoading
                   ? "Loading employees..."
                   : `${filteredTeams.length} of ${teams.length} members`}
-              </span>
+              </span> */}
+              <div ref={filterPanelRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setIsFilterOpen((open) => !open)}
+                  aria-haspopup="dialog"
+                  aria-expanded={isFilterOpen}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-800 dark:bg-transparent dark:text-gray-300 dark:hover:bg-white/5"
+                >
+                  Filter{activeFilterCount ? ` (${activeFilterCount})` : ""}
+                </button>
+                {isFilterOpen && (
+                  <div
+                    role="dialog"
+                    aria-label="Team filters"
+                    className="absolute end-0 top-12 z-20 w-64 space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark"
+                  >
+                    <div>
+                      <label htmlFor="team-type-filter" className="mb-1 block text-xs text-gray-500 dark:text-gray-400">
+                        Employee type
+                      </label>
+                      <select
+                        id="team-type-filter"
+                        value={typeFilter}
+                        onChange={(event) => {
+                          setTypeFilter(event.target.value);
+                          setPage(1);
+                        }}
+                        className="h-9 w-full rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                      >
+                        <option value="">All</option>
+                        {typeOptions.map((type) => <option key={type} value={type}>{type}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="team-department-filter" className="mb-1 block text-xs text-gray-500 dark:text-gray-400">
+                        Department
+                      </label>
+                      <select
+                        id="team-department-filter"
+                        value={departmentFilter}
+                        onChange={(event) => {
+                          setDepartmentFilter(event.target.value);
+                          setPage(1);
+                        }}
+                        className="h-9 w-full rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                      >
+                        <option value="">All</option>
+                        {departmentOptions.map((department) => <option key={department} value={department}>{department}</option>)}
+                      </select>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTypeFilter("");
+                          setDepartmentFilter("");
+                          setPage(1);
+                        }}
+                        className="inline-flex h-10 flex-1 items-center justify-center rounded-lg border border-gray-200 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-800 dark:bg-transparent dark:text-gray-300 dark:hover:bg-white/5"
+                      >
+                        Clear filter
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsFilterOpen(false)}
+                        className="inline-flex h-10 flex-1 items-center justify-center rounded-lg border border-gray-200 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-800 dark:bg-transparent dark:text-gray-300 dark:hover:bg-white/5"
+                      >
+                        Close
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
           {canDelete && selectedCount > 0 && (
@@ -1775,7 +1959,7 @@ export default function Teams() {
                   setPendingEmployeeId(null);
                   setEditingCode(null);
                   setFormValues({});
-                  setSelectedFiles({});
+                  clearSelectedFiles();
                   setIsDifferentAddress(false);
                   setValidationErrors({});
                 }}
@@ -1853,6 +2037,7 @@ export default function Teams() {
                     field={field}
                     value={formValues[field.name]}
                     selectedFile={selectedFiles[field.name]}
+                    selectedFilePreviewUrl={selectedFilePreviewUrls[field.name]}
                     onFileChange={(file) => updateFile(field.name, file)}
                     onValueChange={(value) =>
                       updateFormValue(field.name, value)
