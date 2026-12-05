@@ -178,6 +178,8 @@ export default function Tasks({ embed }: EmbedProps = {}) {
   const [page, setPage] = useState(1);
   const [completedPage, setCompletedPage] = useState(1);
   const [completedPriority, setCompletedPriority] = useState("");
+  const [completedFromDate, setCompletedFromDate] = useState("");
+  const [completedToDate, setCompletedToDate] = useState("");
   const [completedSort, setCompletedSort] = useState<"date-desc" | "date-asc" | "subject-asc" | "subject-desc">("date-desc");
   const [completedColumns, setCompletedColumns] = useState([true, true, true, true, true, true, true]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -302,6 +304,8 @@ export default function Tasks({ embed }: EmbedProps = {}) {
       (task) =>
         task.status === "Completed" &&
         (!completedPriority || task.priority === completedPriority) &&
+        (!completedFromDate || (!!task.dueDate && task.dueDate >= completedFromDate)) &&
+        (!completedToDate || (!!task.dueDate && task.dueDate <= completedToDate)) &&
         (!q ||
           [task.subject, selectionLabel(task.contactMode, task.contactIds), task.owner, task.assignedTo, task.status, task.priority].some((value) =>
             value.toLowerCase().includes(q),
@@ -315,7 +319,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
       const result = a.subject.localeCompare(b.subject);
       return completedSort === "subject-asc" ? result : -result;
     });
-  }, [completedPriority, completedSort, participants, searchTerm, tasks]);
+  }, [completedFromDate, completedPriority, completedSort, completedToDate, participants, searchTerm, tasks]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / entriesPerPage));
   const currentPage = Math.min(page, totalPages);
@@ -616,6 +620,14 @@ export default function Tasks({ embed }: EmbedProps = {}) {
               </label>
             )}
             {activeTaskTab === "completed" && <div className="flex flex-wrap items-center gap-2">
+              <label className="flex h-10 items-center gap-2 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 dark:border-gray-800 dark:text-gray-300">
+                <span className="whitespace-nowrap">From</span>
+                <input type="date" aria-label="Completed tasks from due date" value={completedFromDate} max={completedToDate || undefined} onChange={(event) => { setCompletedFromDate(event.target.value); setCompletedPage(1); }} className="min-w-0 bg-transparent text-sm text-gray-700 outline-none dark:text-gray-300" />
+              </label>
+              <label className="flex h-10 items-center gap-2 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 dark:border-gray-800 dark:text-gray-300">
+                <span className="whitespace-nowrap">To</span>
+                <input type="date" aria-label="Completed tasks to due date" value={completedToDate} min={completedFromDate || undefined} onChange={(event) => { setCompletedToDate(event.target.value); setCompletedPage(1); }} className="min-w-0 bg-transparent text-sm text-gray-700 outline-none dark:text-gray-300" />
+              </label>
               <label className="flex h-10 items-center gap-2 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 dark:border-gray-800 dark:text-gray-300"><Filter size={15} />
                 <select aria-label="Filter completed tasks by priority" value={completedPriority} onChange={(event) => { setCompletedPriority(event.target.value); setCompletedPage(1); }} className="bg-transparent outline-none dark:bg-gray-dark">
                   <option value="">All priorities</option>{priorities.map((priority) => <option key={priority} value={priority}>{priority}</option>)}
