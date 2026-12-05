@@ -1,6 +1,7 @@
 import { listContacts, type Contact } from "@/api/contacts";
 import { listLeads, type LeadRecord } from "@/api/leads";
 import { listCustomers, type CustomerRecord } from "@/api/customers";
+import { getWorkspaceImageUrl } from "@/api/workspaces";
 import { createTask, deleteTask, listTasks, updateAssignedTask, updateTask, type TaskApi, type TaskPayload } from "@/api/task";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
@@ -11,7 +12,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
 import { useLocation } from "react-router";
-import { ArrowDownUp, CheckCircle2, Columns3, Filter, Pencil, Trash2 } from "lucide-react";
+import { ArrowDownUp, CheckCircle2, ClockFading, Columns3, Eye, Filter, Pencil, Trash2, UserRound } from "lucide-react";
 
 type TaskStatus = "Not Started" | "Deferred" | "In Progress" | "Waiting for input" | "Completed";
 type TaskPriority = "High" | "Normal" | "Low";
@@ -59,23 +60,29 @@ const priorities: TaskPriority[] = ["High", "Normal", "Low"];
 const inputClass =
   "w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-gray-700 outline-none transition focus:border-brand-300 focus:bg-white focus:ring-2 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90";
 const labelClass = "mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300";
-const statusBadge: Record<TaskStatus, string> = {
-  "Not Started": "text-gray-600 dark:bg-white/5 dark:text-gray-400",
-  Deferred: "text-orange-600 dark:bg-orange-500/15 dark:text-orange-400",
-  "In Progress": "text-blue-light-600 dark:bg-blue-light-500/15 dark:text-blue-light-400",
-  "Waiting for input": "text-warning-600 dark:bg-warning-500/15 dark:text-warning-400",
-  Completed: "text-success-600 dark:bg-success-500/15 dark:text-success-500",
+const boardStatusColor: Record<(typeof boardStatuses)[number], string> = {
+  "Not Started": "text-[#555555]",
+  Deferred: "text-[#cc6600]",
+  "In Progress": "text-[#0084d1]",
+  "Waiting for input": "text-[#987009]",
 };
-const priorityCardStyle: Record<TaskPriority, string> = {
-  High: "border-red-300 bg-gradient-to-br from-red-50 via-white to-rose-100 dark:border-red-900/60 dark:from-red-950/40 dark:via-gray-dark dark:to-rose-950/30",
-  Normal: "border-amber-300 bg-gradient-to-br from-amber-50 via-white to-yellow-100 dark:border-amber-900/60 dark:from-amber-950/30 dark:via-gray-dark dark:to-yellow-950/20",
-  Low: "border-emerald-300 bg-gradient-to-br from-emerald-50 via-white to-green-100 dark:border-emerald-900/60 dark:from-emerald-950/30 dark:via-gray-dark dark:to-green-950/20",
+const boardPriorityBadge: Record<TaskPriority, { label: string; color: string }> = {
+  High: { label: "High", color: "bg-[#cc0000]" },
+  Normal: { label: "Medium", color: "bg-[#ff8000]" },
+  Low: { label: "Low", color: "bg-[#0080ff]" },
 };
 const priorityBadgeStyle: Record<TaskPriority, string> = {
   High: "text-red-700 dark:bg-red-500/20 dark:text-red-300",
   Normal: "text-amber-700 dark:bg-amber-500/20 dark:text-amber-300",
   Low: "text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
 };
+const taskCardAction = "grid size-6 shrink-0 place-items-center rounded-sm transition-colors hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-1";
+const taskCardDate = new Intl.DateTimeFormat("en-GB", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
 
 const emptyForm = {
   taskOwner: "",
@@ -292,7 +299,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
     const matchingTasks = !q
       ? tasks
       : tasks.filter((t) =>
-          [t.subject, selectionLabel(t.contactMode, t.contactIds), t.owner, t.assignedTo, t.status, t.priority].some((v) =>
+          [t.subject, selectionLabel(t.contactMode, t.contactIds), t.owner, t.assignedTo, t.status, t.priority, boardPriorityBadge[t.priority]?.label ?? ""].some((v) =>
             v.toLowerCase().includes(q),
           ),
         );
@@ -650,55 +657,166 @@ export default function Tasks({ embed }: EmbedProps = {}) {
           <div className={activeTaskTab === "board" ? "block" : "hidden"}>
           {canDelete && selectedIds.length > 0 && <div className="flex items-center justify-between border-b border-gray-200 bg-blue-50 px-5 py-3 text-sm dark:border-gray-800 dark:bg-white/5"><span>{selectedIds.length} selected</span><div className="flex gap-2"><button type="button" onClick={() => setSelectedIds([])} className="rounded-lg border border-gray-200 bg-white px-3 py-2 dark:border-gray-700 dark:bg-transparent">Clear selection</button><button type="button" onClick={() => void bulkDelete()} className="rounded-lg bg-red-600 px-3 py-2 font-medium text-white">Delete {selectedIds.length}</button></div></div>}
 
-          <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
-            {boardStatuses.map((status) => {
-              const columnTasks = visible.filter((task) => task.status === status);
-              return <section key={status} onDragEnter={(event) => { event.preventDefault(); setDragOverStatus(status); }} onDragOver={(event) => event.preventDefault()} onDragLeave={(event) => { if (event.currentTarget === event.target) setDragOverStatus(null); }} onDrop={(event) => { event.preventDefault(); if (draggedTaskId) void moveTask(draggedTaskId, status); setDraggedTaskId(null); setDragOverStatus(null); }} className={`min-h-80 min-w-0 rounded-xl border p-3 transition-colors dark:bg-white/2 ${dragOverStatus === status ? "border-2 border-dashed border-brand-400 bg-brand-50/70 ring-2 ring-brand-200 dark:bg-brand-500/10" : "border-gray-200 bg-gray-50/70 dark:border-gray-800"}`}>
-                <header className="mb-3 flex items-center justify-between rounded-lg bg-brand-50 px-3 py-3 text-sm font-semibold text-brand-900 dark:bg-brand-500/10 dark:text-brand-100"><span>{status}</span><span className="rounded-full bg-brand-100 px-2 py-0.5 text-xs text-brand-700 dark:bg-brand-500/25 dark:text-brand-100">{columnTasks.length}</span></header>
-                <div className="space-y-3">{columnTasks.map((task) => <article key={task.id} draggable={canEditTask(task) || task.assignedToId === user?.id} onDragStart={() => setDraggedTaskId(task.id)} onDragEnd={() => { setDraggedTaskId(null); setDragOverStatus(null); }} className={`cursor-grab rounded-lg border p-3 shadow-sm transition-opacity active:cursor-grabbing ${priorityCardStyle[task.priority]} ${draggedTaskId === task.id ? "opacity-40" : ""}`}>
-                  <div className="flex items-start justify-between gap-2"><div className="flex min-w-0 items-start gap-1">{canDelete && <input type="checkbox" checked={selectedIds.includes(task.id)} onChange={() => setSelectedIds((current) => current.includes(task.id) ? current.filter((id) => id !== task.id) : [...current, task.id])} onClick={(event) => event.stopPropagation()} aria-label={`Select ${task.subject}`} className="mt-1 size-3.5 shrink-0 accent-brand-500" />}{(canEditTask(task) || task.assignedToId === user?.id) && <span title="Drag task" aria-hidden="true" className="mt-0.5 shrink-0 cursor-grab text-gray-400 active:cursor-grabbing"><svg viewBox="0 0 16 12" className="h-3 w-4" fill="currentColor"></svg></span>}<h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">{task.subject}</h4></div><button type="button" title="View task" aria-label={`View ${task.subject}`} onClick={() => void openDetails(task)} className="rounded p-1 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10"><svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
-                  <div className="mt-2 flex items-center justify-between gap-2"><p className="text-xs text-gray-600 dark:text-gray-400">Due {formatDate(task.dueDate)}{task.dueTime ? ` · ${formatTime(task.dueTime)}` : ""}</p><span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${priorityBadgeStyle[task.priority]}`}>{task.priority}</span></div><p className="mt-1 text-xs text-gray-500">Owner: {task.owner}</p>{task.assignedTo && <p className="mt-1 text-xs text-gray-500">Assigned: {task.assignedTo}</p>}
-                <div className="mt-3 flex items-center justify-between">
-                  <span className={`rounded-full px-2 py-1 text-[11px] ${statusBadge[task.status]}`}>{task.status}</span>
-                  <span className="flex gap-1">
-                    {canEditTask(task) && (
-                      <button
-                        type="button"
-                        onClick={() => openEdit(task)}
-                        aria-label="Edit task"
-                        title="Edit"
-                        className="rounded-md p-1.5 text-brand-600 transition hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-500/10"
-                      >
-                        <Pencil size={15} aria-hidden="true" />
-                      </button>
-                    )}
-                    {(canEditTask(task) || task.assignedToId === user?.id) && (
-                      <button
-                        type="button"
-                        onClick={() => setCompleteId(task.id)}
-                        aria-label="Mark completed"
-                        title="Mark complete"
-                        className="rounded-md p-1.5 text-success-600 transition hover:bg-success-50 dark:text-success-400 dark:hover:bg-success-500/10"
-                      >
-                        <CheckCircle2 size={16} aria-hidden="true" />
-                      </button>
-                    )}
-                    {canDelete && task.ownerId === user?.id && (
-                      <button
-                        type="button"
-                        onClick={() => setDeleteId(task.id)}
-                        aria-label="Delete task"
-                        title="Delete"
-                        className="rounded-md p-1.5 text-error-500 transition hover:bg-error-50 dark:hover:bg-error-500/10"
-                      >
-                        <Trash2 size={15} aria-hidden="true" />
-                      </button>
-                    )}
-                  </span>
-                </div>
-                </article>)}{draggedTaskId && dragOverStatus === status && <div className="flex min-h-16 items-center justify-center rounded-lg border-2 border-dashed border-brand-400 bg-brand-50/60 text-sm font-medium text-brand-600 dark:bg-brand-500/10">Drop task here</div>}</div>
-              </section>;
-            })}
+          <div className="@container px-5 py-5">
+            <div className="grid grid-cols-1 gap-4 @min-[500px]:grid-cols-2 @min-[1040px]:grid-cols-4">
+              {boardStatuses.map((status) => {
+                const columnTasks = visible.filter((task) => task.status === status);
+                return (
+                  <section
+                    key={status}
+                    aria-label={status}
+                    onDragOver={(event) => {
+                      if (!draggedTaskId) return;
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "move";
+                      setDragOverStatus(status);
+                    }}
+                    onDragLeave={(event) => {
+                      if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
+                        setDragOverStatus((current) => current === status ? null : current);
+                      }
+                    }}
+                    onDrop={(event) => {
+                      if (!draggedTaskId) return;
+                      event.preventDefault();
+                      void moveTask(draggedTaskId, status);
+                      setDraggedTaskId(null);
+                      setDragOverStatus(null);
+                    }}
+                    className={`min-h-80 min-w-0 rounded-xl border p-3 transition-colors dark:bg-white/2 ${dragOverStatus === status ? "border-dashed border-brand-400 bg-brand-50/70 ring-2 ring-brand-200 dark:bg-brand-500/10" : "border-gray-200 bg-gray-50/70 dark:border-gray-800"}`}
+                  >
+                    <header className="mb-3 flex items-center justify-between rounded-lg bg-brand-50 px-3 py-3 text-sm font-semibold text-brand-900 dark:bg-brand-500/10 dark:text-brand-100">
+                      <span>{status}</span>
+                      <span className="rounded-full bg-brand-100 px-2 py-0.5 text-xs text-brand-700 dark:bg-brand-500/25 dark:text-brand-100">{columnTasks.length}</span>
+                    </header>
+                    <div className="space-y-3">
+                      {columnTasks.map((task) => {
+                        const canEdit = canEditTask(task);
+                        const canMove = canEdit || task.assignedToId === user?.id;
+                        const priority = boardPriorityBadge[task.priority];
+                        const assignee = workspaceMembers.find((member) => member.id === task.assignedToId);
+                        const assigneeName = assignee?.name || task.assignedTo || "Unknown assignee";
+                        const assigneePhoto = assignee?.photo || (task.assignedToId === user?.id ? user.photo : null);
+                        const assigneePhotoUrl = assigneePhoto && getWorkspaceImageUrl(
+                          /^https?:\/\//i.test(assigneePhoto)
+                            ? assigneePhoto
+                            : `storage/workspaces/${assigneePhoto.replace(/^\/+/, "").replace(/^storage\//, "")}`,
+                        );
+                        const dueDate = task.dueDate
+                          ? taskCardDate.format(new Date(task.dueDate)).replace(/ (\d{4})$/, ", $1")
+                          : "—";
+                        return (
+                          <article
+                            key={task.id}
+                            draggable={canMove}
+                            onDragStart={(event) => {
+                              event.dataTransfer.effectAllowed = "move";
+                              event.dataTransfer.setData("text/plain", task.id);
+                              setDraggedTaskId(task.id);
+                            }}
+                            onDragEnd={() => {
+                              setDraggedTaskId(null);
+                              setDragOverStatus(null);
+                            }}
+                            className={`min-h-36 rounded-[6px] border border-[#e5e5e5] bg-white px-2.5 pt-1.5 pb-0.5 font-inter text-[11px] leading-4 text-black transition-opacity ${canMove ? "cursor-grab active:cursor-grabbing" : ""} ${draggedTaskId === task.id ? "opacity-40" : ""}`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <h4 title={task.subject} className="line-clamp-2 min-w-0 text-[22px] leading-[26px] font-medium wrap-anywhere">{task.subject}</h4>
+                              {priority && (
+                                <span className={`mt-0.5 inline-flex h-[19px] shrink-0 items-center rounded-[5px] px-2.5 text-[8px] leading-none text-white ${priority.color}`}>
+                                  {priority.label}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1">
+                              <span className="inline-flex shrink-0 items-center gap-1.5" title={task.dueTime ? `Due ${dueDate} · ${formatTime(task.dueTime)}` : "Due date"}>
+                                <ClockFading size={15} strokeWidth={1.5} aria-hidden="true" />
+                                <span className="sr-only">Due date </span>
+                                {task.dueDate ? <time dateTime={task.dueDate}>{dueDate}</time> : dueDate}
+                              </span>
+                              <span className="inline-flex min-w-0 items-center gap-1.5" title={`Owner: ${task.owner}`}>
+                                <UserRound size={15} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
+                                <span className="sr-only">Owner </span>
+                                <span className="truncate">{task.owner}</span>
+                              </span>
+                            </div>
+
+                            <div className="mt-2.5">
+                              <p className="text-[#707070]">Assignee</p>
+                              <div className="mt-1.5 flex min-h-5 items-center">
+                                {task.assignedToId ? (
+                                  <span
+                                    role="img"
+                                    aria-label={assigneeName}
+                                    title={assigneeName}
+                                    className="relative inline-grid size-5 place-items-center overflow-hidden rounded-full bg-[#182430] text-[8px] font-medium text-white"
+                                  >
+                                    {(assignee?.name || task.assignedTo).trim().split(/\s+/).slice(0, 2).map((name) => name[0]).join("").toUpperCase() || "?"}
+                                    {assigneePhotoUrl && (
+                                      <img
+                                        key={assigneePhotoUrl}
+                                        src={assigneePhotoUrl}
+                                        alt=""
+                                        draggable={false}
+                                        onError={(event) => { event.currentTarget.hidden = true; }}
+                                        className="absolute inset-0 size-full object-cover"
+                                      />
+                                    )}
+                                  </span>
+                                ) : (
+                                  <span className="text-[#707070]">Unassigned</span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="mt-1.5 flex min-h-6 flex-wrap items-center justify-between gap-x-1">
+                              <div className="flex min-w-0 items-center gap-2">
+                                <span className={boardStatusColor[status]}>{status === "Not Started" ? "Not started" : status}</span>
+                                {canDelete && (
+                                  <input
+                                    type="checkbox"
+                                    checked={selectedIds.includes(task.id)}
+                                    onChange={() => setSelectedIds((current) => current.includes(task.id) ? current.filter((id) => id !== task.id) : [...current, task.id])}
+                                    aria-label={`Select ${task.subject}`}
+                                    className="size-3 shrink-0 accent-brand-500"
+                                  />
+                                )}
+                              </div>
+                              <div className="-mr-1 flex items-center">
+                                {canEdit && (
+                                  <button type="button" onClick={() => openEdit(task)} aria-label="Edit task" title="Edit" className={`${taskCardAction} text-[#0084d1]`}>
+                                    <Pencil size={14} strokeWidth={1.5} aria-hidden="true" />
+                                  </button>
+                                )}
+                                <button type="button" title="View task" aria-label={`View ${task.subject}`} onClick={() => openDetails(task)} className={`${taskCardAction} text-[#cc6600]`}>
+                                  <Eye size={14} strokeWidth={1.5} aria-hidden="true" />
+                                </button>
+                                {canMove && (
+                                  <button type="button" onClick={() => setCompleteId(task.id)} aria-label="Mark completed" title="Mark complete" className={`${taskCardAction} text-[#00cc00]`}>
+                                    <CheckCircle2 size={15} strokeWidth={1.5} aria-hidden="true" />
+                                  </button>
+                                )}
+                                {canDelete && task.ownerId === user?.id && (
+                                  <button type="button" onClick={() => setDeleteId(task.id)} aria-label="Delete task" title="Delete" className={`${taskCardAction} text-[#cc0000]`}>
+                                    <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
+                      {draggedTaskId && dragOverStatus === status && (
+                        <div className="flex min-h-16 items-center justify-center rounded-lg border-2 border-dashed border-brand-400 bg-brand-50/60 text-sm font-medium text-brand-600 dark:bg-brand-500/10">
+                          Drop task here
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
           </div>
 
           <div className="flex items-center justify-between border-t border-gray-200 p-4 text-sm text-gray-500 sm:p-5 dark:border-gray-800 dark:text-gray-400">
@@ -740,7 +858,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                       </td>}
                       {completedColumns[1] && <td className="whitespace-nowrap px-4 py-3 text-gray-600 sm:px-5 dark:text-gray-300">{formatDate(task.dueDate)}{task.dueTime ? ` · ${formatTime(task.dueTime)}` : ""}</td>}
                       {completedColumns[2] && <td className="px-4 py-3 sm:px-5">
-                        <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${statusBadge.Completed}`}>Completed</span>
+                        <span className="rounded-full px-2.5 py-1 text-xs font-medium text-success-600 dark:bg-success-500/15 dark:text-success-500">Completed</span>
                       </td>}
                       {completedColumns[3] && <td className="px-4 py-3 sm:px-5">
                         <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${priorityBadgeStyle[task.priority]}`}>{task.priority}</span>
