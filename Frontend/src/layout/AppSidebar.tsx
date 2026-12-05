@@ -12,7 +12,7 @@ import {
   WorkspaceIcon,
 } from "../icons";
 import { CalendarDays, Volume1, Calendar1, Tag, Bell } from 'lucide-react'
-import { ChevronLeft, MessageSquare, User } from "lucide-react"
+import { ChevronLeft, MessageSquare, User, UsersRound, UserRoundPlus, UserRoundCheck, Trash2, ClipboardList, CalendarClock, Phone, Megaphone, Mail, Image, } from "lucide-react"
 import { Settings2 } from "lucide-react"
 import { cn } from "../utils";
 import { hasPermission, useAuth } from "@/context/AuthContext";
@@ -153,8 +153,22 @@ const workspaceNavItems: NavItem[] = [
   },
 ];
 
+const submenuIcons: Record<string, React.ReactNode> = {
+  Contacts: <UsersRound size={18} />,
+  Leads: <UserRoundPlus size={18} />,
+  Customer: <UserRoundCheck size={18} />,
+  Trash: <Trash2 size={18} />,
+  Task: <ClipboardList size={18} />,
+  Meetings: <CalendarClock size={18} />,
+  Calls: <Phone size={18} />,
+  Campaigns: <Megaphone size={18} />,
+  "Email marketing": <Mail size={18} />,
+  "Image Upload": <Image size={18} />,
+  "Event webinar": <CalendarDays size={18} />,
+};
+
 const AppSidebar: React.FC = () => {
-  const { isExpanded, isMobileOpen, isHovered, setIsHovered, setIsMobileOpen } =
+  const { isExpanded, isMobileOpen, setIsMobileOpen } =
     useSidebar();
   const { t } = useTranslation();
   const location = useLocation();
@@ -166,7 +180,7 @@ const AppSidebar: React.FC = () => {
     ? currentWorkspace
     : null;
   const sidebarContentVisible = Boolean(
-    isExpanded || isHovered || isMobileOpen,
+    isExpanded || isMobileOpen,
   );
   const activeNavItems = useMemo(
     () => (activeWorkspace ? workspaceNavItems : navItems)
@@ -268,7 +282,7 @@ const AppSidebar: React.FC = () => {
         }));
       }
     });
-  }, [openSubmenus, isExpanded, isHovered, isMobileOpen, activeWorkspace]);
+  }, [openSubmenus, isExpanded, isMobileOpen, activeWorkspace]);
 
   const handleSubmenuToggle = (index: number, menuType: "main" | "others") => {
     const key = `${menuType}-${index}`;
@@ -284,13 +298,15 @@ const AppSidebar: React.FC = () => {
     <ul className="flex flex-col gap-1">
       {items.map((nav, index) => (
         <li key={nav.name}>
+          {activeWorkspace && nav.name === "Calendar" && sidebarContentVisible && (
+            <div className="sidebar-section-label">Others</div>
+          )}
           {nav.subItems ? (activeWorkspace ? (
-            <div className="group menu-item menu-item-inactive cursor-default xl:justify-start">
-              <span className="menu-item-icon-size menu-item-icon-inactive">{nav.icon}</span>
-              {sidebarContentVisible && (
-                <span className="menu-item-text">{nav.name}</span>
-              )}
-            </div>
+            sidebarContentVisible ? (
+              <div className="sidebar-section-label">{nav.name}</div>
+            ) : (
+              null
+            )
           ) : (
             <button
               onClick={() => handleSubmenuToggle(index, menuType)}
@@ -345,6 +361,8 @@ const AppSidebar: React.FC = () => {
               <Link
                 to={nav.path}
                 target={nav.target}
+                title={activeWorkspace && !sidebarContentVisible ? nav.name : undefined}
+                aria-label={activeWorkspace && !sidebarContentVisible ? nav.name : undefined}
                 onClick={() => {
                   if (nav.path === "/teams") {
                     window.dispatchEvent(
@@ -357,16 +375,22 @@ const AppSidebar: React.FC = () => {
                     );
                   }
                 }}
-                className={`group menu-item ${
-                  isActive(nav.path) ? "menu-item-active" : "menu-item-inactive"
-                }`}
+                className={activeWorkspace
+                  ? `menu-dropdown-item workspace-direct-link ${
+                      isActive(nav.path) ? "menu-dropdown-item-active" : "menu-dropdown-item-inactive"
+                    } ${!sidebarContentVisible ? "sidebar-collapsed-link" : ""}`
+                  : `group menu-item ${
+                      isActive(nav.path) ? "menu-item-active" : "menu-item-inactive"
+                    }`}
               >
                 <span
-                  className={`menu-item-icon-size ${
-                    isActive(nav.path)
-                      ? "menu-item-icon-active"
-                      : "menu-item-icon-inactive"
-                  } ${nav.path === "/notifications" ? "relative" : ""}`}
+                  className={activeWorkspace
+                    ? "inline-flex shrink-0 items-center text-[#667085]"
+                    : `menu-item-icon-size ${
+                        isActive(nav.path)
+                          ? "menu-item-icon-active"
+                          : "menu-item-icon-inactive"
+                      } ${nav.path === "/notifications" ? "relative" : ""}`}
                 >
                   {nav.icon}
                   {nav.path === "/notifications" && unreadNotificationCount > 0 && (
@@ -380,14 +404,14 @@ const AppSidebar: React.FC = () => {
                   )}
                 </span>
                 {sidebarContentVisible && (
-                  <span className="menu-item-text">
+                  <span className={activeWorkspace ? "" : "menu-item-text"}>
                     {nav.key ? t(`sidebar.items.${nav.key}`) : nav.name}
                   </span>
                 )}
               </Link>
             )
           )}
-          {nav.subItems && sidebarContentVisible && (
+          {nav.subItems && (sidebarContentVisible || activeWorkspace) && (
             <div
               ref={(el) => {
                 subMenuRefs.current[`${menuType}-${index}`] = el;
@@ -403,23 +427,27 @@ const AppSidebar: React.FC = () => {
                     : "0px",
               }}
             >
-              <ul className="ms-9 mt-2 space-y-1">
+              <ul className="mt-1 space-y-1">
                 {nav.subItems.map((subItem) => (
                   <li key={subItem.name}>
                     <Link
                       to={subItem.path}
                       target={subItem.target}
+                      title={!sidebarContentVisible ? subItem.name : undefined}
+                      aria-label={!sidebarContentVisible ? subItem.name : undefined}
                       className={`menu-dropdown-item ${
                         isActiveSubItem(subItem.path)
                           ? "menu-dropdown-item-active"
                           : "menu-dropdown-item-inactive"
-                      }`}
+                      } ${!sidebarContentVisible ? "sidebar-collapsed-link" : ""}`}
                     >
-                      {subItem.icon && <span className="me-2 inline-flex items-center">{subItem.icon}</span>}
-                      {subItem.key
+                      <span className="inline-flex shrink-0 items-center text-[#667085]">
+                        {subItem.icon ?? submenuIcons[subItem.name] ?? <GridIcon className="size-[18px]" />}
+                      </span>
+                      {sidebarContentVisible && (subItem.key
                         ? t(`sidebar.items.${subItem.key}`)
-                        : subItem.name}
-                      <span className="ms-auto flex items-center gap-1">
+                        : subItem.name)}
+                      <span className="sidebar-link-meta ms-auto flex items-center gap-1">
                         {subItem.new && (
                           <span
                             className={`ms-auto ${
@@ -457,18 +485,16 @@ const AppSidebar: React.FC = () => {
   return (
     <aside
       className={cn(
-        "fixed inset-s-0 top-0 z-40 flex h-screen flex-col border-e border-gray-200 bg-white px-5 text-gray-900 transition-all duration-300 ease-in-out xl:translate-x-0 xl:rtl:translate-x-0 dark:border-gray-800 dark:bg-gray-900",
-        isExpanded || isMobileOpen || isHovered ? "w-72.5" : "w-22.5",
+        "app-sidebar fixed inset-s-0 top-0 z-40 flex h-screen flex-col border-e border-gray-200 bg-white px-4 text-gray-900 transition-all duration-300 ease-in-out xl:translate-x-0 xl:rtl:translate-x-0 dark:border-gray-800 dark:bg-gray-900",
+        isExpanded || isMobileOpen ? "w-[250px]" : "w-22.5",
         isMobileOpen
           ? "translate-x-0"
           : "-translate-x-full rtl:translate-x-full",
       )}
-      onMouseEnter={() => !isExpanded && setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
     >
       <div
         className={cn(
-          "flex items-center py-6",
+          "flex items-center py-4",
           !sidebarContentVisible
             ? "justify-between xl:justify-center"
             : "justify-between xl:justify-start",
@@ -482,9 +508,9 @@ const AppSidebar: React.FC = () => {
           <img
             src="/images/logo/yatzar-logo.png"
             alt="Yatzar Operations"
-            width={40}
-            height={40}
-            className="h-10 w-10 shrink-0 object-contain"
+            width={32}
+            height={32}
+            className="h-8 w-8 shrink-0 object-contain"
           />
           {sidebarContentVisible ? (
             <span className="text-sm leading-5 font-semibold tracking-wide text-gray-900 dark:text-white">
@@ -527,14 +553,10 @@ const AppSidebar: React.FC = () => {
                   !sidebarContentVisible
                     ? "xl:justify-center"
                     : "justify-start"
-                }`}
+                } ${activeWorkspace && sidebarContentVisible ? "hidden" : ""}`}
               >
                 {sidebarContentVisible ? (
-                  activeWorkspace ? (
-                    "Workspace menu"
-                  ) : (
-                    t("sidebar.groups.menu")
-                  )
+                  "Main Menu"
                 ) : (
                   <HorizontaLDots className="size-6" />
                 )}
@@ -547,14 +569,14 @@ const AppSidebar: React.FC = () => {
                       leaveWorkspace();
                       navigate("/workspace");
                     }}
-                    title="Back to main menu"
+                    title="Back to Workspace"
                     className={cn(
                       "flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-brand-500 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-500/10",
                       !sidebarContentVisible && "xl:justify-center",
                     )}
                   >
                     <ChevronLeft size={20} />
-                    {sidebarContentVisible && "Back to main menu"}
+                    {sidebarContentVisible && "Back to Workspace"}
                   </button>
                   {sidebarContentVisible && (
                     <div className="flex items-center gap-2 rounded-lg bg-brand-50 px-3 py-2 text-sm font-semibold tracking-wide text-brand-500 uppercase dark:bg-white/5 dark:text-brand-400">

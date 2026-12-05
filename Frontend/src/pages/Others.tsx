@@ -9,6 +9,7 @@ import {
   type DropdownOption,
 } from "@/api/options";
 import { EditIcon, TrashIcon } from "@/icons";
+import { Building2, UserRoundCog } from "lucide-react";
 import { useEffect, useState } from "react";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
@@ -114,40 +115,28 @@ export default function Others() {
             Manage the values available in the team form.
           </p>
         </div>
-        <div className="flex justify-end gap-6 border-b border-gray-200 px-5 dark:border-gray-800">
+        <div className="flex gap-6 border-b border-gray-200 px-5 dark:border-gray-800" role="tablist" aria-label="Dropdown value type">
           {(["departments", "reportingManagers"] as const).map((type) => (
             <button
               key={type}
               type="button"
+              role="tab"
+              aria-selected={activeType === type}
               onClick={() => {
                 setActiveType(type);
                 setValue("");
                 setEditingId(null);
                 setPage(1);
               }}
-              className={`border-b-2 py-4 text-sm font-medium ${activeType === type ? "border-brand-500 text-brand-500" : "border-transparent text-gray-500 dark:text-gray-400"}`}
+              className="app-tab"
             >
+              {type === "departments" ? <Building2 size={16} aria-hidden="true" /> : <UserRoundCog size={16} aria-hidden="true" />}
               {type === "departments" ? "Department" : "Reporting manager"}
+              <span className="app-tab-count">{type === "departments" ? departments.length : reportingManagers.length}</span>
             </button>
           ))}
         </div>
         <div className="p-5">
-          <div className="mb-5 flex items-center">
-            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-              Show
-              <select
-                value={entriesPerPage}
-                onChange={(event) => {
-                  setEntriesPerPage(Number(event.target.value));
-                  setPage(1);
-                }}
-                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
-              >
-                {[5, 10, 25].map((size) => <option key={size} value={size}>{size}</option>)}
-              </select>
-              entries
-            </label>
-          </div>
           {canUpdate && <div className="flex flex-col gap-3 sm:flex-row">
             <input
               value={value}
@@ -163,16 +152,18 @@ export default function Others() {
               {editingId === null ? "Add" : "Update"}
             </button>
           </div>}
-          <div className="mt-5 divide-y divide-gray-100 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
-            {visibleValues.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-center justify-between gap-3 px-4 py-3"
-              >
-                <span className="text-sm text-gray-700 dark:text-gray-300">
-                  {item.value}
-                </span>
-                <div className="flex items-center gap-1">
+          <div className="mt-5 overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800">
+            <table className="w-full min-w-[480px] text-start">
+              <thead><tr>
+                <th>{typeLabel === "department" ? "Department" : "Reporting manager"}</th>
+                <th className="text-end">Actions</th>
+              </tr></thead>
+              <tbody>
+                {visibleValues.map((item) => (
+                  <tr key={item.id}>
+                    <td>{item.value}</td>
+                    <td className="text-end">
+                      <div className="flex items-center justify-end gap-1">
                   {canUpdate && <button
                     type="button"
                     onClick={() => {
@@ -201,8 +192,12 @@ export default function Others() {
                     <TrashIcon className="size-4" />
                   </button>}
                 </div>
-              </div>
-            ))}
+                    </td>
+                  </tr>
+                ))}
+                {!visibleValues.length && <tr><td colSpan={2} className="text-center text-gray-500">No values found.</td></tr>}
+              </tbody>
+            </table>
           </div>
           {values.length > 0 && (
             <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -210,6 +205,20 @@ export default function Others() {
                 Total Records <b className="text-gray-800 dark:text-white/90">{values.length}</b>
               </span>
               <div className="flex flex-wrap items-center justify-end gap-2">
+                <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+                  Show
+                  <select
+                    value={entriesPerPage}
+                    onChange={(event) => {
+                      setEntriesPerPage(Number(event.target.value));
+                      setPage(1);
+                    }}
+                    className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                  >
+                    {[5, 10, 25].map((size) => <option key={size} value={size}>{size}</option>)}
+                  </select>
+                  entries
+                </label>
                 <button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)} className="h-9 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 disabled:opacity-40 dark:border-gray-800 dark:text-gray-300">Previous</button>
                 {pageNumbers.map((pageNumber) => (
                   <button key={pageNumber} type="button" onClick={() => setPage(pageNumber)} aria-current={currentPage === pageNumber ? "page" : undefined} className={`size-9 rounded-lg border text-sm ${currentPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"}`}>

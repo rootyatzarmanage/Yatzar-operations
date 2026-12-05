@@ -1976,7 +1976,7 @@ export default function Teams() {
               </button>}
             </div>
           </div>
-          <div className="max-w-full overflow-x-auto border-b border-gray-200 px-4 sm:px-5 dark:border-gray-800">
+          <div className="max-w-full overflow-x-auto border-b border-gray-200 px-4 sm:px-5 dark:border-gray-800" role="tablist" aria-label="Employee form sections">
             <div className="flex min-w-max gap-6">
               {fieldGroups.map((group, index) => {
                 const Icon = group.icon;
@@ -1984,14 +1984,13 @@ export default function Teams() {
                   <button
                     key={group.label}
                     type="button"
+                    role="tab"
+                    aria-selected={activeTab === index}
                     onClick={() => setActiveTab(index)}
-                    className={`relative flex items-center gap-2 py-4 text-sm font-medium transition ${activeTab === index ? "text-brand-500" : "text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white"}`}
+                    className="app-tab"
                   >
                     <Icon className="size-4" />
                     {group.label}
-                    {activeTab === index && (
-                      <span className="absolute inset-x-0 bottom-0 h-0.5 bg-brand-500" />
-                    )}
                   </button>
                 );
               })}

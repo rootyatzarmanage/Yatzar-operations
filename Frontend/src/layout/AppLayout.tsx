@@ -7,7 +7,7 @@ import AppSidebar from "./AppSidebar";
 import Backdrop from "./Backdrop";
 
 const LayoutContent: React.FC = () => {
-  const { isExpanded, isHovered, isMobileOpen } = useSidebar();
+  const { isExpanded, isMobileOpen } = useSidebar();
 
   return (
     <div className="min-h-screen xl:flex">
@@ -17,8 +17,8 @@ const LayoutContent: React.FC = () => {
       <div
         className={cn(
           "min-w-0 flex-1 transition-[margin] duration-300 ease-in-out",
-          isExpanded || isHovered
-            ? "xl:ms-72.5"
+          isExpanded || isMobileOpen
+            ? "xl:ms-[250px]"
             : "xl:ms-22.5",
           isMobileOpen ? "ms-0" : "",
         )}

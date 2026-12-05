@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Plus, X } from "lucide-react";
+import { Bell, Mail, Plus, X } from "lucide-react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import { getActivityMailSettings, getEmailNotificationSettings, saveActivityMailSettings, saveEmailNotificationSettings, type ActivityMailSettings } from "@/api/controlPanel";
@@ -88,7 +88,7 @@ export default function ControlPanel() {
         {success && <p role="status" className="rounded-lg border border-success-200 bg-success-50 px-4 py-3 text-sm text-success-600">{success}</p>}
         {loading ? <p className="text-sm text-gray-500">Loading settings…</p> : <>
           <div className="flex gap-2 border-b border-gray-200 dark:border-gray-800" role="tablist" aria-label="Email marketing settings">
-            {([["recipients", "Notification recipients"], ["summary", "Mail editor"]] as const).map(([section, label]) => <button key={section} type="button" role="tab" aria-selected={activeSection === section} onClick={() => setActiveSection(section)} className={`border-b-2 px-4 py-3 text-sm font-medium ${activeSection === section ? "border-brand-500 text-brand-600 dark:text-brand-400" : "border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white"}`}>{label}</button>)}
+            {([["recipients", "Notification recipients"], ["summary", "Mail editor"]] as const).map(([section, label]) => <button key={section} type="button" role="tab" aria-selected={activeSection === section} onClick={() => setActiveSection(section)} className="app-tab">{section === "recipients" ? <Bell size={16} aria-hidden="true" /> : <Mail size={16} aria-hidden="true" />}{label}</button>)}
           </div>
           {activeSection === "recipients" ? <>
             <AddressGroup title="To" description="Add one or more administrators who receive campaign summaries." value={toEmails} onChange={setToEmails} />

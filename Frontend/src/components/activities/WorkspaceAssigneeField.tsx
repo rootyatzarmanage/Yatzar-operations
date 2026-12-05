@@ -3,7 +3,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { useEffect, useState } from "react";
 
-export type WorkspaceMember = { id: string; name: string; email?: string };
+export type WorkspaceMember = { id: string; name: string; email?: string; photo?: string | null };
 
 export function useWorkspaceMembers(): WorkspaceMember[] {
   const { currentWorkspace } = useWorkspace();
@@ -24,6 +24,7 @@ export function useWorkspaceMembers(): WorkspaceMember[] {
             id: employee.user_id as string,
             name: employee.display_name?.trim() || employee.employee_name?.trim() || employee.username?.trim() || employee.login_email?.trim() || employee.email?.trim() || "Unnamed user",
             email: employee.login_email?.trim() || employee.email?.trim() || "",
+            photo: typeof employee.photo === "string" ? employee.photo : null,
           }));
 
         // The signed-in user has access to the active workspace and can be shown
@@ -33,13 +34,14 @@ export function useWorkspaceMembers(): WorkspaceMember[] {
             id: user.id,
             name: user.display_name || user.employee_name || user.username || user.email,
             email: user.email,
+            photo: user.photo,
           });
         }
         if (active) setMembers(workspaceMembers);
       })
       .catch(() => {
         if (active && user?.id) {
-          setMembers([{ id: user.id, name: user.display_name || user.employee_name || user.username || user.email, email: user.email }]);
+          setMembers([{ id: user.id, name: user.display_name || user.employee_name || user.username || user.email, email: user.email, photo: user.photo }]);
         }
       });
 
