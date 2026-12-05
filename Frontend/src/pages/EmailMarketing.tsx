@@ -30,6 +30,12 @@ import {
   Search,
   ChevronLeft,
   ChevronRight,
+  Eye,
+  Pencil,
+  BarChart3,
+  Copy,
+  Trash2,
+  Tag as TagIcon,
 } from "lucide-react";
 import {
   useEffect,
@@ -250,6 +256,7 @@ function EmailListModal({
                     : "border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white"
                 }`}
               >
+                <TagIcon size={16} aria-hidden="true" />
                 {tag.name}
               </button>
             ))}
@@ -1089,31 +1096,33 @@ export default function EmailMarketing() {
                         {campaign.lastEdited}
                       </td>
 
-                      {/* FOUR ACTION BUTTONS */}
+                      {/* ICON ACTIONS */}
 
                       <td className="px-3 py-4 sm:px-5">
                         <div className="flex items-center gap-1">
                           {canEditCampaign(campaign) && <button
                             type="button"
                             title="Edit draft"
+                            aria-label={`Edit draft ${campaign.campaignName}`}
                             onClick={() => void handleEditCampaign(campaign)}
-                            className="rounded-md bg-brand-500 px-3 py-2 text-xs font-medium text-white transition hover:bg-brand-600"
+                            className="rounded-md p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-brand-600 dark:text-gray-400 dark:hover:bg-white/10"
                           >
-                            Edit
+                            <Pencil size={16} aria-hidden="true" />
                           </button>}
                           {/* VIEW */}
 
                           <button
                             type="button"
                             title="View"
+                            aria-label={`View ${campaign.campaignName}`}
                             onClick={() =>
                               handleViewCampaign(
                                 campaign,
                               )
                             }
-                            className="rounded-md bg-success-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-success-700"
+                            className="rounded-md p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/10"
                           >
-                            View
+                            <Eye size={16} aria-hidden="true" />
                           </button>
 
                           {/* REPORT */}
@@ -1121,14 +1130,15 @@ export default function EmailMarketing() {
                           {campaign.sendTo > 0 && <button
                             type="button"
                             title="Report"
+                            aria-label={`Report for ${campaign.campaignName}`}
                             onClick={() =>
                               handleReportCampaign(
                                 campaign,
                               )
                             }
-                            className="rounded-md bg-blue-500 px-3 py-2 text-xs font-medium text-white transition hover:bg-blue-600"
+                            className="rounded-md p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-blue-600 dark:text-gray-400 dark:hover:bg-white/10"
                           >
-                            Report
+                            <BarChart3 size={16} aria-hidden="true" />
                           </button>}
 
                           {/* REPLICATE */}
@@ -1136,14 +1146,15 @@ export default function EmailMarketing() {
                           {canCreate && <button
                             type="button"
                             title="Replicate"
+                            aria-label={`Replicate ${campaign.campaignName}`}
                             onClick={() =>
                               handleReplicateCampaign(
                                 campaign,
                               )
                             }
-                            className="rounded-md bg-warning-500 px-3 py-2 text-xs font-medium text-white transition hover:bg-warning-600"
+                            className="rounded-md p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-amber-600 dark:text-gray-400 dark:hover:bg-white/10"
                           >
-                            Replicate
+                            <Copy size={16} aria-hidden="true" />
                           </button>}
 
                           {/* DELETE */}
@@ -1151,14 +1162,15 @@ export default function EmailMarketing() {
                           {canDelete && <button
                             type="button"
                             title="Delete"
+                            aria-label={`Delete ${campaign.campaignName}`}
                             onClick={() =>
                               handleDeleteCampaign(
                                 campaign.id,
                               )
                             }
-                            className="rounded-md bg-error-500 px-3 py-2 text-xs font-medium text-white transition hover:bg-error-600"
+                            className="rounded-md p-1.5 text-gray-500 transition hover:bg-error-50 hover:text-error-600 dark:text-gray-400 dark:hover:bg-error-500/10"
                           >
-                            Delete
+                            <Trash2 size={16} aria-hidden="true" />
                           </button>}
                         </div>
                       </td>

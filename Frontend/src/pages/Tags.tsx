@@ -194,16 +194,26 @@ export default function Tags() {
               </select> entries
             </label>
           </div>
-          <div className="divide-y divide-gray-100 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
-            {visibleTags.map((tag) => <div key={tag.id} className="flex items-center justify-between gap-3 px-4 py-3">
-              <span className="text-sm text-gray-700 dark:text-gray-300">{tag.name}</span>
-              <div className="flex items-center gap-1">
-                {canUpdate && <button type="button" onClick={() => void updateTag(tag.id, { status: tag.status === 1 ? 0 : 1 }).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to update tag."))} className={`mr-2 rounded-full px-2.5 py-1 text-xs ${tag.status === 1 ? "bg-success-50 text-success-600" : "bg-gray-100 text-gray-500"}`}>{tag.status === 1 ? "Active" : "Inactive"}</button>}
-                <button type="button" onClick={() => openTagMembers(tag.id)} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white/90" aria-label={`View ${tag.name} members`} title="View members"><Eye className="size-4" /></button>
-                {canUpdate && <button type="button" onClick={() => { setValue(tag.name); setEditingId(tag.id); }} className="rounded-md p-1.5 text-brand-500" aria-label={`Edit ${tag.name}`}><EditIcon className="size-4" /></button>}
-                {canDelete && <button type="button" onClick={() => void deleteTag(tag.id).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to delete tag."))} className="rounded-md p-1.5 text-error-500" aria-label={`Delete ${tag.name}`}><TrashIcon className="size-4" /></button>}
-              </div>
-            </div>)}
+          <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800">
+            <table className="w-full min-w-[520px] text-start">
+              <thead><tr><th>Tag</th><th>Status</th><th className="text-end">Actions</th></tr></thead>
+              <tbody>
+                {visibleTags.map((tag) => <tr key={tag.id}>
+                  <td>{tag.name}</td>
+                  <td>
+                    {canUpdate ? <button type="button" onClick={() => void updateTag(tag.id, { status: tag.status === 1 ? 0 : 1 }).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to update tag."))} className={`rounded-full px-2.5 py-1 text-xs ${tag.status === 1 ? "bg-success-50 text-success-600" : "bg-gray-100 text-gray-500"}`}>{tag.status === 1 ? "Active" : "Inactive"}</button> : <span>{tag.status === 1 ? "Active" : "Inactive"}</span>}
+                  </td>
+                  <td className="text-end">
+                    <div className="flex items-center justify-end gap-1">
+                      <button type="button" onClick={() => openTagMembers(tag.id)} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white/90" aria-label={`View ${tag.name} members`} title="View members"><Eye className="size-4" /></button>
+                      {canUpdate && <button type="button" onClick={() => { setValue(tag.name); setEditingId(tag.id); }} className="rounded-md p-1.5 text-brand-500" aria-label={`Edit ${tag.name}`} title="Edit"><EditIcon className="size-4" /></button>}
+                      {canDelete && <button type="button" onClick={() => void deleteTag(tag.id).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to delete tag."))} className="rounded-md p-1.5 text-error-500" aria-label={`Delete ${tag.name}`} title="Delete"><TrashIcon className="size-4" /></button>}
+                    </div>
+                  </td>
+                </tr>)}
+                {!visibleTags.length && <tr><td colSpan={3} className="text-center text-gray-500">No tags found.</td></tr>}
+              </tbody>
+            </table>
           </div>
           {tags.length > 0 && (
             <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

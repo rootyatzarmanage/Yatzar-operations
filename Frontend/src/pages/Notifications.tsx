@@ -174,79 +174,33 @@ export default function Notifications() {
           </div>
         )}
 
-        <div className="divide-y divide-gray-100 dark:divide-gray-800">
-          {isLoading ? (
-            <div className="space-y-3 p-5">
-              {[1, 2, 3].map((row) => (
-                <div key={row} className="flex animate-pulse gap-4 rounded-xl border border-gray-100 p-4 dark:border-gray-800">
-                  <span className="size-10 rounded-xl bg-gray-100 dark:bg-white/5" />
-                  <div className="flex-1 space-y-2 py-1">
-                    <span className="block h-3 w-1/3 rounded bg-gray-100 dark:bg-white/5" />
-                    <span className="block h-3 w-2/3 rounded bg-gray-100 dark:bg-white/5" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : items.map((item) => {
-            const { label, icon: TypeIcon } = getNotificationType(item.source_type);
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => void open(item)}
-                className="group flex w-full items-start gap-4 p-4 text-left transition sm:px-6"
-              >
-                <span className="relative flex size-11 shrink-0 items-center justify-center rounded-xl text-gray-500 dark:text-gray-400">
-                  <TypeIcon className="size-5" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className={`font-semibold ${
-                      item.read_at
-                        ? "text-gray-500 dark:text-gray-400"
-                        : "text-gray-900 group-hover:text-brand-600 dark:text-white dark:group-hover:text-brand-300"
-                    }`}>
-                      {item.title}
-                    </span>
-                    <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600 dark:bg-white/5 dark:text-gray-400">
-                      {label}
-                    </span>
-                    {!item.read_at && (
-                      <span className="text-[11px] font-semibold text-brand-600 dark:text-brand-300">New</span>
-                    )}
-                  </span>
-                  <span className={`mt-1 block text-sm leading-5 ${
-                    item.read_at
-                      ? "text-gray-500 dark:text-gray-400"
-                      : "text-gray-900 dark:text-gray-200"
-                  }`}>
-                    {item.message}
-                  </span>
-                  <span className="mt-2 flex items-center gap-1.5 text-xs text-gray-400 dark:text-gray-500">
-                    <Clock3 className="size-3.5" />
-                    <time dateTime={item.created_at}>{formatNotificationDate(item.created_at)}</time>
-                  </span>
-                </span>
-                <ChevronRight className="mt-3 size-4 shrink-0 text-gray-300 transition group-hover:translate-x-0.5 group-hover:text-brand-500 dark:text-gray-600" />
-              </button>
-            );
-          })}
-
-          {!isLoading && !error && items.length === 0 && (
-            <div className="flex flex-col items-center px-6 py-14 text-center">
-              <span className="flex size-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-500 dark:bg-brand-500/10 dark:text-brand-300">
-                <CheckCircle2 className="size-7" />
-              </span>
-              <h3 className="mt-4 text-base font-semibold text-gray-900 dark:text-white">
-                {filter === "unread" ? "You’re all caught up" : "No notifications yet"}
-              </h3>
-              <p className="mt-1 max-w-sm text-sm text-gray-500 dark:text-gray-400">
-                {filter === "unread"
-                  ? "There are no unread notifications. New activity will appear here."
-                  : "Task and activity reminders will show up here when they arrive."}
-              </p>
-            </div>
-          )}
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-start">
+            <thead><tr><th>Type</th><th>Activity</th><th>Date</th><th className="text-end">Action</th></tr></thead>
+            <tbody>
+              {isLoading ? (
+                <tr><td colSpan={4}><div className="flex items-center gap-4 py-2"><span className="size-8 animate-pulse rounded-lg bg-gray-100 dark:bg-white/5" /><span className="h-3 w-2/3 animate-pulse rounded bg-gray-100 dark:bg-white/5" /></div></td></tr>
+              ) : items.map((item) => {
+                const { label, icon: TypeIcon } = getNotificationType(item.source_type);
+                return (
+                  <tr key={item.id}>
+                    <td><span className="inline-flex items-center gap-2"><TypeIcon className="size-4 text-gray-500" /><span>{label}</span></span></td>
+                    <td>
+                      <button type="button" onClick={() => void open(item)} className="group block w-full min-w-0 text-start">
+                        <span className={`block truncate font-semibold ${item.read_at ? "text-gray-500 dark:text-gray-400" : "text-gray-900 group-hover:text-brand-600 dark:text-white dark:group-hover:text-brand-300"}`}>
+                          {item.title}{!item.read_at && <span className="ms-2 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-600">New</span>}
+                        </span>
+                        <span className={`mt-1 block truncate text-xs ${item.read_at ? "text-gray-500 dark:text-gray-400" : "text-gray-700 dark:text-gray-300"}`}>{item.message}</span>
+                      </button>
+                    </td>
+                    <td><span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-gray-500"><Clock3 className="size-3.5" /><time dateTime={item.created_at}>{formatNotificationDate(item.created_at)}</time></span></td>
+                    <td className="text-end"><button type="button" onClick={() => void open(item)} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-brand-600" aria-label={`Open notification: ${item.title}`} title="Open"><ChevronRight className="size-4" /></button></td>
+                  </tr>
+                );
+              })}
+              {!isLoading && !error && items.length === 0 && <tr><td colSpan={4} className="py-10 text-center"><span className="inline-flex flex-col items-center gap-2 text-gray-500"><CheckCircle2 className="size-7 text-brand-500" /><span className="font-medium text-gray-800">{filter === "unread" ? "You’re all caught up" : "No notifications yet"}</span><span className="text-xs">{filter === "unread" ? "There are no unread notifications. New activity will appear here." : "Task and activity reminders will show up here when they arrive."}</span></span></td></tr>}
+            </tbody>
+          </table>
         </div>
 
         {total > 0 && (

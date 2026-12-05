@@ -204,7 +204,7 @@ export default function Profile() {
     <>
       <PageMeta title="Profile | Yatzar Operations" description="Manage your Yatzar Operations profile" />
       <PageBreadcrumb pageTitle="Profile" />
-      <div className="mx-auto w-full max-w-5xl space-y-3">
+      <div className="mx-auto w-full space-y-4">
         {profileError && <p role="alert" className="text-xs text-red-600">{profileError}</p>}
         <section className={cardClass}>
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center">

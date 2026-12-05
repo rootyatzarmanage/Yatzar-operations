@@ -1,5 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Outfit:wght@100..900&display=swap");
-
 @import "tailwindcss";
 
 @custom-variant dark (&:is(.dark *));
@@ -14,7 +12,7 @@
 
 @theme {
   --font-*: initial;
-  --font-outfit: Outfit, sans-serif;
+  --font-outfit: Inter, sans-serif;
   --font-inter: Inter, sans-serif;
 
   --breakpoint-*: initial;
@@ -201,8 +199,200 @@
   }
 
   body {
-    @apply relative z-1 bg-gray-50 font-outfit font-normal;
+    @apply relative z-1 bg-gray-50 font-inter font-normal;
   }
+}
+
+/* Shared typography across the application pages. */
+body,
+body * {
+  font-family: Inter, sans-serif;
+}
+
+main h1 {
+  color: #1d2939;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+main h2:not(.page-heading),
+main h3 {
+  color: #1d2939;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+main .page-heading {
+  color: #1d2939;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+main h1 + p,
+main h2 + p,
+main h3 + p {
+  color: #6a7282;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+main table thead th {
+  color: #1d2939;
+  font-size: 13px;
+  font-weight: 500;
+  height: 40px;
+  padding: 0 12px;
+  background: #f8fafc;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+main table tbody td {
+  color: #1d2939;
+  font-size: 12px;
+  font-weight: 500;
+  height: 50px;
+  padding: 0 12px;
+}
+
+[role="tablist"] {
+  align-items: stretch;
+  gap: 24px;
+  border-top: 0;
+  border-bottom: 1px solid #e5edf6;
+}
+
+[role="tablist"] [role="tab"],
+[role="tablist"] > .app-tab {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 12px 0;
+  color: #6a7282;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+[role="tablist"] [role="tab"][aria-selected="true"],
+[role="tablist"] > .app-tab[aria-selected="true"] {
+  border-bottom-color: #00a6f4;
+  color: #00a6f4;
+}
+
+[role="tablist"] [role="tab"] > svg,
+[role="tablist"] > .app-tab > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.app-tab-count {
+  display: inline-flex;
+  min-width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: #e0f2fe;
+  padding: 0 6px;
+  color: #0284c7;
+  font-size: 12px;
+  line-height: 1;
+}
+
+main table {
+  width: 100%;
+  border: 1px solid #e5edf6;
+  border-collapse: collapse;
+}
+
+main table th,
+main table td {
+  border: 1px solid #e5edf6;
+  vertical-align: middle;
+}
+
+aside .menu-item-active,
+aside .menu-item-inactive,
+aside .menu-dropdown-item-active,
+aside .menu-dropdown-item-inactive {
+  color: #1d2939;
+}
+
+.app-sidebar .menu-item {
+  min-height: 36px;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.app-sidebar .menu-dropdown-item {
+  min-height: 36px;
+  gap: 12px;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.app-sidebar .sidebar-collapsed-link {
+  justify-content: center;
+  padding: 6px;
+}
+
+.app-sidebar .sidebar-link-meta {
+  display: none;
+}
+
+.app-sidebar .workspace-direct-link > span:first-child svg {
+  width: 18px;
+  height: 18px;
+}
+
+.app-sidebar .menu-dropdown-item-active > span:first-child {
+  color: #00a6f4;
+}
+
+.app-sidebar .menu-item-active,
+.app-sidebar .menu-dropdown-item-active {
+  background: #c0e9fa;
+  color: #00a6f4;
+}
+
+.app-sidebar .menu-item-inactive:hover,
+.app-sidebar .menu-dropdown-item-inactive:hover {
+  background: #f3f7fa;
+}
+
+.app-sidebar .sidebar-section-label {
+  margin: 12px 0 4px;
+  padding: 0 8px;
+  color: #98a2b3;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 20px;
+  text-transform: uppercase;
+}
+
+.app-sidebar .sidebar-group-icon {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  color: #667085;
+}
+
+button.bg-brand-500,
+button.bg-blue-light-500 {
+  background-color: #00a6f4;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
 }
 
 @utility menu-item {

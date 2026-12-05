@@ -9,6 +9,7 @@ import {
   type DropdownOption,
 } from "@/api/options";
 import { EditIcon, TrashIcon } from "@/icons";
+import { Building2, UserRoundCog } from "lucide-react";
 import { useEffect, useState } from "react";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
@@ -114,20 +115,24 @@ export default function Others() {
             Manage the values available in the team form.
           </p>
         </div>
-        <div className="flex gap-6 border-b border-gray-200 px-5 dark:border-gray-800">
+        <div className="flex gap-6 border-b border-gray-200 px-5 dark:border-gray-800" role="tablist" aria-label="Dropdown value type">
           {(["departments", "reportingManagers"] as const).map((type) => (
             <button
               key={type}
               type="button"
+              role="tab"
+              aria-selected={activeType === type}
               onClick={() => {
                 setActiveType(type);
                 setValue("");
                 setEditingId(null);
                 setPage(1);
               }}
-              className={`border-b-2 py-4 text-sm font-medium ${activeType === type ? "border-brand-500 text-brand-500" : "border-transparent text-gray-500 dark:text-gray-400"}`}
+              className="app-tab"
             >
+              {type === "departments" ? <Building2 size={16} aria-hidden="true" /> : <UserRoundCog size={16} aria-hidden="true" />}
               {type === "departments" ? "Department" : "Reporting manager"}
+              <span className="app-tab-count">{type === "departments" ? departments.length : reportingManagers.length}</span>
             </button>
           ))}
         </div>
@@ -147,16 +152,18 @@ export default function Others() {
               {editingId === null ? "Add" : "Update"}
             </button>
           </div>}
-          <div className="mt-5 divide-y divide-gray-100 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
-            {visibleValues.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-center justify-between gap-3 px-4 py-3"
-              >
-                <span className="text-sm text-gray-700 dark:text-gray-300">
-                  {item.value}
-                </span>
-                <div className="flex items-center gap-1">
+          <div className="mt-5 overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800">
+            <table className="w-full min-w-[480px] text-start">
+              <thead><tr>
+                <th>{typeLabel === "department" ? "Department" : "Reporting manager"}</th>
+                <th className="text-end">Actions</th>
+              </tr></thead>
+              <tbody>
+                {visibleValues.map((item) => (
+                  <tr key={item.id}>
+                    <td>{item.value}</td>
+                    <td className="text-end">
+                      <div className="flex items-center justify-end gap-1">
                   {canUpdate && <button
                     type="button"
                     onClick={() => {
@@ -185,8 +192,12 @@ export default function Others() {
                     <TrashIcon className="size-4" />
                   </button>}
                 </div>
-              </div>
-            ))}
+                    </td>
+                  </tr>
+                ))}
+                {!visibleValues.length && <tr><td colSpan={2} className="text-center text-gray-500">No values found.</td></tr>}
+              </tbody>
+            </table>
           </div>
           {values.length > 0 && (
             <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

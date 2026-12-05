@@ -588,8 +588,9 @@ export default function Tasks({ embed }: EmbedProps = {}) {
               role="tab"
               aria-selected={activeTaskTab === "board"}
               onClick={() => setActiveTaskTab("board")}
-              className={`border-b-2 py-3 text-sm font-medium transition ${activeTaskTab === "board" ? "border-brand-500 text-brand-600 dark:text-brand-400" : "border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white"}`}
+              className="app-tab"
             >
+              <Columns3 size={16} aria-hidden="true" />
               Board
             </button>
             <button
@@ -597,8 +598,9 @@ export default function Tasks({ embed }: EmbedProps = {}) {
               role="tab"
               aria-selected={activeTaskTab === "completed"}
               onClick={() => setActiveTaskTab("completed")}
-              className={`inline-flex items-center gap-2 border-b-2 py-3 text-sm font-medium transition ${activeTaskTab === "completed" ? "border-brand-500 text-brand-600 dark:text-brand-400" : "border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white"}`}
+              className="app-tab"
             >
+              <CheckCircle2 size={16} aria-hidden="true" />
               Completed
             </button>
           </div>
