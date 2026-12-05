@@ -493,11 +493,6 @@ useClickOutside(addMenuRef, () => setAddMenuOpen(false));
       setQuickError("Enter at least one email address.");
       return;
     }
-    const missingName = populated.find((row) => !row.firstName);
-    if (missingName) {
-      setQuickError(`Add a first name after the comma for ${missingName.email}.`);
-      return;
-    }
     const invalid = populated.find((row) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email));
     if (invalid) {
       setQuickError(`“${invalid.email}” is not a valid email address.`);
@@ -591,12 +586,17 @@ useClickOutside(addMenuRef, () => setAddMenuOpen(false));
   }, [canUpdate]);
 
   const handledTagMemberEditId = useRef<string | null>(null);
+  const returnToPreviousAfterTagEdit = useRef(false);
+  const returnTagIdAfterTagEdit = useRef<string | null>(null);
   useEffect(() => {
     const requestedId = (location.state as { tagMemberEditId?: unknown } | null)?.tagMemberEditId;
     if (typeof requestedId !== "string" || handledTagMemberEditId.current === requestedId) return;
     const contact = contacts.find((item) => item.id === requestedId);
     if (!contact) return;
     handledTagMemberEditId.current = requestedId;
+    returnToPreviousAfterTagEdit.current = true;
+    const requestedReturnTagId = (location.state as { returnTagId?: unknown } | null)?.returnTagId;
+    returnTagIdAfterTagEdit.current = typeof requestedReturnTagId === "string" ? requestedReturnTagId : null;
     openEditForm(contact);
     navigate(location.pathname, { replace: true, state: null });
   }, [contacts, location.pathname, location.state, navigate, openEditForm]);
@@ -650,6 +650,17 @@ useClickOutside(addMenuRef, () => setAddMenuOpen(false));
   };
 
   const closeForm = () => {
+    if (returnToPreviousAfterTagEdit.current) {
+      returnToPreviousAfterTagEdit.current = false;
+      const tagId = returnTagIdAfterTagEdit.current;
+      returnTagIdAfterTagEdit.current = null;
+      if (currentWorkspace?.id && tagId) {
+        navigate(`/workspace/${currentWorkspace.id}/tags`, { state: { openTagId: tagId } });
+      } else {
+        navigate(-1);
+      }
+      return;
+    }
     embed?.onClose();
     setShowForm(false);
     setEditingId(null);
@@ -1468,8 +1479,8 @@ const handleBulkTag = async () => {
 
           <form onSubmit={reviewQuickRows}>
             <div className="space-y-4 p-5 sm:p-6">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300" htmlFor="quick-contact-lines">Email, first name <span className="font-normal text-gray-500">(one contact per line)</span></label>
-              <textarea id="quick-contact-lines" value={quickText} onChange={(event) => setQuickText(event.target.value)} rows={8} className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-3 font-mono text-sm text-gray-700 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-2 focus:ring-blue-100 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90" placeholder={"johndoe@gmail.com, John Doe\npeterparker@gmail.com, Peter Parker"}/>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300" htmlFor="quick-contact-lines">Email <span className="font-normal text-gray-500">(one contact per line; first name is optional after a comma)</span></label>
+              <textarea id="quick-contact-lines" value={quickText} onChange={(event) => setQuickText(event.target.value)} rows={8} className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-3 font-mono text-sm text-gray-700 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-2 focus:ring-blue-100 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90" placeholder={"johndoe@gmail.com\npeterparker@gmail.com, Peter"}/>
               <div className="max-w-sm"><label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300" htmlFor="quick-contact-tag">Tag</label><select id="quick-contact-tag" value={quickTagId} onChange={(event) => setQuickTagId(event.target.value)} className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 text-sm text-gray-700 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90"><option value="">No tag</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select></div>
               {quickError && <p role="alert" className="text-sm text-error-600">{quickError}</p>}
             </div>
