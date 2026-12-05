@@ -259,7 +259,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
     useState<ParticipantType>("contact");
   const [pickerSearch, setPickerSearch] = useState("");
   const [pickerSelection, setPickerSelection] = useState<Person[]>([]);
-  const [pickerMode, setPickerMode] = useState<"engagement" | "teams" | "tags">("engagement");
+  const [pickerMode, setPickerMode] = useState<"engagement" | "teams" | "tags" | "untagged">("engagement");
   const [pickerTagId, setPickerTagId] = useState("");
 
   useEffect(() => {
@@ -495,6 +495,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
       (p) =>
         (pickerMode === "tags"
           ? p.type !== "team" && Boolean(pickerTagId) && p.tagId === pickerTagId
+          : pickerMode === "untagged" ? p.type !== "team" && !p.tagId
           : pickerMode === "teams" ? p.type === "team" : p.type === pickerSource && p.type !== "team") &&
         (!q ||
           p.name.toLowerCase().includes(q) ||
@@ -1277,12 +1278,12 @@ export default function Meetings({ embed }: EmbedProps = {}) {
 
             <div className="flex-1 space-y-4 overflow-y-auto p-6">
               <div className="flex gap-3">
-                <select value={pickerMode} onChange={(event) => setPickerMode(event.target.value as "engagement" | "teams" | "tags")} className={`${inputClass} !w-40`}>
-                  <option value="engagement">Engagement</option><option value="teams">Teams</option><option value="tags">Tags</option>
+                <select aria-label="Participant source" value={pickerMode} onChange={(event) => setPickerMode(event.target.value as typeof pickerMode)} className={`${inputClass} !w-40`}>
+                  <option value="engagement">Engagement</option><option value="teams">Teams</option><option value="tags">Tags</option><option value="untagged">Untagged</option>
                 </select>
                 {pickerMode === "engagement" ? <select value={pickerSource} onChange={(event) => setPickerSource(event.target.value as ParticipantType)} className={`${inputClass} !w-40`}>
                   {(Object.keys(sourceLabels) as ParticipantType[]).filter((type) => type !== "team").map((type) => <option key={type} value={type}>{sourceLabels[type]}</option>)}
-                </select> : pickerMode === "tags" ? <select value={pickerTagId} onChange={(event) => { setPickerTagId(event.target.value); setPickerSelection([]); }} className={`${inputClass} !w-48`}><option value="">Select tag</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select> : <div className={`${inputClass} !w-48 flex items-center`}>Workspace members</div>}
+                </select> : pickerMode === "tags" ? <select value={pickerTagId} onChange={(event) => setPickerTagId(event.target.value)} className={`${inputClass} !w-48`}><option value="">Select tag</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select> : pickerMode === "teams" ? <div className={`${inputClass} !w-48 flex items-center`}>Workspace members</div> : null}
                 <input
                   value={pickerSearch}
                   onChange={(e) => setPickerSearch(e.target.value)}
