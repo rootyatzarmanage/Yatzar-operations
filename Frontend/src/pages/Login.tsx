@@ -12,7 +12,14 @@ const styles = `
   --page: #ffffff;
   --panel: #000000;
   --headline: #ffffff;
-  --panel-sub: #9ca3af;
+  --panel-sub: #9a9a9a;
+  --panel-art: url("/images/shape/login-glow-light.webp");
+  --panel-art-width: 83%;
+  --panel-art-height: 60.4%;
+  --panel-inset-block: 2.31vw;
+  --panel-inset-inline: 2.06vw;
+  --panel-content-top: 9.43vh;
+  --panel-edge: #242424;
   --title: #1a1a1a;
   --muted: #9ca3af;
   --field-border: #4b5563;
@@ -28,7 +35,13 @@ const styles = `
   --page: #000000;
   --panel: #ffffff;
   --headline: #1a1a1a;
-  --panel-sub: #9ca3af;
+  --panel-art: url("/images/shape/login-glow-dark.webp");
+  --panel-art-width: 83.08%;
+  --panel-art-height: 59.06%;
+  --panel-inset-block: 2.222vw;
+  --panel-inset-inline: 2.222vw;
+  --panel-content-top: 9.77vh;
+  --panel-edge: transparent;
   --title: #ffffff;
   --muted: #6b7280;
   --field-border: #9ca3af;
@@ -39,6 +52,14 @@ const styles = `
   --toggle: #9ca3af;
   --logo-filter: invert(1);
   color-scheme: dark;
+}
+
+.dark main.lg-root .lg-headline {
+  color: var(--headline);
+}
+
+.dark main.lg-root .lg-panel-sub {
+  color: var(--panel-sub);
 }
 
 .lg-root {
@@ -55,58 +76,52 @@ const styles = `
 .lg-panel {
   display: none;
   position: relative;
+  isolation: isolate;
   flex-direction: column;
-  width: 45.5%;
+  flex: 0 0 45.556vw;
+  align-self: flex-start;
+  height: calc(100vh - 2 * var(--panel-inset-block));
+  min-height: 22vw;
   overflow: hidden;
-  border-radius: 36px;
+  border-radius: 2.222vw;
+  box-shadow: inset 0 0 0 1px var(--panel-edge);
   background: var(--panel);
-  padding: 12vh 2.2vw 0;
+  padding: var(--panel-content-top) 1.667vw 0;
 }
-.lg-headline {
+.lg-panel::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background: var(--panel-art) left bottom / var(--panel-art-width) var(--panel-art-height) no-repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lg-panel::before {
+    /* Leave room for the glide without exposing a gap at the left edge. */
+    left: -20px;
+    animation: login-glow-glide 9s ease-in-out infinite alternate;
+  }
+  @keyframes login-glow-glide {
+    from { transform: translateX(0); }
+    to { transform: translateX(20px); }
+  }
+}
+.lg-root .lg-headline {
   margin: 0;
-  max-width: 88%;
   color: var(--headline);
   font-weight: 700;
-  font-size: clamp(36px, 3.8vw, 76px);
-  line-height: 1.05;
-  letter-spacing: -0.02em;
+  font-size: 3.889vw;
+  line-height: 1.0714;
+  letter-spacing: -0.01em;
 }
-.lg-panel-sub {
-  margin: 1.6vw 0 0;
-  max-width: 92%;
-  padding-left: 0.4vw;
+.lg-root .lg-panel-sub {
+  margin: 1.111vw 0 0;
+  max-width: 95%;
+  padding-left: 0.556vw;
   color: var(--panel-sub);
-  font-size: clamp(14px, 1.05vw, 20px);
-  line-height: 1.6;
-}
-.lg-streaks {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 85%;
-  height: 55%;
-  pointer-events: none;
-  background-image:
-    repeating-linear-gradient(90deg,
-      rgba(255,255,255,0) 0px, rgba(255,255,255,0) 20px,
-      rgba(140,225,255,.55) 21px, rgba(255,255,255,0) 23px,
-      rgba(255,255,255,0) 44px, rgba(140,225,255,.3) 45px,
-      rgba(255,255,255,0) 46px, rgba(255,255,255,0) 66px),
-    linear-gradient(90deg, #cfeafc 0%, #4cbdf7 14%, #0b95f2 30%, #0a72dc 46%, #0a4fa8 60%, rgba(10,60,130,.35) 74%, transparent 90%);
-  -webkit-mask-image: radial-gradient(ellipse 85% 105% at 18% 100%, #000 25%, rgba(0,0,0,.6) 50%, transparent 78%);
-  mask-image: radial-gradient(ellipse 85% 105% at 18% 100%, #000 25%, rgba(0,0,0,.6) 50%, transparent 78%);
-  filter: blur(1.2px) saturate(1.15);
-}
-.lg-bloom {
-  position: absolute;
-  left: -48px;
-  bottom: -80px;
-  width: 384px;
-  height: 256px;
-  border-radius: 9999px;
-  pointer-events: none;
-  background: rgba(186, 230, 253, .75);
-  filter: blur(60px);
+  font-size: 1.111vw;
+  line-height: 1.5;
 }
 
 /* ---------- Right form ---------- */
@@ -125,7 +140,7 @@ const styles = `
   object-fit: contain;
   filter: var(--logo-filter);
 }
-.lg-title {
+.lg-root .lg-title {
   margin: 3.5vw 0 0;
   color: var(--title);
   font-weight: 700;
@@ -133,10 +148,10 @@ const styles = `
   line-height: 1.1;
   letter-spacing: -0.02em;
 }
-.lg-welcome { margin: 18px 0 0; color: var(--muted); font-size: 18px; }
+.lg-root .lg-welcome { margin: 18px 0 0; color: var(--muted); font-size: 18px; }
 .lg-rule { margin: 36px 0 0; border: 0; border-top: 1px solid var(--rule); }
 .lg-form { margin-top: 48px; }
-.lg-label { display: block; color: var(--muted); font-size: 16px; }
+.lg-root .lg-label { display: block; color: var(--muted); font-size: 16px; }
 .lg-label + .lg-label { margin-top: 28px; }
 .lg-input-wrap { position: relative; margin-top: 16px; }
 .lg-input {
@@ -200,13 +215,13 @@ const styles = `
 }
 .lg-submit:hover { background: #0298DB; }
 .lg-submit:disabled { opacity: .6; cursor: not-allowed; }
-.lg-contact { margin: 36px 0 0; color: var(--muted); font-size: 17px; }
-.lg-contact a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+.lg-root .lg-contact { margin: 36px 0 0; color: var(--muted); font-size: 17px; }
+.lg-root .lg-contact a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
 
-@media (min-width: 1024px) {
-  .lg-root { padding: 20px; }
+@media (min-width: 900px) {
+  .lg-root { padding: var(--panel-inset-block) var(--panel-inset-inline); }
   .lg-panel { display: flex; }
-  .lg-form-side { width: 54.5%; }
+  .lg-form-side { flex: 1; min-width: 0; }
 }
 `;
 
@@ -245,15 +260,15 @@ export default function Login() {
       <main className="lg-root">
         {/* Left: brand panel (black in light theme, white in dark theme) */}
         <section className="lg-panel">
-          <div style={{ position: "relative", zIndex: 1 }}>
-            <h2 className="lg-headline">Everything in Sync. Every Process in Control.</h2>
-            <p className="lg-panel-sub">
-              One centralized platform to manage your company's internal operations, teams, workflows, and business
-              processes.
-            </p>
-          </div>
-          <div aria-hidden className="lg-streaks" />
-          <div aria-hidden className="lg-bloom" />
+          <h2 className="lg-headline">
+            Everything in Sync.<br />
+            Every Process in<br />
+            Control.
+          </h2>
+          <p className="lg-panel-sub">
+            One centralized platform to manage your company's internal operations, teams, workflows, and business
+            processes.
+          </p>
         </section>
 
         {/* Right: form */}
