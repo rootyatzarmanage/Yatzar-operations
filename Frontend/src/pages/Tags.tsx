@@ -246,7 +246,7 @@ export default function Tags() {
           <div>
             <h3 id="tag-members-title" className="text-lg font-semibold text-gray-800 dark:text-white/90">{selectedTag.name} members</h3>
           </div>
-          <button type="button" onClick={() => setSelectedTagId(null)} aria-label="Close tag members" className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white/90"><X size={18} /></button>
+          <button type="button" onClick={() => setSelectedTagId(null)} aria-label="Close tag members" className="rounded-lg border border-transparent p-2 text-gray-500 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:text-gray-400 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"><X size={18} /></button>
         </header>
         <div className="p-5">
         <div className="grid gap-5 xl:grid-cols-2">

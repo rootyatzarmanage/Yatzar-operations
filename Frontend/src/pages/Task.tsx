@@ -1251,8 +1251,8 @@ export default function Tasks({ embed }: EmbedProps = {}) {
       )}
 
       {detailsTask && (
-        <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-gray-900/45 p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="task-details-title" className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-[#000]">
+        <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-gray-900/45 p-4" onClick={() => setDetailsTask(null)}>
+          <div role="dialog" aria-modal="true" aria-labelledby="task-details-title" onClick={(event) => event.stopPropagation()} className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-[#000]">
             <header className="flex items-center justify-between border-b border-gray-200 p-6 dark:border-gray-700"><div><h3 id="task-details-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">Task details</h3><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{detailsTask.subject}</p></div><button type="button" title="Close" aria-label="Close task details" onClick={() => setDetailsTask(null)} className="rounded-lg border border-gray-200 p-2 text-gray-600 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-gray-700 dark:text-gray-300 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"><X size={18} /></button></header>
             <div className="space-y-6 overflow-y-auto p-6">
               <section><h4 className="mb-4 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Information</h4><div className="grid gap-4 sm:grid-cols-2">

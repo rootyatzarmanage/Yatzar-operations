@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Filter, Pencil, Plus } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Filter, Pencil, Plus, X } from "lucide-react";
 import PageMeta from "@/components/common/PageMeta";
 import PageBreadCrumb from "@/components/common/PageBreadCrumb";
 import { listContacts, type Contact } from "@/api/contacts";
@@ -1191,7 +1191,7 @@ export default function Calendar() {
                   <h2 className="text-xl font-semibold text-gray-900 dark:text-white">{selectedItem.y} details</h2>
                   <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{selectedItem.t}</p>
                 </div>
-                {editable && <button type="button" title="Edit" aria-label={`Edit ${selectedItem.y}`} onClick={editSelectedItem} className="rounded-lg border border-gray-200 p-2 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200"><Pencil size={18} /></button>}
+                <button type="button" title="Close" aria-label={`Close ${selectedItem.y} details`} onClick={() => setSelectedItem(null)} className="rounded-lg border border-gray-200 p-2 text-gray-600 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-gray-700 dark:text-gray-200 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"><X size={18} /></button>
               </header>
               <div className="space-y-6 overflow-y-auto p-6" aria-readonly="true">
                 <section>
@@ -1218,9 +1218,9 @@ export default function Calendar() {
                   </section>
                 )}
               </div>
-              <footer className="flex justify-end border-t border-gray-200 p-4 dark:border-gray-700">
-                <button type="button" onClick={() => setSelectedItem(null)} className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">Close</button>
-              </footer>
+              {editable && <footer className="flex justify-end border-t border-gray-200 p-4 dark:border-gray-700">
+                <button type="button" onClick={editSelectedItem} className="rounded-lg bg-[#00a6f4] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#008ecf]">Edit</button>
+              </footer>}
             </section>
           </div>
         );
