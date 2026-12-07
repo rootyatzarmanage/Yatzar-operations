@@ -275,7 +275,7 @@ function EmailListModal({
                   setPerPage(Number(event.target.value));
                   setPage(1);
                 }}
-                className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 dark:border-gray-800 dark:bg-gray-900"
+                className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 dark:border-[#303030] dark:bg-[#1f1f1f] dark:text-gray-300"
               >
                 {[5, 10, 25, 50].map((size) => <option key={size} value={size}>{size}</option>)}
               </select>
@@ -573,7 +573,7 @@ function ReportCampaignModal({
                   setRecipientsPerPage(Number(event.target.value));
                   setRecipientsPage(1);
                 }}
-                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-[#303030] dark:bg-[#1f1f1f] dark:text-gray-300"
               >
                 {[5, 10, 25, 50].map((size) => <option key={size} value={size}>{size}</option>)}
               </select>
@@ -1071,7 +1071,7 @@ export default function EmailMarketing() {
                   setEntriesPerPage(Number(event.target.value));
                   setPage(1);
                 }}
-                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-[#303030] dark:bg-[#1f1f1f] dark:text-gray-300"
               >
                 {[5, 10, 25, 50].map((size) => <option key={size} value={size}>{size}</option>)}
               </select>
