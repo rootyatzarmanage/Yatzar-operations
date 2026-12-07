@@ -23,7 +23,7 @@ import { useLocation, useNavigate } from "react-router";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
-import { Eye, Pencil } from "lucide-react";
+import { Eye, X } from "lucide-react";
 import { beginTeamsConnection, createTeamsMeetingDraft, disconnectTeams, getTeamsConnection, type TeamsConnectionStatus } from "@/api/meetingProviders";
 
 type ParticipantType = "contact" | "lead" | "customer" | "team";
@@ -912,7 +912,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                           onClick={() => openEdit(m)}
                           title="Edit"
                           aria-label="Edit"
-                          className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50"
+                          className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 dark:hover:bg-[#1b2740] dark:hover:text-[#9bb4ff]"
                         >
                           <svg
                             viewBox="0 0 24 24"
@@ -930,7 +930,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                           onClick={() => setDeleteId(m.id)}
                           title="Delete"
                           aria-label="Delete"
-                          className="rounded-md p-1.5 text-error-500 hover:bg-error-50"
+                          className="rounded-md p-1.5 text-error-500 transition-colors hover:bg-error-50 dark:hover:bg-red-500/15 dark:hover:text-red-300"
                         >
                           <svg
                             viewBox="0 0 24 24"
@@ -1419,8 +1419,8 @@ export default function Meetings({ embed }: EmbedProps = {}) {
 
       {selectedMeeting && (
         <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-gray-900/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedMeeting(null); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="meeting-details-title" className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900">
-            <header className="flex items-center justify-between border-b border-gray-200 p-6 dark:border-gray-700"><div><h2 id="meeting-details-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">Meeting details</h2><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{selectedMeeting.title || "Untitled meeting"}</p></div>{canEditMeeting(selectedMeeting) && <button type="button" aria-label="Edit meeting" title="Edit meeting" onClick={() => { const meeting = selectedMeeting; setSelectedMeeting(null); openEdit(meeting); }} className="rounded-lg border border-gray-200 p-2 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/10"><Pencil size={18} /></button>}</header>
+          <section role="dialog" aria-modal="true" aria-labelledby="meeting-details-title" className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl dark:border-[#292929] dark:bg-[#000]">
+            <header className="flex items-center justify-between border-b border-gray-200 p-6 dark:border-gray-700"><div><h2 id="meeting-details-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">Meeting details</h2><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{selectedMeeting.title || "Untitled meeting"}</p></div><button type="button" aria-label="Close meeting details" title="Close" onClick={() => setSelectedMeeting(null)} className="rounded-lg border border-gray-200 p-2 text-gray-600 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-gray-700 dark:text-gray-300 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"><X size={18} /></button></header>
             <div className="space-y-6 overflow-y-auto p-6"><section><h3 className="mb-4 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Information</h3><div className="grid gap-4 sm:grid-cols-2">
               {[["From", formatDateTime(selectedMeeting.from)], ["To", formatDateTime(selectedMeeting.to)], ["Venue", selectedMeeting.venue || "—"], ["Location", selectedMeeting.location || "—"], ["Platform", selectedMeeting.meetingProvider || "—"], ["Assigned to", workspaceMembers.find((member) => member.id === selectedMeeting.assignedTo)?.name || "—"], ["Related to", selectedMeeting.relatedTo || "—"], ["All day", selectedMeeting.allDay ? "Yes" : "No"], ["Repeat", selectedMeeting.repeat], ["Reminder", selectedMeeting.reminder], ["Participants", selectedMeeting.participants.map((participant) => participant.name).join(", ") || "—"]].map(([label, value]) => <div key={label}><span className="mb-1.5 block text-xs font-medium text-gray-500 dark:text-gray-400">{label}</span><div className="min-h-11 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{value}</div></div>)}
               <div><span className="mb-1.5 block text-xs font-medium text-gray-500 dark:text-gray-400">Calendar date</span><div className="min-h-11 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{formatDateTime(selectedMeeting.from)}</div></div>
@@ -1428,7 +1428,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
             <section><h3 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Description / notes</h3><div className="min-h-20 whitespace-pre-wrap rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm leading-6 text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{selectedMeeting.description || "—"}</div></section>
             {selectedMeeting.meetingLink && <section><h3 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Meeting link</h3><div className="min-h-11 break-all rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm dark:border-gray-700 dark:bg-gray-950"><a href={selectedMeeting.meetingLink} target="_blank" rel="noreferrer" className="text-brand-500 underline">{selectedMeeting.meetingLink}</a></div></section>}
             </div>
-            <footer className="flex justify-end border-t border-gray-200 p-4 dark:border-gray-700"><button type="button" onClick={() => setSelectedMeeting(null)} className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">Close</button></footer>
+            {canEditMeeting(selectedMeeting) && <footer className="flex justify-end border-t border-gray-200 p-4 dark:border-gray-700"><button type="button" onClick={() => { const meeting = selectedMeeting; setSelectedMeeting(null); openEdit(meeting); }} className="rounded-lg bg-[#00a6f4] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#008ecf]">Edit</button></footer>}
           </section>
         </div>
       )}

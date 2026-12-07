@@ -40,6 +40,7 @@ type Item = {
   ad?: boolean; // all day
   du?: number; // duration in minutes
   rm?: number | null; // my reminder lead time in minutes
+  completed?: boolean;
 };
 type Timed = Item & { a: number; z: number; c: number; w: number };
 
@@ -89,7 +90,7 @@ const EVC: Record<string, string> = {
 const colorOf = (y: string) => EVC[y] || "#4361ee";
 
 const btnPrimary =
-  "flex h-10 items-center gap-2 rounded-lg bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700";
+  "flex h-10 items-center gap-2 rounded-lg bg-[#00a6f4] px-4 text-sm font-medium text-white hover:bg-[#008ecf]";
 const iconBtn =
   "flex h-10 w-10 items-center justify-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800";
 const menuBox =
@@ -283,7 +284,7 @@ export default function Calendar() {
     });
     if (canViewTasks) tasks.forEach((x) => {
       if (!x.due_date) return;
-      out.push({ k: "tasks", id: x.id, t: x.subject, s: x.due_date.slice(0, 10), e: x.due_date.slice(0, 10), y: "Task" });
+      out.push({ k: "tasks", id: x.id, t: x.subject, s: x.due_date.slice(0, 10), e: x.due_date.slice(0, 10), y: "Task", completed: x.status === "Completed" });
     });
     if (canViewCalls) calls.forEach((c) => {
       if (!c.call_start_time) return;
@@ -672,8 +673,10 @@ export default function Calendar() {
       data-ev=""
       title={it.y}
       onClick={(e) => { e.stopPropagation(); openItem(it); }}
-      className="mt-1 cursor-pointer truncate rounded-md border-l-4 px-2 py-1 text-xs text-gray-800 dark:text-gray-100"
-      style={{ borderColor: colorOf(it.y), background: `${colorOf(it.y)}1a` }}
+      className={`mt-1 cursor-pointer truncate rounded-md border-l-4 px-2 py-1 text-xs ${it.completed ? "text-gray-500 dark:text-gray-500" : "text-gray-800 dark:text-gray-100"}`}
+      style={it.completed
+        ? { borderColor: "#666", background: "#292929", opacity: 0.72 }
+        : { borderColor: colorOf(it.y), background: `${colorOf(it.y)}1a` }}
     >
       {it.t || "(no title)"}
     </div>

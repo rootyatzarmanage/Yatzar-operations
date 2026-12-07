@@ -208,7 +208,7 @@ export default function Notifications() {
                       </button>
                     </td>
                     <td><span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-gray-500"><Clock3 className="size-3.5" /><time dateTime={item.created_at}>{formatNotificationDate(item.created_at)}</time></span></td>
-                    <td className="text-end"><button type="button" onClick={() => void open(item)} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-brand-600" aria-label={`Open notification: ${item.title}`} title="Open"><ChevronRight className="size-4" /></button></td>
+                    <td className="text-end"><button type="button" onClick={() => void open(item)} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-brand-600 dark:text-gray-400 dark:hover:bg-[#1b2740] dark:hover:text-[#9bb4ff]" aria-label={`Open notification: ${item.title}`} title="Open"><ChevronRight className="size-4" /></button></td>
                   </tr>
                 );
               })}
