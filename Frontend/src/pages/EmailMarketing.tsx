@@ -313,29 +313,41 @@ function EmailListModal({
                     </td>
 
                     {onToggleContact && <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        disabled={updatingId === contact.id}
-                        onClick={() => {
-                          if (!onToggleContact) return;
-                          setUpdatingId(contact.id);
-
-                          void onToggleContact(contact).finally(() =>
-                            setUpdatingId(null),
-                          );
-                        }}
-                        className={`rounded-lg px-3 py-2 text-sm font-semibold text-white disabled:cursor-wait disabled:opacity-60 ${
-                          contact.email_opt_out
-                            ? "bg-error-500 hover:bg-error-600"
-                            : "bg-success-600 hover:bg-success-700"
-                        }`}
+                      <div
+                        role="group"
+                        aria-label={`Email delivery status for ${contact.email}`}
+                        className="ml-auto inline-flex h-9 items-center rounded-lg border border-[#00a6f4] bg-white p-0.5 dark:bg-transparent"
                       >
-                        {updatingId === contact.id
-                          ? "Saving..."
-                          : contact.email_opt_out
-                            ? "Disabled"
-                            : "Enabled"}
-                      </button>
+                        {(["enabled", "disabled"] as const).map((status) => {
+                          const isEnabled = status === "enabled";
+                          const isSelected = isEnabled !== contact.email_opt_out;
+                          return (
+                            <button
+                              key={status}
+                              type="button"
+                              aria-pressed={isSelected}
+                              aria-label={`Set email delivery ${status} for ${contact.email}`}
+                              disabled={updatingId === contact.id || isSelected}
+                              onClick={() => {
+                                if (!onToggleContact || isSelected) return;
+                                setUpdatingId(contact.id);
+                                void onToggleContact(contact).finally(() =>
+                                  setUpdatingId(null),
+                                );
+                              }}
+                              className={`h-7 rounded-md px-2.5 text-xs font-semibold transition-colors hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#00a6f4] dark:hover:bg-white/[0.08] ${
+                                isSelected
+                                  ? "bg-[#e6f7ff] text-[#00a6f4] dark:bg-[#00a6f4]/15"
+                                  : "text-gray-600 dark:text-gray-300"
+                              }`}
+                            >
+                              {updatingId === contact.id && isSelected
+                                ? "Saving..."
+                                : isEnabled ? "Enabled" : "Disabled"}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </td>}
                   </tr>
                 ))}
@@ -384,7 +396,7 @@ function EmailListModal({
             >
               Next
             </button>
-            <button className="bg-[#465fff] rounded-md py-2 px-4 text-white text-sm" onClick={onClose}>Submit</button>
+            <button type="button" className="rounded-md bg-[#00a6f4] px-4 py-2 text-sm text-white transition-colors hover:bg-[#008ecf]" onClick={onClose}>Submit</button>
           </div>
         </footer>
       </section>
@@ -1853,7 +1865,7 @@ function EmailCampaignForm({
                           <button
                             type="button"
                             onClick={() => setIsTagDropdownOpen(false)}
-                            className="ml-auto mt-1 block w-fit rounded-md px-3 py-2 text-sm font-medium text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-500/10"
+                            className="ml-auto mt-1 block w-fit rounded-md px-3 py-2 text-sm font-medium text-[#00a6f4] transition-colors hover:bg-[#e6f7ff] dark:hover:bg-[#00a6f4]/10"
                           >
                             Done
                           </button>
@@ -1864,7 +1876,7 @@ function EmailCampaignForm({
 
                   {selectedTags.length > 0 && (
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-brand-100 bg-brand-25 px-4 py-3 dark:border-brand-500/20 dark:bg-brand-500/10">
-                      <p className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                      <p className="rounded-md border border-[#d1efff] bg-[#f0f9ff] px-3 py-2 text-sm font-medium text-gray-700 dark:border-[#00a6f4]/25 dark:bg-[#00a6f4]/10 dark:text-gray-300">
                         {selectedTags.length} tag{selectedTags.length === 1 ? "" : "s"} selected ·{" "}
                         <span className="font-semibold text-brand-600">
                           {enabledBulkRecipientCount}
@@ -1882,7 +1894,7 @@ function EmailCampaignForm({
                         disabled={
                           !bulkRecipients.length
                         }
-                        className="inline-flex items-center gap-2 rounded-lg bg-success-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                        className="inline-flex items-center gap-2 rounded-lg bg-[#00a6f4] px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#008ecf] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         Click to view
                       </button>
@@ -1967,7 +1979,7 @@ function EmailCampaignForm({
   <button
     type="submit"
     disabled={isSaving}
-    className="rounded-lg bg-success-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-success-700 disabled:cursor-wait disabled:opacity-60"
+    className="rounded-lg bg-[#00a6f4] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#008ecf] disabled:cursor-wait disabled:opacity-60"
   >
     {isSaving ? "Saving…" : scheduledAt ? (isEditing ? "Save and schedule" : "Schedule email") : (isEditing ? "Save and send" : "Send email")}
   </button>

@@ -179,7 +179,7 @@ export default function Tags() {
       {error && <p role="alert" className="mb-4 rounded-lg border border-error-200 bg-error-50 px-4 py-3 text-sm text-error-600">{error}</p>}
       <section className="w-full rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
         <div className="border-b border-gray-200 p-5 dark:border-gray-800">
-          <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">Workspace tags</h3>
+          <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">Workspace Tags</h3>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Manage tags for {currentWorkspace?.name ?? "this workspace"}.</p>
         </div>
         <div className="p-5">
@@ -214,7 +214,7 @@ export default function Tags() {
                   </div>
                   <div className="flex items-center gap-1 sm:shrink-0">
                     <button type="button" onClick={() => openTagMembers(tag.id)} className="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white/90" aria-label={`View ${tag.name} members`} title="View members"><Eye className="size-4" /></button>
-                    {canUpdate && <button type="button" onClick={() => { setValue(tag.name); setEditingId(tag.id); }} className="rounded-md p-2 text-brand-500 hover:bg-brand-50 dark:hover:bg-brand-500/10" aria-label={`Edit ${tag.name}`} title="Edit"><EditIcon className="size-4" /></button>}
+                    {canUpdate && <button type="button" onClick={() => { setValue(tag.name); setEditingId(tag.id); }} className="rounded-md p-2 text-[#00a6f4] hover:bg-brand-50 dark:hover:bg-brand-500/10" aria-label={`Edit ${tag.name}`} title="Edit"><EditIcon className="size-4" /></button>}
                     {canDelete && <button type="button" onClick={() => void deleteTag(tag.id).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to delete tag."))} className="rounded-md p-2 text-error-500 hover:bg-error-50 dark:hover:bg-error-500/10" aria-label={`Delete ${tag.name}`} title="Delete"><TrashIcon className="size-4" /></button>}
                   </div>
                 </article>
@@ -246,7 +246,7 @@ export default function Tags() {
           <div>
             <h3 id="tag-members-title" className="text-lg font-semibold text-gray-800 dark:text-white/90">{selectedTag.name} members</h3>
           </div>
-          <button type="button" onClick={() => setSelectedTagId(null)} aria-label="Close tag members" className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white/90"><X size={18} /></button>
+          <button type="button" onClick={() => setSelectedTagId(null)} aria-label="Close tag members" className="rounded-lg border border-transparent p-2 text-gray-500 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:text-gray-400 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"><X size={18} /></button>
         </header>
         <div className="p-5">
         <div className="grid gap-5 xl:grid-cols-2">
@@ -275,7 +275,7 @@ export default function Tags() {
               {visibleAssignedMembers.map((member) => <div key={member.id} className="flex items-center justify-between gap-3 border-b border-gray-100 px-3 py-3 last:border-b-0 dark:border-gray-800">
                 <span className="min-w-0"><b className="block truncate text-sm text-gray-800 dark:text-white/90">{member.name}</b><span className="block truncate text-xs text-gray-500 dark:text-gray-400">{member.stage} · {member.email || "No email"}</span></span>
                 <div className="flex shrink-0 items-center gap-1.5">
-                  {hasPermission(user, memberRoute[member.stage].permission, "update") && <button type="button" onClick={() => editTaggedMember(member)} className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs text-brand-600 hover:bg-brand-50 dark:border-gray-700 dark:text-brand-400 dark:hover:bg-brand-500/10"><EditIcon className="size-3.5" />Edit</button>}
+                  {hasPermission(user, memberRoute[member.stage].permission, "update") && <button type="button" onClick={() => editTaggedMember(member)} className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs text-[#00a6f4] hover:bg-brand-50 dark:border-gray-700 dark:text-[#00a6f4] dark:hover:bg-brand-500/10"><EditIcon className="size-3.5" />Edit</button>}
                   <button type="button" onClick={() => void updateMemberTag(member.id, null)} className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs text-red-600 hover:bg-red-50 dark:border-gray-700 dark:hover:bg-red-500/10">Remove</button>
                 </div>
               </div>)}

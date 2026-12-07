@@ -634,7 +634,7 @@ export default function Workspace() {
           <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <div>
               <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">
-                Workspace information
+                Workspace Information
               </h3>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
                 Select a workspace card to open its menu.
@@ -794,7 +794,7 @@ export default function Workspace() {
                           {canDelete && (
                             <label
                               onClick={(event) => event.stopPropagation()}
-                              className="absolute top-2 left-2 grid size-7 cursor-pointer place-items-center rounded-md bg-white/90 shadow dark:bg-[#292929]"
+                              className="absolute top-2 left-2 cursor-pointer"
                             >
                               <input
                                 type="checkbox"

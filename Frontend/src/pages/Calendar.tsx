@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Filter, Pencil, Plus } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Filter, Pencil, Plus, X } from "lucide-react";
 import PageMeta from "@/components/common/PageMeta";
 import PageBreadCrumb from "@/components/common/PageBreadCrumb";
 import { listContacts, type Contact } from "@/api/contacts";
@@ -99,7 +99,7 @@ const menuItem =
   "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800";
 const fieldCls =
   "mt-1 w-full rounded-lg border bg-white px-3 py-2.5 text-sm text-gray-800 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 dark:bg-gray-950 dark:text-white";
-const bdr = "border-gray-200 dark:border-gray-700";
+const bdr = "border-gray-200 dark:border-[#303030]";
 
 /* ---------------------------------------------------------------- helpers */
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -673,10 +673,8 @@ export default function Calendar() {
       data-ev=""
       title={it.y}
       onClick={(e) => { e.stopPropagation(); openItem(it); }}
-      className={`mt-1 cursor-pointer truncate rounded-md border-l-4 px-2 py-1 text-xs ${it.completed ? "text-gray-500 dark:text-gray-500" : "text-gray-800 dark:text-gray-100"}`}
-      style={it.completed
-        ? { borderColor: "#666", background: "#292929", opacity: 0.72 }
-        : { borderColor: colorOf(it.y), background: `${colorOf(it.y)}1a` }}
+      className="mt-1 cursor-pointer truncate rounded-md border-l-4 px-2 py-1 text-xs text-gray-800 dark:text-gray-100"
+      style={{ borderColor: colorOf(it.y), background: `${colorOf(it.y)}1a`, opacity: it.completed ? 0.58 : 1 }}
     >
       {it.t || "(no title)"}
     </div>
@@ -847,9 +845,9 @@ export default function Calendar() {
         <div
           key={k}
           data-d={k}
-          className={`cursor-pointer border-b border-r p-2 hover:bg-gray-50 dark:hover:bg-gray-800/40 ${bdr} ${view === "week" ? "min-h-[260px]" : "min-h-[110px]"} ${sel ? "!bg-indigo-500/15 shadow-[inset_0_0_0_1px_#4361ee]" : ""}`}
+          className={`workspace-calendar-grid-cell cursor-pointer border-b border-r p-2 hover:bg-gray-50 dark:hover:bg-[#101010] ${out ? "workspace-calendar-grid-cell-outside bg-gray-50 dark:bg-[#050505]" : "bg-white dark:bg-black"} ${bdr} ${view === "week" ? "min-h-[260px]" : "min-h-[110px]"} ${sel ? "!bg-indigo-500/15 shadow-[inset_0_0_0_1px_#4361ee]" : ""}`}
         >
-          <div className={`text-right text-sm ${out ? "text-gray-400" : "text-gray-800 dark:text-gray-200"} ${k === today ? "font-semibold !text-brand-500" : ""}`}>{d.getDate()}</div>
+          <div className={`text-right text-sm ${out ? "text-gray-400 dark:text-[#999]" : "text-gray-800 dark:text-gray-200"} ${k === today ? "font-semibold !text-brand-500" : ""}`}>{d.getDate()}</div>
           {items.filter((e) => e.s <= k && k <= e.e).map((it) => chip(it))}
         </div>
       );
@@ -878,7 +876,7 @@ export default function Calendar() {
           <PageBreadCrumb pageTitle="Calendar" />
         </div>
 
-        <section className="overflow-visible rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900">
+        <section className="overflow-visible rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-[#303030] dark:bg-[#000]">
           <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-5">
             <div ref={menuRef} className="flex flex-wrap items-center gap-2">
               <button type="button" aria-label="Previous" onClick={() => step(-1)} className={iconBtn}><ChevronLeft size={17} /></button>
@@ -952,7 +950,7 @@ export default function Calendar() {
           </div>
 
           {(view === "week" || view === "month") && (
-            <div className="grid grid-cols-7 border-y border-gray-200 bg-gray-50 text-center text-xs font-medium text-gray-500 dark:border-gray-700 dark:bg-gray-800/60">
+            <div className="grid grid-cols-7 border-y border-gray-200 bg-gray-50 text-center text-xs font-medium text-gray-500 dark:border-[#303030] dark:bg-[#000] dark:text-gray-400">
               {["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"].map((d) => <div key={d} className="py-4">{d}</div>)}
             </div>
           )}
@@ -1193,7 +1191,7 @@ export default function Calendar() {
                   <h2 className="text-xl font-semibold text-gray-900 dark:text-white">{selectedItem.y} details</h2>
                   <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{selectedItem.t}</p>
                 </div>
-                {editable && <button type="button" title="Edit" aria-label={`Edit ${selectedItem.y}`} onClick={editSelectedItem} className="rounded-lg border border-gray-200 p-2 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200"><Pencil size={18} /></button>}
+                <button type="button" title="Close" aria-label={`Close ${selectedItem.y} details`} onClick={() => setSelectedItem(null)} className="rounded-lg border border-gray-200 p-2 text-gray-600 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-gray-700 dark:text-gray-200 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"><X size={18} /></button>
               </header>
               <div className="space-y-6 overflow-y-auto p-6" aria-readonly="true">
                 <section>
@@ -1220,9 +1218,9 @@ export default function Calendar() {
                   </section>
                 )}
               </div>
-              <footer className="flex justify-end border-t border-gray-200 p-4 dark:border-gray-700">
-                <button type="button" onClick={() => setSelectedItem(null)} className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">Close</button>
-              </footer>
+              {editable && <footer className="flex justify-end border-t border-gray-200 p-4 dark:border-gray-700">
+                <button type="button" onClick={editSelectedItem} className="rounded-lg bg-[#00a6f4] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#008ecf]">Edit</button>
+              </footer>}
             </section>
           </div>
         );

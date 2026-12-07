@@ -30,6 +30,7 @@ import SpreadsheetBulkImport, {
 import type { EmbedProps } from "@/components/records/embed";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
+import { FilterMenu, SortableTableHeader, type FilterField, type FilterOption } from "@/components/common/DataTableControls";
 import { getEmployeeWorkspaceIds } from "@/utils/workspaceAccess";
 import { validatePhoneCountryCode, validateLinkedInUrl } from "@/utils/linkedin";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
@@ -84,6 +85,7 @@ const emptyForm: ContactFields = {
 };
 
 type MoveTarget = "leads" | "customers";
+type ContactSortKey = "name" | "email" | "phone" | "workspace" | "leadSource";
 type FieldKey = keyof ContactFields;
 type StringFieldKey = {
   [Key in keyof ContactFields]-?: ContactFields[Key] extends string
@@ -249,6 +251,8 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const [, setLeadSourcesLoading] = useState(true);
   const [, setLeadSourcesError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
+  const [filterValues, setFilterValues] = useState({ leadSource: "", department: "", workspace: "", owner: "" });
+  const [sortState, setSortState] = useState<{ key: ContactSortKey; direction: "asc" | "desc" } | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkTagId, setBulkTagId] = useState("");
   const [showForm, setShowForm] = useState(false);
@@ -412,18 +416,46 @@ useClickOutside(addMenuRef, () => setAddMenuOpen(false));
 
   const filteredContacts = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
-    if (!query) return groupedContacts;
-    return groupedContacts.filter(({ contact, workspaceIds }) =>
-      [
+    const matches = groupedContacts.filter(({ contact, workspaceIds }) =>
+      (!query || [
         contactName(contact),
         contact.email,
         contact.phone,
         contact.otherPhone,
         workspaceIds.map((id) => workspaceNames.get(id) ?? "").join(" "),
         contact.leadSource,
-      ].some((value) => value.toLowerCase().includes(query)),
+      ].some((value) => value.toLowerCase().includes(query))) &&
+      (!filterValues.leadSource || contact.leadSource === filterValues.leadSource) &&
+      (!filterValues.department || contact.department === filterValues.department) &&
+      (!filterValues.workspace || workspaceIds.includes(filterValues.workspace)) &&
+      (!filterValues.owner || contact.contactOwner === filterValues.owner),
     );
-  }, [groupedContacts, searchTerm, workspaceNames]);
+    if (!sortState) return matches;
+    const direction = sortState.direction === "asc" ? 1 : -1;
+    const getValue = (entry: ContactGroup) => {
+      switch (sortState.key) {
+        case "name": return contactName(entry.contact);
+        case "email": return entry.contact.email;
+        case "phone": return [entry.contact.phoneCountryCode, entry.contact.phone].filter(Boolean).join(" ");
+        case "workspace": return entry.workspaceIds.map((id) => workspaceNames.get(id) ?? id).join(", ");
+        case "leadSource": return entry.contact.leadSource;
+      }
+    };
+    return [...matches].sort((a, b) => getValue(a).localeCompare(getValue(b), undefined, { numeric: true, sensitivity: "base" }) * direction);
+  }, [filterValues, groupedContacts, searchTerm, sortState, workspaceNames]);
+
+  const filterOptions = (values: string[]): FilterOption[] =>
+    [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b)).map((value) => ({ value, label: value }));
+  const contactFilterFields: FilterField[] = [
+    { id: "leadSource", label: "Lead source", value: filterValues.leadSource, options: filterOptions(leadSources) },
+    { id: "department", label: "Department", value: filterValues.department, options: filterOptions(contacts.map((contact) => contact.department)) },
+    { id: "workspace", label: "Workspace", value: filterValues.workspace, options: availableWorkspaces.map((workspace) => ({ value: workspace.id, label: workspace.name })) },
+    { id: "owner", label: "Contact owner", value: filterValues.owner, options: workspaceMembers.map((member) => ({ value: member.id, label: member.name })) },
+  ];
+  const toggleContactSort = (key: ContactSortKey) => {
+    setSortState((current) => ({ key, direction: current?.key === key && current.direction === "asc" ? "desc" : "asc" }));
+    setPage(1);
+  };
 
   const totalPages = Math.max(
     1,
@@ -1209,19 +1241,32 @@ const handleBulkTag = async () => {
               </select>
               entries
             </label>
-          <div className="relative w-full sm:max-w-xs">
-            <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 text-gray-400">
-              ⌕
-            </span>
-            <input
-              type="search"
-              value={searchTerm}
-              onChange={(event) => {
-                setSearchTerm(event.target.value);
+          <div className="flex items-center gap-2">
+            <div className="relative w-full sm:max-w-xs">
+              <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 text-gray-400">
+                ⌕
+              </span>
+              <input
+                type="search"
+                value={searchTerm}
+                onChange={(event) => {
+                  setSearchTerm(event.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search contacts"
+                className="h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-transparent px-3 ps-9 text-base text-gray-800 shadow-theme-xs transition outline-none focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 sm:text-sm dark:border-gray-800 dark:bg-gray-dark dark:text-white/90 dark:focus:border-brand-800"
+              />
+            </div>
+            <FilterMenu
+              fields={contactFilterFields}
+              onChange={(id, value) => {
+                setFilterValues((current) => ({ ...current, [id]: value }));
                 setPage(1);
               }}
-              placeholder="Search contacts"
-              className="h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-transparent px-3 ps-9 text-base text-gray-800 shadow-theme-xs transition outline-none focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 sm:text-sm dark:border-gray-800 dark:bg-gray-dark dark:text-white/90 dark:focus:border-brand-800"
+              onClear={() => {
+                setFilterValues({ leadSource: "", department: "", workspace: "", owner: "" });
+                setPage(1);
+              }}
             />
           </div>
         </div>
@@ -1268,11 +1313,11 @@ const handleBulkTag = async () => {
                       aria-label="Select all contacts on this page"
                     />
                   </th>}
-                  <th className={tableHeaderClass}>Contact Name</th>
-                  <th className={tableHeaderClass}>Email</th>
-                  <th className={tableHeaderClass}>Phone</th>
-                  <th className={tableHeaderClass}>Workspaces</th>
-                  <th className={tableHeaderClass}>Lead Source</th>
+                  <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "name" ? sortState.direction : undefined} onSort={() => toggleContactSort("name")}>Contact Name</SortableTableHeader>
+                  <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "email" ? sortState.direction : undefined} onSort={() => toggleContactSort("email")}>Email</SortableTableHeader>
+                  <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "phone" ? sortState.direction : undefined} onSort={() => toggleContactSort("phone")}>Phone</SortableTableHeader>
+                  <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "workspace" ? sortState.direction : undefined} onSort={() => toggleContactSort("workspace")}>Workspaces</SortableTableHeader>
+                  <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "leadSource" ? sortState.direction : undefined} onSort={() => toggleContactSort("leadSource")}>Lead Source</SortableTableHeader>
                   <th className="px-3 py-3 text-center text-xs font-medium tracking-wide whitespace-nowrap text-gray-500 uppercase sm:px-5 dark:text-gray-400">
                     Actions
                   </th>

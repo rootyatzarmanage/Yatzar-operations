@@ -276,6 +276,19 @@ main table tbody td {
   background-color: #000;
 }
 
+.dark main .workspace-calendar-grid-cell {
+  background-color: #000;
+  border-color: #303030;
+}
+
+.dark main .workspace-calendar-grid-cell.workspace-calendar-grid-cell-outside {
+  background-color: #050505;
+}
+
+.dark main .workspace-calendar-grid-cell:hover {
+  background-color: #101010;
+}
+
 .dark main section.rounded-2xl input[type="search"] {
   border-color: #292929;
   background-color: #111;

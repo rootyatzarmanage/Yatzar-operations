@@ -18,6 +18,7 @@ import PageMeta from "@/components/common/PageMeta";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
+import { FilterMenu, SortableTableHeader, type FilterField, type FilterOption } from "@/components/common/DataTableControls";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { EmbedProps } from "@/components/records/embed";
@@ -27,6 +28,7 @@ import { Eye, X } from "lucide-react";
 import { beginTeamsConnection, createTeamsMeetingDraft, disconnectTeams, getTeamsConnection, type TeamsConnectionStatus } from "@/api/meetingProviders";
 
 type ParticipantType = "contact" | "lead" | "customer" | "team";
+type MeetingSortKey = "title" | "from" | "to" | "platform" | "venue" | "contactName" | "relatedTo" | "assignedTo";
 
 type Person = {
   key: string;
@@ -164,6 +166,8 @@ export default function Meetings({ embed }: EmbedProps = {}) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(makeEmptyForm);
   const [searchTerm, setSearchTerm] = useState("");
+  const [filterValues, setFilterValues] = useState({ platform: "", venue: "", relatedTo: "", assignedTo: "" });
+  const [sortState, setSortState] = useState<{ key: MeetingSortKey; direction: "asc" | "desc" } | null>(null);
   const [entriesPerPage, setEntriesPerPage] = useState(5);
   const [page, setPage] = useState(1);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -393,18 +397,48 @@ export default function Meetings({ embed }: EmbedProps = {}) {
 
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    if (!q) return meetings;
-
-    return meetings.filter((m) =>
-      [
-        m.title,
-        m.venue,
-        m.location,
-        m.relatedTo,
-        m.participants.map((p) => p.name).join(" "),
-      ].some((v) => v.toLowerCase().includes(q)),
+    const matches = meetings.filter((meeting) =>
+      (!q || [
+        meeting.title,
+        meeting.venue,
+        meeting.location,
+        meeting.relatedTo,
+        meeting.participants.map((person) => person.name).join(" "),
+        meeting.meetingProvider,
+      ].some((value) => value.toLowerCase().includes(q))) &&
+      (!filterValues.platform || meeting.meetingProvider === filterValues.platform) &&
+      (!filterValues.venue || meeting.venue === filterValues.venue) &&
+      (!filterValues.relatedTo || meeting.relatedTo === filterValues.relatedTo) &&
+      (!filterValues.assignedTo || meeting.assignedTo === filterValues.assignedTo),
     );
-  }, [meetings, searchTerm]);
+    if (!sortState) return matches;
+    const direction = sortState.direction === "asc" ? 1 : -1;
+    const getValue = (meeting: Meeting): string => {
+      switch (sortState.key) {
+        case "title": return meeting.title;
+        case "from": return meeting.from;
+        case "to": return meeting.to;
+        case "platform": return meeting.meetingProvider;
+        case "venue": return meeting.venue;
+        case "contactName": return meeting.participants.map((person) => person.name).join(", ");
+        case "relatedTo": return meeting.relatedTo;
+        case "assignedTo": return workspaceMembers.find((member) => member.id === meeting.assignedTo)?.name ?? meeting.assignedTo;
+      }
+    };
+    return [...matches].sort((a, b) => getValue(a).localeCompare(getValue(b), undefined, { numeric: true, sensitivity: "base" }) * direction);
+  }, [filterValues, meetings, searchTerm, sortState, workspaceMembers]);
+  const meetingFilterOptions = (values: string[]): FilterOption[] =>
+    [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b)).map((value) => ({ value, label: value }));
+  const meetingFilterFields: FilterField[] = [
+    { id: "platform", label: "Platform", value: filterValues.platform, options: meetingFilterOptions(meetings.map((meeting) => meeting.meetingProvider)) },
+    { id: "venue", label: "Venue", value: filterValues.venue, options: meetingFilterOptions(meetings.map((meeting) => meeting.venue)) },
+    { id: "relatedTo", label: "Related to", value: filterValues.relatedTo, options: meetingFilterOptions(meetings.map((meeting) => meeting.relatedTo)) },
+    { id: "assignedTo", label: "Assigned to", value: filterValues.assignedTo, options: workspaceMembers.map((member) => ({ value: member.id, label: member.name })) },
+  ];
+  const toggleSort = (key: MeetingSortKey) => {
+    setSortState((current) => ({ key, direction: current?.key === key && current.direction === "asc" ? "desc" : "asc" }));
+    setPage(1);
+  };
 
   const totalPages = Math.max(
     1,
@@ -752,7 +786,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
           <div className="flex flex-col gap-4 border-b border-gray-200 p-5 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
             <div>
               <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">
-                Meeting information
+                Meeting Information
               </h3>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
                 Schedule and manage meetings in one place.
@@ -783,16 +817,29 @@ export default function Meetings({ embed }: EmbedProps = {}) {
               </select>
               entries
             </label>
-            <input
-              type="search"
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setPage(1);
-              }}
-              placeholder="Search meetings"
-              className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-300 sm:max-w-xs dark:border-gray-800 dark:text-white/90"
-            />
+            <div className="flex items-center gap-2">
+              <input
+                type="search"
+                value={searchTerm}
+                onChange={(e) => {
+                  setSearchTerm(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search meetings"
+                className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-300 sm:max-w-xs dark:border-gray-800 dark:text-white/90"
+              />
+              <FilterMenu
+                fields={meetingFilterFields}
+                onChange={(id, value) => {
+                  setFilterValues((current) => ({ ...current, [id]: value }));
+                  setPage(1);
+                }}
+                onClear={() => {
+                  setFilterValues({ platform: "", venue: "", relatedTo: "", assignedTo: "" });
+                  setPage(1);
+                }}
+              />
+            </div>
           </div>
 
           {/* Bulk action toolbar */}
@@ -852,14 +899,14 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                       className="size-4 cursor-pointer accent-brand-500"
                     />
                   </th>}
-                  <th className={thClass}>Title</th>
-                  <th className={thClass}>From</th>
-                  <th className={thClass}>To</th>
-                  <th className={thClass}>Platform</th>
-                  <th className={thClass}>Related to</th>
-                  <th className={thClass}>Contact Name</th>
-                  <th className={thClass}>Related To</th>
-                  <th className={thClass}>Assigned to</th>
+                  <SortableTableHeader className={thClass} direction={sortState?.key === "title" ? sortState.direction : undefined} onSort={() => toggleSort("title")}>Title</SortableTableHeader>
+                  <SortableTableHeader className={thClass} direction={sortState?.key === "from" ? sortState.direction : undefined} onSort={() => toggleSort("from")}>From</SortableTableHeader>
+                  <SortableTableHeader className={thClass} direction={sortState?.key === "to" ? sortState.direction : undefined} onSort={() => toggleSort("to")}>To</SortableTableHeader>
+                  <SortableTableHeader className={thClass} direction={sortState?.key === "platform" ? sortState.direction : undefined} onSort={() => toggleSort("platform")}>Platform</SortableTableHeader>
+                  <SortableTableHeader className={thClass} direction={sortState?.key === "venue" ? sortState.direction : undefined} onSort={() => toggleSort("venue")}>Related to</SortableTableHeader>
+                  <SortableTableHeader className={thClass} direction={sortState?.key === "contactName" ? sortState.direction : undefined} onSort={() => toggleSort("contactName")}>Contact Name</SortableTableHeader>
+                  <SortableTableHeader className={thClass} direction={sortState?.key === "relatedTo" ? sortState.direction : undefined} onSort={() => toggleSort("relatedTo")}>Related To</SortableTableHeader>
+                  <SortableTableHeader className={thClass} direction={sortState?.key === "assignedTo" ? sortState.direction : undefined} onSort={() => toggleSort("assignedTo")}>Assigned to</SortableTableHeader>
                   <th className={thClass}>Actions</th>
                 </tr>
               </thead>
@@ -1034,7 +1081,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
 
           <div className="space-y-6 p-5 sm:p-6">
             <h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">
-              Meeting information
+              Meeting Information
             </h4>
 
             <div className="grid gap-5 md:grid-cols-2">

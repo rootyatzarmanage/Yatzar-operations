@@ -82,13 +82,13 @@ export default function ControlPanel() {
     <PageMeta title="Control Panel | Yatzar Operations" description="Configure email marketing delivery notifications" />
     <PageBreadcrumb pageTitle="Control Panel" />
     <section className="w-full rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
-      <header className="border-b border-gray-200 p-5 dark:border-gray-800"><h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Mail settings</h2><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Edit email summaries and activity reminders.</p></header>
+      <header className="border-b border-gray-200 p-5 dark:border-gray-800"><h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Mail Settings</h2><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Edit email summaries and activity reminders.</p></header>
       <div className="space-y-5 p-5">
         {error && <p role="alert" className="rounded-lg border border-error-200 bg-error-50 px-4 py-3 text-sm text-error-600">{error}</p>}
         {success && <p role="status" className="rounded-lg border border-success-200 bg-success-50 px-4 py-3 text-sm text-success-600">{success}</p>}
         {loading ? <p className="text-sm text-gray-500">Loading settings…</p> : <>
           <div className="flex gap-2 border-b border-gray-200 dark:border-gray-800" role="tablist" aria-label="Email marketing settings">
-            {([["recipients", "Notification recipients"], ["summary", "Mail editor"]] as const).map(([section, label]) => <button key={section} type="button" role="tab" aria-selected={activeSection === section} onClick={() => setActiveSection(section)} className="app-tab">{section === "recipients" ? <Bell size={16} aria-hidden="true" /> : <Mail size={16} aria-hidden="true" />}{label}</button>)}
+            {([["recipients", "Notification Recipients"], ["summary", "Mail Editor"]] as const).map(([section, label]) => <button key={section} type="button" role="tab" aria-selected={activeSection === section} onClick={() => setActiveSection(section)} className="app-tab">{section === "recipients" ? <Bell size={16} aria-hidden="true" /> : <Mail size={16} aria-hidden="true" />}{label}</button>)}
           </div>
           {activeSection === "recipients" ? <>
             <AddressGroup title="To" description="Add one or more administrators who receive campaign summaries." value={toEmails} onChange={setToEmails} />

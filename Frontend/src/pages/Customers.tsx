@@ -128,7 +128,7 @@ export default function Customers({ embed }: EmbedProps = {}) {
   const sections = useMemo<FormSection[]>(
     () => [
       {
-        title: "Customer information",
+        title: "Customer Information",
         fields: [
           { key: "firstName", label: "First name", required: true, placeholder: "Enter first name" },
           { key: "lastName", label: "Last name", placeholder: "Enter last name" },
@@ -160,7 +160,7 @@ export default function Customers({ embed }: EmbedProps = {}) {
       embed={embed}
       pageTitle="Customers"
       parent={{ label: "Engagement" }}
-      heading="Customer information"
+      heading="Customer Information"
       subtitle="Manage customer records and their information in one place."
       singular="Customer"
       plural="customers"
@@ -171,6 +171,19 @@ export default function Customers({ embed }: EmbedProps = {}) {
       searchText={(r) => [text(r.customerId), customerName(r), text(r.email), text(r.phone), text(r.department), text(r.leadSource), ...purchasedProducts(r.purchasedProducts).map((product) => product.name)]}
       recordName={customerName}
       store={store}
+      filters={[
+        { label: "Department", get: (record) => text(record.department) },
+        { label: "Lead Source", get: (record) => text(record.leadSource) },
+      ]}
+      sorts={[
+        { label: "Customer ID", get: (record) => text(record.customerId) },
+        { label: "Customer Name", get: customerName },
+        { label: "Email", get: (record) => text(record.email) },
+        { label: "Phone", get: (record) => [text(record.phoneCountryCode), text(record.phone)].filter(Boolean).join(" ") },
+        { label: "Department", get: (record) => text(record.department) },
+        { label: "Lead Source", get: (record) => text(record.leadSource) },
+        { label: "Purchased Products", get: (record) => purchasedProducts(record.purchasedProducts).map((product) => product.name).join(", ") },
+      ]}
       bulkImportFields={bulkImportFields}
       bulkTagOptions={tags}
       onBulkTag={async (ids, tagId) => { await Promise.all(ids.map((id) => updateContact(id, { tag_id: tagId }))); }}

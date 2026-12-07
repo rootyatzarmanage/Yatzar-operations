@@ -34,15 +34,15 @@ export default function GlobalCalendar() {
   return <>
     <PageMeta title="Calendar | Yatzar Operations" description="Workspace activity calendar" />
     <PageBreadcrumb pageTitle="Calendar" />
-    <section className="rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
-      <header className="flex items-center justify-between border-b border-gray-200 p-5">
+    <section className="rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-[#303030] dark:bg-[#000]">
+      <header className="flex items-center justify-between border-b border-gray-200 p-5 dark:border-[#303030]">
         <div><h2 className="text-lg font-semibold">Calendar</h2><p className="mt-1 text-sm text-gray-500">Workspaces and activity totals by date.</p></div>
-        <input aria-label="Calendar month" type="month" value={month} onChange={(event) => setMonth(event.target.value)} className="rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm" />
+        <input aria-label="Calendar month" type="month" value={month} onChange={(event) => setMonth(event.target.value)} className="rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm dark:border-[#454545] dark:text-gray-200" />
       </header>
       {error && <p role="alert" className="p-4 text-sm text-red-600">{error}</p>}
-      <div className="grid grid-cols-7 border-b border-gray-200 text-center text-xs font-medium uppercase text-gray-500">{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <div key={day} className="p-3">{day}</div>)}</div>
+      <div className="grid grid-cols-7 border-b border-gray-200 text-center text-xs font-medium uppercase text-gray-500 dark:border-[#303030] dark:text-gray-400">{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <div key={day} className="p-3">{day}</div>)}</div>
       <div className="grid grid-cols-7">
-        {days.map((day) => <div key={day.date} className={`min-h-28 border-b border-r border-gray-100 p-2 dark:border-gray-800 ${day.currentMonth ? "bg-white dark:bg-gray-dark" : "bg-gray-50/70 text-gray-400 dark:bg-white/[0.02]"}`}>
+        {days.map((day) => <div key={day.date} className={`min-h-28 border-b border-r border-gray-100 p-2 dark:border-[#303030] ${day.currentMonth ? "bg-white dark:bg-gray-dark" : "bg-gray-50/70 text-gray-400 dark:bg-white/[0.02]"}`}>
           <span className="mb-2 block text-right text-xs">{day.day}</span>
           <div className="space-y-1">{(grouped.get(day.date) ?? []).map((item) => {
             const total = item.task_count + item.meeting_count + item.call_count;
