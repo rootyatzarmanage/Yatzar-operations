@@ -283,7 +283,7 @@ export default function Profile() {
         </section>
       </div>
       {showPasswordDialog && (
-        <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/50 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !passwordSaving) setShowPasswordDialog(false); }}>
+        <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/50 p-4">
           <section role="dialog" aria-modal="true" aria-labelledby="change-password-title" className="w-full max-w-lg rounded-xl border border-gray-200 bg-white p-5 shadow-xl dark:border-[#292929] dark:bg-[#000]">
             <h2 id="change-password-title" className="mb-4 text-base font-semibold text-gray-900 dark:text-white">Change Password</h2>
             <form onSubmit={changePassword} className="space-y-3">

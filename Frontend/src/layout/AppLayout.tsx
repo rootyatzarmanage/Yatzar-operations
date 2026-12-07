@@ -2,6 +2,7 @@ import { SidebarProvider, useSidebar } from "@/context/SidebarContext";
 import { WorkspaceProvider } from "@/context/WorkspaceContext";
 import { cn } from "@/utils";
 import { Outlet } from "react-router";
+import UtilityDock from "@/components/common/UtilityDock";
 import AppHeader from "./AppHeader";
 import AppSidebar from "./AppSidebar";
 import Backdrop from "./Backdrop";
@@ -28,6 +29,7 @@ const LayoutContent: React.FC = () => {
           <Outlet />
         </main>
       </div>
+      <UtilityDock />
     </div>
   );
 };

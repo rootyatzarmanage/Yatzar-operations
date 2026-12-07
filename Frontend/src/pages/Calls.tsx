@@ -18,7 +18,6 @@ import { useLocation, useNavigate } from "react-router";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
-import { useClickOutside } from "@/hooks/useClickOutside";
 import { FilterMenu, SortableTableHeader, type FilterField, type FilterOption } from "@/components/common/DataTableControls";
 import { ChevronDown, Eye, X } from "lucide-react";
 
@@ -157,9 +156,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
   const [callForOpen, setCallForOpen] = useState(false);
   const [callForSearch, setCallForSearch] = useState("");
   const [callForFilter, setCallForFilter] = useState<CallPersonFilter>("all");
-  const callForRef = useRef<HTMLDivElement>(null);
   const callForButtonRef = useRef<HTMLButtonElement>(null);
-  useClickOutside(callForRef, () => setCallForOpen(false));
   const [view, setView] = useState<View>("list");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -175,7 +172,6 @@ export default function Calls({ embed }: EmbedProps = {}) {
   const [reminderCall, setReminderCall] = useState<Call | null>(null);
   const [selectedCall, setSelectedCall] = useState<Call | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const menuRef = useRef<HTMLDivElement>(null);
   useAutoDismissMessage(apiError, setApiError);
 
   useEffect(() => {
@@ -244,21 +240,6 @@ export default function Calls({ embed }: EmbedProps = {}) {
       .catch((error: unknown) => { if (active) setApiError(error instanceof Error ? error.message : "Unable to open call reminder."); });
     return () => { active = false; };
   }, [location.search, currentWorkspace?.id, contacts, workspaceMembers]);
-
-  // close the "Create Call" dropdown on outside click / Escape
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onClick = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenuOpen(false);
-    document.addEventListener("mousedown", onClick);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onClick);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [menuOpen]);
 
   const isSchedule = view === "schedule";
   const isOutbound = isSchedule || form.callType === "Outbound";
@@ -510,7 +491,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Log, schedule and track calls in one place.</p>
             </div>
 
-            {canCreate && <div ref={menuRef} className="relative">
+            {canCreate && <div className="relative">
               <button
                 type="button"
                 onClick={() => setMenuOpen((open) => !open)}
@@ -679,13 +660,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
             <h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">Call information</h4>
             <div className="grid gap-5 md:grid-cols-2">
               {/* Call for */}
-              <div ref={callForRef} className="relative" onKeyDown={(event) => {
-                if (event.key === "Escape" && callForOpen) {
-                  event.stopPropagation();
-                  setCallForOpen(false);
-                  callForButtonRef.current?.focus();
-                }
-              }}>
+              <div className="relative">
                 <label htmlFor="call-for" className={labelClass}>Call for</label>
                 <button id="call-for" ref={callForButtonRef} type="button"
                   aria-expanded={callForOpen} aria-invalid={Boolean(errors.contactId)}
@@ -920,7 +895,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
       )}
 
       {selectedCall && (
-        <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-gray-900/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedCall(null); }}>
+        <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-gray-900/45 p-4">
           <section role="dialog" aria-modal="true" aria-labelledby="call-details-title" className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl dark:border-[#292929] dark:bg-[#000]">
             <header className="flex items-center justify-between border-b border-gray-200 p-6 dark:border-gray-700"><div><h2 id="call-details-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">Call details</h2><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{selectedCall.subject}</p></div><button type="button" aria-label="Close call details" title="Close" onClick={() => setSelectedCall(null)} className="rounded-lg border border-gray-200 p-2 text-gray-600 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-gray-700 dark:text-gray-300 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"><X size={18} /></button></header>
             <div className="space-y-6 overflow-y-auto p-6"><section><h3 className="mb-4 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Information</h3><div className="grid gap-4 sm:grid-cols-2">
@@ -935,7 +910,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
         </div>
       )}
 
-      {reminderCall && <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-gray-900/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) { const query = new URLSearchParams(location.search); query.delete("call_id"); navigate({ pathname: location.pathname, search: query.toString() ? `?${query}` : "" }, { replace: true }); } }}>
+      {reminderCall && <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-gray-900/45 p-4">
         <section role="dialog" aria-modal="true" aria-labelledby="call-reminder-title" className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-8 shadow-xl dark:bg-gray-dark">
           <div className="flex items-start justify-between gap-4"><div><h2 id="call-reminder-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">{reminderCall.subject}</h2><p className="mt-2 text-sm text-gray-500">{currentWorkspace?.name} · {formatDateTime(reminderCall.startTime)}</p></div><button type="button" aria-label="Close call details" onClick={() => { const query = new URLSearchParams(location.search); query.delete("call_id"); navigate({ pathname: location.pathname, search: query.toString() ? `?${query}` : "" }, { replace: true }); }} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">×</button></div>
           <div className="mt-6 grid gap-x-8 gap-y-4 rounded-xl bg-gray-50 p-6 text-sm leading-6 dark:bg-white/5 sm:grid-cols-2"><p><b>Status:</b> {reminderCall.status}</p><p><b>Call type:</b> {reminderCall.callType}</p><p><b>Contact:</b> {reminderCall.contactName || "—"}</p><p><b>Task owner:</b> {reminderCall.owner || "—"}</p><p><b>Assigned to:</b> {reminderCall.assignedTo || "—"}</p><p><b>Duration:</b> {formatDuration(reminderCall.durationSeconds)}</p><p><b>Related to:</b> {reminderCall.account || "—"}</p><p><b>Reminder:</b> {reminderCall.reminder}</p><p><b>Purpose:</b> {reminderCall.purpose}</p><p><b>Follow-up:</b> {reminderCall.followUpAt ? formatDateTime(reminderCall.followUpAt) : "—"}</p><p className="sm:col-span-2"><b>Agenda:</b> {reminderCall.agenda || "—"}</p><p className="sm:col-span-2"><b>Description:</b> {reminderCall.description || "—"}</p>{reminderCall.voiceRecording && <p className="sm:col-span-2"><b>Recording:</b> <a href={reminderCall.voiceRecording} target="_blank" rel="noreferrer" className="text-brand-500 underline">Open recording</a></p>}</div>

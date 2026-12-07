@@ -1,8 +1,7 @@
 import { useLanguage } from "@/context/LanguageContext";
-import { useClickOutside } from "@/hooks/useClickOutside";
 import { getLanguage, languages, type Locale } from "@/i18n/languages";
 import { cn } from "@/utils";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dropdown } from "../ui/dropdown/Dropdown";
 import { useAuth } from "@/context/AuthContext";
@@ -21,7 +20,6 @@ function getProfilePhotoUrl(photo: string | null | undefined) {
 export default function UserDropdown() {
   const [isOpen, setIsOpen] = useState(false);
   const [isSubDropdownOpen, setIsSubDropdownOpen] = useState(false);
-  const subDropdownRef = useRef<HTMLLIElement>(null);
   const { t } = useTranslation();
   const { language: locale, setLanguage } = useLanguage();
   const { user, signOut } = useAuth();
@@ -29,10 +27,6 @@ export default function UserDropdown() {
   const navigate = useNavigate();
   const currentLang = getLanguage(locale as Locale);
   const CurrentFlagIcon = currentLang.FlagIcon;
-
-  useClickOutside(subDropdownRef, () => {
-    setIsSubDropdownOpen(false);
-  });
 
   const handleSelectLanguage = (langId: Locale) => {
     setLanguage(langId);
@@ -124,7 +118,7 @@ export default function UserDropdown() {
           <li>
             <div className="my-1 border-t border-gray-200 dark:border-gray-800" />
           </li>
-          <li className="relative" ref={subDropdownRef}>
+          <li className="relative">
             <button
               type="button"
               onClick={() => setIsSubDropdownOpen((prev) => !prev)}

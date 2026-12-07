@@ -270,7 +270,7 @@ export default function SpreadsheetBulkImport({
     </div>
     {showSummary && summary && <div className="w-full basis-full"><SpreadsheetImportSummaryView summary={summary} label={label} /></div>}
     {pendingRows && (
-      <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-gray-950/50 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) cancelImport(); }}>
+      <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-gray-950/50 p-4" role="presentation">
         <section role="dialog" aria-modal="true" aria-labelledby="spreadsheet-import-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-theme-xl dark:bg-gray-dark">
           <h2 id="spreadsheet-import-title" className="text-lg font-semibold text-gray-800 dark:text-white/90">Confirm upload</h2>
           <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">The file <span className="font-medium">{pendingFileName}</span> contains {pendingRows.length} {label.toLowerCase()}{pendingRows.length === 1 ? "" : "s"}. Are you sure you want to add {pendingRows.length === 1 ? "this record" : "these records"}?</p>
