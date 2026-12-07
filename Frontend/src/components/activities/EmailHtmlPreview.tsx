@@ -206,11 +206,11 @@ export default function EmailHtmlPreview({
   return (
     <div className="h-full min-h-0 w-full max-w-full min-w-0 overflow-x-hidden">
       {showNavigationControls && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:gap-6 xl:grid-cols-2">
-          <div>
-            <h3 className="pl-5 pt-2 font-semibold">Thiru</h3>
-          </div>
-          <div className="flex items-end border-b border-gray-200 bg-white px-2 py-1 dark:border-gray-700 dark:bg-gray-900">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-1 md:gap-6 xl:grid-cols-1 items-end text-end">
+          {/* <div>
+            <h3 className="pl-5 pt-2 font-semibold">&nbsp;</h3>
+          </div> */}
+          {/* <div className="flex items-end text-end border-b border-gray-200 bg-white px-2 py-1 dark:border-gray-700 dark:bg-gray-900">
             <button
               type="button"
               aria-label="Back in email preview"
@@ -231,7 +231,7 @@ export default function EmailHtmlPreview({
             >
               <ArrowRight size={16} />
             </button>
-          </div>
+          </div> */}
         </div>
       )}
       <iframe
