@@ -8,11 +8,12 @@ import PageMeta from "@/components/common/PageMeta";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
+import { FilterMenu, SortableTableHeader, type FilterField, type FilterOption } from "@/components/common/DataTableControls";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
 import { useLocation } from "react-router";
-import { ArrowDownUp, CheckCircle2, ClockFading, Columns3, Eye, Filter, Pencil, Trash2, UserRound, X } from "lucide-react";
+import { CheckCircle2, ClockFading, Columns3, Eye, Pencil, Trash2, UserRound, X } from "lucide-react";
 
 type TaskStatus = "Not Started" | "Deferred" | "In Progress" | "Waiting for input" | "Completed";
 type TaskPriority = "High" | "Normal" | "Low";
@@ -20,6 +21,7 @@ type ContactMode = "name" | "tag";
 type ParticipantType = "contact" | "lead" | "customer";
 type ParticipantFilter = ParticipantType | "untagged";
 type Participant = { id: string; type: ParticipantType; name: string; email: string; tagId: string | null };
+type CompletedTaskSortKey = "subject" | "dueDate" | "status" | "priority" | "relatedTo" | "contactName" | "taskOwner";
 
 const participantSourceLabels: Record<ParticipantType, string> = {
   contact: "Contact",
@@ -184,10 +186,8 @@ export default function Tasks({ embed }: EmbedProps = {}) {
   const [entriesPerPage, setEntriesPerPage] = useState(5);
   const [page, setPage] = useState(1);
   const [completedPage, setCompletedPage] = useState(1);
-  const [completedPriority, setCompletedPriority] = useState("");
-  const [completedFromDate, setCompletedFromDate] = useState("");
-  const [completedToDate, setCompletedToDate] = useState("");
-  const [completedSort, setCompletedSort] = useState<"date-desc" | "date-asc" | "subject-asc" | "subject-desc">("date-desc");
+  const [filters, setFilters] = useState({ status: "", priority: "", owner: "", assignedTo: "", fromDate: "", toDate: "" });
+  const [completedSort, setCompletedSort] = useState<{ key: CompletedTaskSortKey; direction: "asc" | "desc" }>({ key: "dueDate", direction: "desc" });
   const [completedColumns, setCompletedColumns] = useState([true, true, true, true, true, true, true]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const openedTaskQuery = useRef("");
@@ -296,37 +296,41 @@ export default function Tasks({ embed }: EmbedProps = {}) {
 
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    const matchingTasks = !q
-      ? tasks
-      : tasks.filter((t) =>
-          [t.subject, selectionLabel(t.contactMode, t.contactIds), t.owner, t.assignedTo, t.status, t.priority, boardPriorityBadge[t.priority]?.label ?? ""].some((v) =>
-            v.toLowerCase().includes(q),
-          ),
-        );
-    return matchingTasks.filter((task) => task.status !== "Completed");
-  }, [participants, searchTerm, tasks]);
+    const matchingTasks = tasks.filter((task) =>
+      task.status !== "Completed" &&
+      (!q || [task.subject, selectionLabel(task.contactMode, task.contactIds), task.owner, task.assignedTo, task.status, task.priority, boardPriorityBadge[task.priority]?.label ?? ""].some((value) => value.toLowerCase().includes(q))) &&
+      (!filters.status || task.status === filters.status) &&
+      (!filters.priority || task.priority === filters.priority) &&
+      (!filters.owner || task.owner === filters.owner) &&
+      (!filters.assignedTo || (task.assignedToId || "__unassigned") === filters.assignedTo),
+    );
+    return matchingTasks;
+  }, [filters, participants, searchTerm, tasks]);
   const completedTasks = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    const matching = tasks.filter(
-      (task) =>
-        task.status === "Completed" &&
-        (!completedPriority || task.priority === completedPriority) &&
-        (!completedFromDate || (!!task.dueDate && task.dueDate >= completedFromDate)) &&
-        (!completedToDate || (!!task.dueDate && task.dueDate <= completedToDate)) &&
-        (!q ||
-          [task.subject, selectionLabel(task.contactMode, task.contactIds), task.owner, task.assignedTo, task.status, task.priority].some((value) =>
-            value.toLowerCase().includes(q),
-          )),
+    const matching = tasks.filter((task) =>
+      task.status === "Completed" &&
+      (!filters.priority || task.priority === filters.priority) &&
+      (!filters.fromDate || (!!task.dueDate && task.dueDate >= filters.fromDate)) &&
+      (!filters.toDate || (!!task.dueDate && task.dueDate <= filters.toDate)) &&
+      (!filters.owner || task.owner === filters.owner) &&
+      (!filters.assignedTo || (task.assignedToId || "__unassigned") === filters.assignedTo) &&
+      (!q || [task.subject, selectionLabel(task.contactMode, task.contactIds), task.owner, task.assignedTo, task.status, task.priority].some((value) => value.toLowerCase().includes(q))),
     );
-    return matching.sort((a, b) => {
-      if (completedSort.startsWith("date")) {
-        const result = a.dueDate.localeCompare(b.dueDate);
-        return completedSort === "date-asc" ? result : -result;
+    const getValue = (task: Task): string => {
+      switch (completedSort.key) {
+        case "subject": return task.subject;
+        case "dueDate": return task.dueDate;
+        case "status": return task.status;
+        case "priority": return task.priority;
+        case "relatedTo": return selectionLabel(task.contactMode, task.contactIds);
+        case "contactName": return participants.filter((participant) => task.contactIds.includes(participant.id)).map((participant) => participant.name).join(", ");
+        case "taskOwner": return task.owner;
       }
-      const result = a.subject.localeCompare(b.subject);
-      return completedSort === "subject-asc" ? result : -result;
-    });
-  }, [completedFromDate, completedPriority, completedSort, completedToDate, participants, searchTerm, tasks]);
+    };
+    const direction = completedSort.direction === "asc" ? 1 : -1;
+    return matching.sort((a, b) => getValue(a).localeCompare(getValue(b), undefined, { numeric: true, sensitivity: "base" }) * direction);
+  }, [completedSort, filters, participants, searchTerm, tasks]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / entriesPerPage));
   const currentPage = Math.min(page, totalPages);
@@ -340,6 +344,32 @@ export default function Tasks({ embed }: EmbedProps = {}) {
     (currentCompletedPage - 1) * entriesPerPage,
     currentCompletedPage * entriesPerPage,
   );
+  const taskFilterOptions = (values: string[]): FilterOption[] =>
+    [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b)).map((value) => ({ value, label: value }));
+  const taskFilterFields: FilterField[] = activeTaskTab === "board"
+    ? [
+        { id: "status", label: "Status", value: filters.status, options: taskFilterOptions(boardStatuses) },
+        { id: "priority", label: "Priority", value: filters.priority, options: taskFilterOptions(priorities) },
+        { id: "owner", label: "Task owner", value: filters.owner, options: taskFilterOptions(tasks.map((task) => task.owner)) },
+        { id: "assignedTo", label: "Assigned to", value: filters.assignedTo, options: [
+          { value: "__unassigned", label: "Unassigned" },
+          ...[...new Map(tasks.filter((task) => task.assignedToId).map((task) => [task.assignedToId, task.assignedTo])).entries()].map(([value, label]) => ({ value, label })),
+        ] },
+      ]
+    : [
+        { id: "priority", label: "Priority", value: filters.priority, options: taskFilterOptions(priorities) },
+        { id: "fromDate", label: "Due from", value: filters.fromDate, type: "date", max: filters.toDate || undefined },
+        { id: "toDate", label: "Due to", value: filters.toDate, type: "date", min: filters.fromDate || undefined },
+        { id: "owner", label: "Task owner", value: filters.owner, options: taskFilterOptions(tasks.map((task) => task.owner)) },
+        { id: "assignedTo", label: "Assigned to", value: filters.assignedTo, options: [
+          { value: "__unassigned", label: "Unassigned" },
+          ...[...new Map(tasks.filter((task) => task.assignedToId).map((task) => [task.assignedToId, task.assignedTo])).entries()].map(([value, label]) => ({ value, label })),
+        ] },
+      ];
+  const toggleCompletedSort = (key: CompletedTaskSortKey) => {
+    setCompletedSort((current) => ({ key, direction: current.key === key && current.direction === "asc" ? "desc" : "asc" }));
+    setCompletedPage(1);
+  };
   const visibleIds = visible.map((task) => task.id);
   const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
   const canEditTask = (task: Task) => canUpdate && task.ownerId === user?.id;
@@ -613,6 +643,19 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                 </select> entries
               </label>
               <input type="search" value={searchTerm} onChange={(e) => { setSearchTerm(e.target.value); setPage(1); setCompletedPage(1); }} placeholder="Search tasks" className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-300 sm:w-64 dark:border-gray-800 dark:text-white/90" />
+              <FilterMenu
+                fields={taskFilterFields}
+                onChange={(id, value) => {
+                  setFilters((current) => ({ ...current, [id]: value }));
+                  setPage(1);
+                  setCompletedPage(1);
+                }}
+                onClear={() => {
+                  setFilters({ status: "", priority: "", owner: "", assignedTo: "", fromDate: "", toDate: "" });
+                  setPage(1);
+                  setCompletedPage(1);
+                }}
+              />
             </div>
             {activeTaskTab === "board" && canDelete && (
               <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
@@ -629,24 +672,6 @@ export default function Tasks({ embed }: EmbedProps = {}) {
               </label>
             )}
             {activeTaskTab === "completed" && <div className="flex flex-wrap items-center gap-2">
-              <label className="flex h-10 items-center gap-2 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 dark:border-gray-800 dark:text-gray-300">
-                <span className="whitespace-nowrap">From</span>
-                <input type="date" aria-label="Completed tasks from due date" value={completedFromDate} max={completedToDate || undefined} onChange={(event) => { setCompletedFromDate(event.target.value); setCompletedPage(1); }} className="min-w-0 bg-transparent text-sm text-gray-700 outline-none dark:text-gray-300" />
-              </label>
-              <label className="flex h-10 items-center gap-2 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 dark:border-gray-800 dark:text-gray-300">
-                <span className="whitespace-nowrap">To</span>
-                <input type="date" aria-label="Completed tasks to due date" value={completedToDate} min={completedFromDate || undefined} onChange={(event) => { setCompletedToDate(event.target.value); setCompletedPage(1); }} className="min-w-0 bg-transparent text-sm text-gray-700 outline-none dark:text-gray-300" />
-              </label>
-              <label className="flex h-10 items-center gap-2 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 dark:border-gray-800 dark:text-gray-300"><Filter size={15} />
-                <select aria-label="Filter completed tasks by priority" value={completedPriority} onChange={(event) => { setCompletedPriority(event.target.value); setCompletedPage(1); }} className="bg-transparent outline-none dark:bg-gray-dark">
-                  <option value="">All priorities</option>{priorities.map((priority) => <option key={priority} value={priority}>{priority}</option>)}
-                </select>
-              </label>
-              <label className="flex h-10 items-center gap-2 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 dark:border-gray-800 dark:text-gray-300"><ArrowDownUp size={15} />
-                <select aria-label="Sort completed tasks" value={completedSort} onChange={(event) => setCompletedSort(event.target.value as typeof completedSort)} className="bg-transparent outline-none dark:bg-gray-dark">
-                  <option value="date-desc">Due date: newest</option><option value="date-asc">Due date: oldest</option><option value="subject-asc">Subject: A to Z</option><option value="subject-desc">Subject: Z to A</option>
-                </select>
-              </label>
               <details className="relative">
                 <summary className="flex h-10 cursor-pointer list-none items-center gap-2 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 dark:border-gray-800 dark:text-gray-300"><Columns3 size={15} /> Columns</summary>
                 <div className="absolute right-0 z-20 mt-2 w-48 rounded-xl border border-gray-200 bg-white p-3 shadow-xl dark:border-gray-800 dark:bg-gray-dark">
@@ -840,10 +865,23 @@ export default function Tasks({ embed }: EmbedProps = {}) {
             <table className="w-full min-w-[900px] text-left text-sm">
               <thead className="border-b border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/[0.02]">
                 <tr>
-                  {["Subject", "Due Date", "Status", "Priority", "Related To", "Contact Name", "Task Owner"].map((heading, index) => completedColumns[index] && (
-                    <th key={heading} className="whitespace-nowrap px-4 py-3 text-xs font-medium uppercase tracking-wide text-gray-500 sm:px-5 dark:text-gray-400">
-                      {heading}
-                    </th>
+                  {([
+                    { label: "Subject", key: "subject" },
+                    { label: "Due Date", key: "dueDate" },
+                    { label: "Status", key: "status" },
+                    { label: "Priority", key: "priority" },
+                    { label: "Related To", key: "relatedTo" },
+                    { label: "Contact Name", key: "contactName" },
+                    { label: "Task Owner", key: "taskOwner" },
+                  ] as const).map(({ label, key }, index) => completedColumns[index] && (
+                    <SortableTableHeader
+                      key={label}
+                      className="whitespace-nowrap px-4 py-3 text-xs font-medium uppercase tracking-wide text-gray-500 sm:px-5 dark:text-gray-400"
+                      direction={completedSort.key === key ? completedSort.direction : undefined}
+                      onSort={() => toggleCompletedSort(key)}
+                    >
+                      {label}
+                    </SortableTableHeader>
                   ))}
                 </tr>
               </thead>

@@ -181,6 +181,16 @@ export default function Leads({ embed }: EmbedProps = {}) {
       filters={[
         { label: "Lead Source", get: (record) => text(record.leadSource) },
         { label: "Lead Status", get: (record) => text(record.leadStatus) },
+        { label: "Lead Owner", get: (record) => text(record.leadOwner) },
+      ]}
+      sorts={[
+        { label: "Lead Name", get: leadName },
+        { label: "Company", get: (record) => text(record.company) },
+        { label: "Email", get: (record) => text(record.email) },
+        { label: "Phone", get: (record) => [text(record.phoneCountryCode), text(record.phone)].filter(Boolean).join(" ") },
+        { label: "Lead Source", get: (record) => text(record.leadSource) },
+        { label: "Lead Status", get: (record) => text(record.leadStatus) },
+        { label: "Lead Owner", get: (record) => text(record.leadOwner) },
       ]}
       bulkImportFields={bulkImportFields}
       bulkTagOptions={tags}
