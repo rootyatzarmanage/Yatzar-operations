@@ -109,7 +109,7 @@ export default function Others() {
       <section className="w-full rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
         <div className="border-b border-gray-200 p-5 dark:border-gray-800">
           <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">
-            Dropdown values
+            Dropdown Values
           </h3>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
             Manage the values available in the team form.
@@ -131,7 +131,7 @@ export default function Others() {
               className="app-tab"
             >
               {type === "departments" ? <Building2 size={16} aria-hidden="true" /> : <UserRoundCog size={16} aria-hidden="true" />}
-              {type === "departments" ? "Department" : "Reporting manager"}
+              {type === "departments" ? "Department" : "Reporting Manager"}
               <span className="app-tab-count">{type === "departments" ? departments.length : reportingManagers.length}</span>
             </button>
           ))}
@@ -155,7 +155,7 @@ export default function Others() {
           <div className="mt-5 overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800">
             <table className="w-full min-w-[480px] text-start">
               <thead><tr>
-                <th>{typeLabel === "department" ? "Department" : "Reporting manager"}</th>
+                <th className="text-start">{typeLabel === "department" ? "Department" : "Reporting manager"}</th>
                 <th className="text-end">Actions</th>
               </tr></thead>
               <tbody>

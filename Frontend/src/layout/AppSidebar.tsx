@@ -136,9 +136,9 @@ const workspaceNavItems: NavItem[] = [
     name: "Marketing",
     subItems: [
       { name: "Campaigns", path: "/campaigns" },
-      { name: "Email marketing", path: "/email-marketing" },
+      { name: "Email Marketing", path: "/email-marketing" },
       { name: "Image Upload", path: "/email-marketing/images" },
-      { name: "Event webinar", path: "/event-webinar" },
+      { name: "Event Webinar", path: "/event-webinar" },
     ],
   },
   {

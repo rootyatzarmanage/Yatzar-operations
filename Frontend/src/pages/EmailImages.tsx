@@ -87,7 +87,7 @@ export default function EmailImages() {
       <section className="w-full rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-gray-200 p-5 dark:border-gray-800">
           <div>
-            <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">Email images</h3>
+            <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">Email Images</h3>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Upload an image, then copy its URL into an email campaign.</p>
           </div>
           {canUpload && <>

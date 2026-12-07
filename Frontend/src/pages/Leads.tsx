@@ -111,7 +111,7 @@ export default function Leads({ embed }: EmbedProps = {}) {
   const sections = useMemo<FormSection[]>(
     () => [
       {
-        title: "Lead information",
+        title: "Lead Information",
         fields: [
           { key: "leadOwner", label: "Lead owner", type: "select", options: ["superadmin"], placeholder: "Select owner", defaultValue: "superadmin" },
           { key: "company", label: "Company", required: true, placeholder: "Enter company" },
@@ -167,7 +167,7 @@ export default function Leads({ embed }: EmbedProps = {}) {
       embed={embed}
       pageTitle="Leads"
       parent={{ label: "Engagement" }}
-      heading="Lead information"
+      heading="Lead Information"
       subtitle="Track and manage leads in one place."
       singular="Lead"
       plural="leads"

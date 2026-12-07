@@ -133,7 +133,7 @@ export default function Notifications() {
       <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
         <header className="flex flex-col gap-4 border-b border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 dark:border-gray-800">
           <div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Activity feed</h2>
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Activity Feed</h2>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
               Select a notification to open the related activity.
             </p>

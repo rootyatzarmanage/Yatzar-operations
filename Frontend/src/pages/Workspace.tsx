@@ -634,7 +634,7 @@ export default function Workspace() {
           <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <div>
               <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">
-                Workspace information
+                Workspace Information
               </h3>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
                 Select a workspace card to open its menu.

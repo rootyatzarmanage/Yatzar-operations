@@ -128,7 +128,7 @@ export default function Customers({ embed }: EmbedProps = {}) {
   const sections = useMemo<FormSection[]>(
     () => [
       {
-        title: "Customer information",
+        title: "Customer Information",
         fields: [
           { key: "firstName", label: "First name", required: true, placeholder: "Enter first name" },
           { key: "lastName", label: "Last name", placeholder: "Enter last name" },
@@ -160,7 +160,7 @@ export default function Customers({ embed }: EmbedProps = {}) {
       embed={embed}
       pageTitle="Customers"
       parent={{ label: "Engagement" }}
-      heading="Customer information"
+      heading="Customer Information"
       subtitle="Manage customer records and their information in one place."
       singular="Customer"
       plural="customers"
