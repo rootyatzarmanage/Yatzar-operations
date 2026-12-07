@@ -431,7 +431,6 @@ function SearchableSelect({
   const [query, setQuery] = useState("");
   const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   const safeOptions = options.filter(
     (option): option is string =>
       typeof option === "string" && option.trim().length > 0,
@@ -443,15 +442,6 @@ function SearchableSelect({
     : safeOptions;
   useEffect(() => {
     if (!isOpen) return;
-    const handleOutsideClick = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (
-        !wrapperRef.current?.contains(target) &&
-        !menuRef.current?.contains(target)
-      ) {
-        setIsOpen(false);
-      }
-    };
     const updatePlacement = () => {
       if (!wrapperRef.current) return;
       const rect = wrapperRef.current.getBoundingClientRect();
@@ -474,11 +464,9 @@ function SearchableSelect({
       });
     };
     updatePlacement();
-    document.addEventListener("mousedown", handleOutsideClick);
     window.addEventListener("resize", updatePlacement);
     window.addEventListener("scroll", updatePlacement, true);
     return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
       window.removeEventListener("resize", updatePlacement);
       window.removeEventListener("scroll", updatePlacement, true);
     };
@@ -505,7 +493,6 @@ function SearchableSelect({
       {isOpen &&
         createPortal(
           <div
-            ref={menuRef}
             style={menuStyle}
             className="fixed z-9999 flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white p-2 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark"
           >
@@ -582,7 +569,6 @@ function FieldControl({
   const [showPassword, setShowPassword] = useState(false);
   const [photoPreviewError, setPhotoPreviewError] = useState(false);
   const workspaceWrapperRef = useRef<HTMLDivElement>(null);
-  const workspaceMenuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const photoPreviewUrl = selectedFile?.type.startsWith("image/")
     ? selectedFilePreviewUrl ?? ""
@@ -598,21 +584,6 @@ function FieldControl({
   const fieldClass = hasError
     ? "border-error-500 focus:border-error-500 focus:ring-error-500/10"
     : "";
-
-  useEffect(() => {
-    if (!isWorkspaceMenuOpen) return;
-    const handleOutsideClick = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (
-        !workspaceWrapperRef.current?.contains(target) &&
-        !workspaceMenuRef.current?.contains(target)
-      ) {
-        setIsWorkspaceMenuOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
-  }, [isWorkspaceMenuOpen]);
 
   if (field.type === "multi-select") {
     const selectedIds = new Set(value.split(",").filter(Boolean));
@@ -641,7 +612,6 @@ function FieldControl({
         {isWorkspaceMenuOpen &&
           createPortal(
             <div
-              ref={workspaceMenuRef}
               className="fixed z-9999 w-[min(32rem,calc(100vw-2rem))] overflow-hidden rounded-lg border border-gray-200 bg-white p-2 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark"
               style={(() => {
                 const rect = workspaceWrapperRef.current?.getBoundingClientRect();
@@ -1005,23 +975,10 @@ export default function Teams() {
   const [drafts, setDrafts] = useState<EmployeeDraft[]>([]);
   const [draftId, setDraftId] = useState<string | null>(null);
   const [pendingEmployeeId, setPendingEmployeeId] = useState<string | null>(null);
-  const filterPanelRef = useRef<HTMLDivElement>(null);
-
   useEffect(() => () => {
     Object.values(selectedFilePreviewUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
     selectedFilePreviewUrlsRef.current = {};
   }, []);
-
-  useEffect(() => {
-    if (!isFilterOpen) return;
-    const handleOutsideClick = (event: MouseEvent) => {
-      if (!filterPanelRef.current?.contains(event.target as Node)) {
-        setIsFilterOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
-  }, [isFilterOpen]);
 
   const updateFile = (name: string, file: File | null) => {
     const nextPreviewUrls = { ...selectedFilePreviewUrlsRef.current };
@@ -1618,7 +1575,7 @@ export default function Teams() {
                   ? "Loading employees..."
                   : `${filteredTeams.length} of ${teams.length} members`}
               </span>
-              <div ref={filterPanelRef} className="relative">
+              <div className="relative">
                 <button
                   type="button"
                   onClick={() => setIsFilterOpen((open) => !open)}
@@ -2101,7 +2058,7 @@ export default function Teams() {
         </section>
       )}
       {(isLoadingPreview || previewEmployee) && (
-        <div className="fixed inset-0 z-9999 flex items-center justify-center bg-gray-950/45 p-4 backdrop-blur-[2px]" onMouseDown={(event) => { if (event.target === event.currentTarget && !isLoadingPreview) setPreviewEmployee(null); }}>
+        <div className="fixed inset-0 z-9999 flex items-center justify-center bg-gray-950/45 p-4 backdrop-blur-[2px]">
           <section role="dialog" aria-modal="true" aria-labelledby="employee-preview-title" className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-gray-200 bg-white shadow-theme-xl dark:border-gray-800 dark:bg-gray-dark">
             <header className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-gray-200 bg-white px-6 py-5 dark:border-gray-800 dark:bg-gray-dark">
               <div><h2 id="employee-preview-title" className="text-lg font-semibold text-gray-900 dark:text-white">{isLoadingPreview ? "Loading employee…" : previewEmployee?.employee_name || "Employee details"}</h2>{previewEmployee?.employee_code && <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{previewEmployee.employee_code}</p>}</div>
@@ -2119,9 +2076,6 @@ export default function Teams() {
         <div
           className="fixed inset-0 z-9999 flex items-center justify-center bg-gray-950/45 p-4 backdrop-blur-[2px]"
           role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setConfirmAction(null);
-          }}
         >
           <div
             className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-xl dark:border-gray-800 dark:bg-gray-dark"

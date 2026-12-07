@@ -254,16 +254,6 @@ export default function Calendar() {
     };
   }, [tick, range]);
 
-  /* ---- close dropdown menus on outside click */
-  useEffect(() => {
-    if (!menu) return;
-    const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenu(null);
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [menu]);
-
   /* ---- all calendar items */
   const items = useMemo<Item[]>(() => {
     const out: Item[] = [];
@@ -615,21 +605,6 @@ export default function Calendar() {
 
   const selA = dragS && dragE ? (dragS < dragE ? dragS : dragE) : "";
   const selB = dragS && dragE ? (dragS < dragE ? dragE : dragS) : "";
-
-  /* ---- Escape key */
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (form) {
-        if (hostRef.current && hostRef.current.querySelectorAll(".fixed").length === 0) closeForm();
-      } else if (ev) {
-        setEv(null);
-        clearSel();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [form, ev, closeForm]);
 
   /* ---- in-app reminder popup (like Google Calendar) */
   const shownReminders = useRef(new Set<string>());
@@ -1178,12 +1153,11 @@ export default function Calendar() {
           return String(value);
         };
         return (
-          <div className="fixed inset-0 z-50 grid place-items-center bg-gray-900/50 p-4" onClick={() => setSelectedItem(null)}>
+          <div className="fixed inset-0 z-50 grid place-items-center bg-gray-900/50 p-4">
             <section
               role="dialog"
               aria-modal="true"
               aria-label={`${selectedItem.y} details`}
-              onClick={(event) => event.stopPropagation()}
               className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900"
             >
               <header className="flex items-center justify-between border-b border-gray-200 p-6 dark:border-gray-700">

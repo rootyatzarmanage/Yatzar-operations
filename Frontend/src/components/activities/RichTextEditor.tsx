@@ -653,15 +653,6 @@ export default function RichTextEditor({
   const [htmlDocument, setHtmlDocument] = useState<Document | null>(null);
   const isFullEmailHtml = /<(?:!doctype|html|head|meta|style)\b/i.test(value);
 
-  useEffect(() => {
-    if (!fullscreen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setFullscreen(false);
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [fullscreen]);
-
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ link: { openOnClick: false } }),

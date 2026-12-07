@@ -13,7 +13,6 @@ import {
   type LocalContact,
   bulkDeleteContacts,
 } from "@/api/contacts";
-import { useClickOutside } from "@/hooks/useClickOutside";
 import { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
 import { addContactToCustomers } from "@/api/customers";
 import { listWorkspaces, type Workspace } from "@/api/workspaces"
@@ -297,10 +296,6 @@ const availableWorkspaces = assignedWorkspaceIds
   ? workspaces.filter((workspace) => assignedWorkspaceIds.includes(workspace.id))
   : workspaces;
 const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
-const workspaceMenuRef = useRef<HTMLDivElement>(null);
-useClickOutside(workspaceMenuRef, () => setWorkspaceMenuOpen(false));
-const addMenuRef = useRef<HTMLDivElement>(null);
-useClickOutside(addMenuRef, () => setAddMenuOpen(false));
 
   useEffect(() => {
     let active = true;
@@ -1193,7 +1188,7 @@ const handleBulkTag = async () => {
                 setPage(1);
               }}
             />}
-            {canCreate && currentWorkspace?.id && <div ref={addMenuRef} className="relative">
+            {canCreate && currentWorkspace?.id && <div className="relative">
               <button
                 type="button"
                 aria-haspopup="menu"
@@ -1692,7 +1687,7 @@ const handleBulkTag = async () => {
                           />
                         ) : (
                           // Global contacts (add AND edit): dropdown with checkboxes
-                          <div ref={workspaceMenuRef} className="relative">
+                          <div className="relative">
                             <button
                               type="button"
                               onClick={() => setWorkspaceMenuOpen((open) => !open)}

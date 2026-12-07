@@ -204,11 +204,6 @@ function EmailListModal({
     <div
       className="fixed inset-0 z-99999 flex items-center justify-center bg-gray-950/50 p-4"
       role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
     >
       <section
         role="dialog"
@@ -418,11 +413,6 @@ function ViewCampaignModal({
   return (
     <div
       className="fixed inset-0 z-99999 flex items-center justify-center bg-gray-950/50 p-4"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
     >
       <section className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white shadow-theme-xl dark:bg-gray-dark">
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-5 dark:border-gray-800">
@@ -528,11 +518,6 @@ function ReportCampaignModal({
   return (
     <div
       className="fixed inset-0 z-99999 flex items-center justify-center bg-gray-950/50 p-4"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
     >
       <section className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white shadow-theme-xl dark:bg-gray-dark">
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-5 dark:border-gray-800">

@@ -5,7 +5,7 @@ import { useWorkspace } from "@/context/WorkspaceContext";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { EditIcon, TrashIcon } from "@/icons";
 import { ChevronDown, Eye, Search, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import { listContacts, updateContact } from "@/api/contacts";
@@ -49,7 +49,6 @@ export default function Tags() {
   const [untaggedSearch, setUntaggedSearch] = useState("");
   const [untaggedStageFilter, setUntaggedStageFilter] = useState<MemberStageFilter>("all");
   const [isMemberPickerOpen, setIsMemberPickerOpen] = useState(false);
-  const memberPickerRef = useRef<HTMLDivElement>(null);
 
   const openTagMembers = (tagId: string) => {
     setSelectedTagId(tagId);
@@ -92,31 +91,6 @@ export default function Tags() {
   useEffect(() => {
     void refresh();
   }, [currentWorkspace?.id]);
-
-  useEffect(() => {
-    if (!isMemberPickerOpen) return;
-    const closeOnOutsideClick = (event: MouseEvent) => {
-      if (!memberPickerRef.current?.contains(event.target as Node)) setIsMemberPickerOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setIsMemberPickerOpen(false);
-    };
-    document.addEventListener("mousedown", closeOnOutsideClick);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("mousedown", closeOnOutsideClick);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [isMemberPickerOpen]);
-
-  useEffect(() => {
-    if (!selectedTagId) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSelectedTagId(null);
-    };
-    document.addEventListener("keydown", closeOnEscape);
-    return () => document.removeEventListener("keydown", closeOnEscape);
-  }, [selectedTagId]);
 
   useEffect(() => {
     const requestedTagId = (location.state as { openTagId?: unknown } | null)?.openTagId;
@@ -240,8 +214,8 @@ export default function Tags() {
           )}
         </div>
       </section>
-      {selectedTag && <div role="presentation" onMouseDown={() => setSelectedTagId(null)} className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4">
-        <section role="dialog" aria-modal="true" aria-labelledby="tag-members-title" onMouseDown={(event) => event.stopPropagation()} className="flex w-full max-w-6xl flex-col overflow-visible rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-gray-800 dark:bg-gray-dark">
+      {selectedTag && <div role="presentation" className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4">
+        <section role="dialog" aria-modal="true" aria-labelledby="tag-members-title" className="flex w-full max-w-6xl flex-col overflow-visible rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-gray-800 dark:bg-gray-dark">
         <header className="flex items-start justify-between gap-4 border-b border-gray-200 p-5 dark:border-gray-800">
           <div>
             <h3 id="tag-members-title" className="text-lg font-semibold text-gray-800 dark:text-white/90">{selectedTag.name} members</h3>
@@ -294,7 +268,7 @@ export default function Tags() {
               <div><h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">Add untagged members</h4><p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Search by name or email and select someone to add.</p></div>
               <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600 dark:bg-white/5 dark:text-gray-300">{untaggedMembers.length}</span>
             </div>
-            <div ref={memberPickerRef} className="relative mt-4">
+            <div className="relative mt-4">
               <button type="button" aria-haspopup="dialog" aria-expanded={isMemberPickerOpen} aria-controls="untagged-member-picker" onClick={() => setIsMemberPickerOpen((open) => !open)} className="flex h-11 w-full items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3 text-left text-sm text-gray-700 hover:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-[#000] dark:text-gray-300">
                 <span className={selectedAddMember ? "truncate text-gray-800 dark:text-white/90" : "text-gray-500"}>{selectedAddMember ? `${selectedAddMember.name} · ${selectedAddMember.stage}` : "Select an untagged member"}</span>
                 <ChevronDown size={16} className={`shrink-0 transition-transform ${isMemberPickerOpen ? "rotate-180" : ""}`} />

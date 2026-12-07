@@ -119,7 +119,7 @@ export default function EmailImages() {
             </div>}
         </div>
       </section>
-      {deleteCandidate && <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/50 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setDeleteCandidate(null); }}>
+      {deleteCandidate && <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/50 p-4">
         <section role="alertdialog" aria-modal="true" aria-labelledby="delete-email-image-title" className="w-full max-w-md rounded-xl border border-gray-200 bg-white p-5 shadow-xl dark:border-gray-700 dark:bg-gray-900">
           <h2 id="delete-email-image-title" className="text-lg font-semibold text-gray-800 dark:text-white/90">Delete this image?</h2>
           <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Emails that use this image will no longer display it.</p>

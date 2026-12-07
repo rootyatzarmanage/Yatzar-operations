@@ -232,7 +232,7 @@ export default function Others() {
         </div>
       </section>
       {deleteReport && (
-        <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/50 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !deleting) setDeleteReport(null); }}>
+        <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/50 p-4">
           <section role="alertdialog" aria-modal="true" aria-labelledby="delete-option-title" aria-describedby="delete-option-description" className="w-full max-w-lg rounded-xl border border-gray-200 bg-white p-5 shadow-xl dark:border-gray-700 dark:bg-gray-900">
             <h2 id="delete-option-title" className="text-lg font-semibold text-gray-800 dark:text-white/90">Delete {deleteReport.value}?</h2>
             <p id="delete-option-description" className="mt-2 text-sm text-gray-500 dark:text-gray-400">
