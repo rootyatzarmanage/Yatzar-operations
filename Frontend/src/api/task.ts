@@ -4,6 +4,7 @@ export type TaskApi = {
   id: string;
   subject: string;
   due_date: string | null;
+  due_time: string | null;
   task_owner_id: string;
   task_owner_name: string | null;
   reply: string | null;
@@ -34,6 +35,7 @@ export type TaskPayload = {
   subject: string;
   assigned_to?: string | null;
   due_date?: string | null;
+  due_time?: string | null;
   contact_selection?: ContactSelectionApi;
   account?: string | null;
   status?: string;

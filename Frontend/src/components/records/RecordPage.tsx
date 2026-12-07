@@ -9,6 +9,7 @@ import { useWorkspace } from "@/context/WorkspaceContext";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import SpreadsheetBulkImport, { type SpreadsheetImportField } from "@/components/records/SpreadsheetBulkImport";
 import { getVisiblePageNumbers } from "@/utils/pagination";
+import { ArrowRightLeft } from "lucide-react";
 
 export type FieldDef = {
   key: string;
@@ -435,19 +436,17 @@ export default function RecordPage<T extends StoredRecord>({
       })),
     }));
 
-  const moveButtons = (record: T, size: "sm" | "lg") =>
+  const moveButtons = (record: T) =>
     (canUpdate ? moves : []).map((move) => (
       <button
         key={move.label}
         type="button"
         onClick={() => setMoveTarget({ record, move })}
-        className={
-          size === "sm"
-            ? `rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap ${toneClass[move.tone]}`
-            : `inline-flex h-10 items-center rounded-lg border px-4 text-sm font-medium ${toneClass[move.tone]}`
-        }
+        title={move.label}
+        aria-label={`${move.label}: ${recordName(record)}`}
+        className={`inline-flex size-7 items-center justify-center rounded-md border ${toneClass[move.tone]}`}
       >
-        {move.label}
+        <ArrowRightLeft size={15} aria-hidden="true" />
       </button>
     ));
 
@@ -709,8 +708,8 @@ export default function RecordPage<T extends StoredRecord>({
         <section className="max-w-full min-w-0 overflow-visible rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
           <div className="flex flex-col gap-4 border-b border-gray-200 p-5 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
             <div>
-              <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">{heading}</h3>
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{subtitle}</p>
+              <h3 className="text-base font-medium text-[#1d2939] dark:text-white/90">{heading}</h3>
+              <p className="mt-1 text-xs font-normal text-[#6a7282] dark:text-gray-400">{subtitle}</p>
             </div>
             <div className="flex flex-wrap items-start gap-2">
               {canCreate && bulkImportFields && <SpreadsheetBulkImport
@@ -870,7 +869,7 @@ export default function RecordPage<T extends StoredRecord>({
                     ))}
                     <td className="px-3 py-4 sm:px-5">
                       <div className="flex items-center justify-center gap-1 sm:gap-3">
-                        {moveButtons(record, "sm")}
+                        {moveButtons(record)}
                         <button type="button" onClick={() => openView(record)} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10" aria-label={`View ${recordName(record)}`} title="View">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
                             <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
@@ -947,7 +946,7 @@ export default function RecordPage<T extends StoredRecord>({
           subtitle={`${String(viewRecord.email || "—")}  |  ${String(viewRecord.phone || "—")}`}
           badge={viewBadge?.(viewRecord)}
           blocks={viewBlocks(viewRecord)}
-          actions={moveButtons(viewRecord, "lg")}
+          actions={moveButtons(viewRecord)}
           onBack={() => setViewId(null)}
           onEdit={canUpdate ? () => {
             setViewId(null);

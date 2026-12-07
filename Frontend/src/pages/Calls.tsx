@@ -1,4 +1,4 @@
-import { listContacts, type Contact } from "@/api/contacts";
+import { listContactStage, type Contact, type ContactStage } from "@/api/contacts";
 import {
   createCall,
   deleteCall,
@@ -18,7 +18,8 @@ import { useLocation, useNavigate } from "react-router";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
-import { Eye, Pencil } from "lucide-react";
+import { useClickOutside } from "@/hooks/useClickOutside";
+import { ChevronDown, Eye, Pencil } from "lucide-react";
 
 type CallType = "Outbound" | "Inbound" | "Missed";
 type CallStatus = "Completed" | "Scheduled" | "Missed";
@@ -52,6 +53,9 @@ const callTypes: CallType[] = ["Outbound", "Inbound", "Missed"];
 const loggedStatuses: CallStatus[] = ["Completed", "Missed"];
 const reminders = ["None", "At time of call", "5 minutes before", "15 minutes before", "30 minutes before", "1 hour before", "1 day before"];
 const purposes = ["-None-", "Prospecting", "Administrative", "Negotiation", "Demo", "Appointment", "Project", "Desk", "Other"];
+
+const callStages = { contact: "Contacts", lead: "Leads", customer: "Customers" } as const;
+type CallPersonFilter = ContactStage | "all" | "untagged";
 
 const inputClass =
   "w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-gray-700 outline-none transition focus:border-brand-300 focus:bg-white focus:ring-2 focus:ring-brand-500/10 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90";
@@ -148,6 +152,12 @@ export default function Calls({ embed }: EmbedProps = {}) {
 
   const [calls, setCalls] = useState<Call[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
+  const [callForOpen, setCallForOpen] = useState(false);
+  const [callForSearch, setCallForSearch] = useState("");
+  const [callForFilter, setCallForFilter] = useState<CallPersonFilter>("all");
+  const callForRef = useRef<HTMLDivElement>(null);
+  const callForButtonRef = useRef<HTMLButtonElement>(null);
+  useClickOutside(callForRef, () => setCallForOpen(false));
   const [view, setView] = useState<View>("list");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -167,14 +177,25 @@ export default function Calls({ embed }: EmbedProps = {}) {
   useEffect(() => {
     setCalls([]);
     setContacts([]);
-    void Promise.all([listContacts(), listCalls({ page: 1, perPage: 100 })])
+    let active = true;
+    const people = Promise.all(
+      (Object.keys(callStages) as ContactStage[]).map((stage) =>
+        listContactStage(stage).catch((error: unknown) => {
+          if (active) setApiError(error instanceof Error ? error.message : `Unable to load ${callStages[stage].toLowerCase()}.`);
+          return [];
+        }),
+      ),
+    ).then((groups) => groups.flat());
+    void Promise.all([people, listCalls({ page: 1, perPage: 100 })])
       .then(([contactItems, callResult]) => {
+        if (!active) return;
         setContacts(contactItems);
         setCalls(callResult.items.map((call) => fromApiCall(call, contactItems)));
       })
-      .catch((error: unknown) =>
-        setApiError(error instanceof Error ? error.message : "Unable to load calls."),
-      );
+      .catch((error: unknown) => {
+        if (active) setApiError(error instanceof Error ? error.message : "Unable to load calls.");
+      });
+    return () => { active = false; };
   }, [currentWorkspace?.id, workspaceMembers]);
 
   function fromApiCall(call: CallApi, availableContacts: Contact[]): Call {
@@ -240,6 +261,13 @@ export default function Calls({ embed }: EmbedProps = {}) {
   const selectedContact = contacts.find((c) => c.id === form.contactId);
   const canEditCall = (call: Call) => canUpdate && call.createdBy === user?.id;
   const canDeleteCall = (call: Call) => canDelete && call.createdBy === user?.id;
+  const callForQuery = callForSearch.trim().toLowerCase();
+  const callForPeople = contacts.filter((person) => {
+    const matchesFilter = callForFilter === "untagged"
+      ? !person.tag_id
+      : callForFilter === "all" || person.stage === callForFilter;
+    return matchesFilter && `${contactFullName(person)} ${person.email ?? ""}`.toLowerCase().includes(callForQuery);
+  });
   const selectedName = selectedContact ? contactFullName(selectedContact) : "";
   const subjectValue = form.subjectEdited
     ? form.subject
@@ -280,6 +308,8 @@ export default function Calls({ embed }: EmbedProps = {}) {
     if (!canCreate) return;
     setMenuOpen(false);
     setEditingId(null);
+    setCallForOpen(false);
+    setCallForFilter("all");
     setErrors({});
     setForm({
       ...emptyForm,
@@ -294,6 +324,8 @@ export default function Calls({ embed }: EmbedProps = {}) {
     if (!canEditCall(call)) return;
     const secs = call.durationSeconds === null ? "" : String(call.durationSeconds % 60);
     setEditingId(call.id);
+    setCallForOpen(false);
+    setCallForFilter("all");
     setErrors({});
     setForm({
       contactId: call.contactId,
@@ -596,22 +628,48 @@ export default function Calls({ embed }: EmbedProps = {}) {
             <h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">Call information</h4>
             <div className="grid gap-5 md:grid-cols-2">
               {/* Call for */}
-              <div>
+              <div ref={callForRef} className="relative" onKeyDown={(event) => {
+                if (event.key === "Escape" && callForOpen) {
+                  event.stopPropagation();
+                  setCallForOpen(false);
+                  callForButtonRef.current?.focus();
+                }
+              }}>
                 <label htmlFor="call-for" className={labelClass}>Call for</label>
-                <select
-                  id="call-for"
-                  value={form.contactId}
-                  onChange={(e) => {
-                    setForm({ ...form, contactId: e.target.value });
-                    setErrors((cur) => ({ ...cur, contactId: undefined }));
-                  }}
-                  className={`${inputClass}${errors.contactId ? " border-red-500" : ""}`}
-                >
-                  <option value="">{editingId && !form.contactId ? calls.find((c) => c.id === editingId)?.contactName || "Select contact" : "Select contact"}</option>
-                  {contacts.map((c) => (
-                    <option key={c.id} value={c.id}>{contactFullName(c)}</option>
-                  ))}
-                </select>
+                <button id="call-for" ref={callForButtonRef} type="button"
+                  aria-expanded={callForOpen} aria-invalid={Boolean(errors.contactId)}
+                  onClick={() => { setCallForSearch(""); setCallForOpen(!callForOpen); }}
+                  className={`${inputClass} flex items-center justify-between gap-2 text-left${errors.contactId ? " border-red-500" : ""}`}>
+                  <span className="truncate">{selectedName || "Select a person"}</span>
+                  <ChevronDown size={16} className="shrink-0" aria-hidden="true" />
+                </button>
+                {callForOpen && (
+                  <div className="absolute inset-x-0 top-full z-20 mt-2 space-y-3 rounded-xl border border-gray-200 bg-white p-3 shadow-xl dark:border-gray-700 dark:bg-gray-900">
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <input autoFocus type="search" aria-label="Search people" placeholder="Search name or email" value={callForSearch} onChange={(event) => setCallForSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} className={inputClass} />
+                      <select aria-label="Filter people" value={callForFilter} onChange={(event) => setCallForFilter(event.target.value as CallPersonFilter)} className={`${inputClass} sm:w-auto`}>
+                        <option value="all">All types</option>
+                        {Object.entries(callStages).map(([stage, label]) => <option key={stage} value={stage}>{label}</option>)}
+                        <option value="untagged">Untagged</option>
+                      </select>
+                    </div>
+                    <div className="max-h-56 overflow-y-auto">
+                      {callForPeople.map((person) => (
+                        <button key={person.id} type="button" aria-pressed={form.contactId === person.id}
+                          onClick={() => {
+                            setForm((current) => ({ ...current, contactId: person.id }));
+                            setErrors((current) => ({ ...current, contactId: undefined }));
+                            setCallForOpen(false);
+                            callForButtonRef.current?.focus();
+                          }} className="block w-full rounded-lg px-3 py-2 text-left text-sm text-gray-800 hover:bg-brand-50 dark:text-gray-200 dark:hover:bg-white/10">
+                          <span className="block truncate font-medium">{contactFullName(person)}</span>
+                          <span className="block truncate text-xs text-gray-500 dark:text-gray-400">{callStages[person.stage]}{person.email ? ` · ${person.email}` : ""}</span>
+                        </button>
+                      ))}
+                      {callForPeople.length === 0 && <p className="px-3 py-3 text-sm text-gray-500">No matching people.</p>}
+                    </div>
+                  </div>
+                )}
                 {errors.contactId && <p className="mt-1 text-xs text-red-600">{errors.contactId}</p>}
               </div>
 

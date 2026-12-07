@@ -1,8 +1,8 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 
 class ContactSelectionResponse(BaseModel):
@@ -19,6 +19,7 @@ class TaskResponse(BaseModel):
     id: UUID
     subject: str
     due_date: date | None = None
+    due_time: time | None = None
     task_owner_id: UUID
     task_owner_name: str | None = None
     reply: str | None = None
@@ -37,3 +38,7 @@ class TaskResponse(BaseModel):
     description: str | None = None
     created_at: datetime
     updated_at: datetime
+
+    @field_serializer("due_time")
+    def serialize_due_time(self, value: time | None) -> str | None:
+        return value.strftime("%H:%M") if value else None

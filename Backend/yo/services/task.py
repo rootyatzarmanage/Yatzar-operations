@@ -98,6 +98,8 @@ class TaskService:
         self._validate_reminder(request.reminder_enabled, request.reminder_at, request.reminder_type)
         await validate_assignee(self.repository.session, request.assigned_to, self.repository.workspace_id)
         values = request.model_dump(exclude={"contact_selection"})
+        if values.get("due_date") is None:
+            values["due_time"] = None
         values["contact_selection"] = await self._validate_selection(
             request.contact_selection, user_id
         )
@@ -119,6 +121,8 @@ class TaskService:
         if task.task_owner_id != user_id:
             raise HTTPException(403, "Only the task owner can edit task details.")
         values = request.model_dump(exclude_unset=True)
+        if values.get("due_date", task.due_date) is None:
+            values["due_time"] = None
         self._validate_reminder(
             values.get("reminder_enabled", task.reminder_enabled),
             values.get("reminder_at", task.reminder_at),

@@ -6,7 +6,7 @@ import { hasPermission, useAuth } from "@/context/AuthContext";
 import { EditIcon, TrashIcon } from "@/icons";
 import { ChevronDown, Eye, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import { listContacts, updateContact } from "@/api/contacts";
 import { listLeads } from "@/api/leads";
@@ -28,6 +28,7 @@ const memberStageFilters: { value: MemberStageFilter; label: string }[] = [
 
 export default function Tags() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuth();
   const { currentWorkspace } = useWorkspace();
   const canCreate = hasPermission(user, "Tags", "create");
@@ -65,9 +66,8 @@ export default function Tags() {
     if (!currentWorkspace?.id) return;
     const route = memberRoute[member.stage];
     navigate(`/workspace/${currentWorkspace.id}/${route.path}`, {
-      state: { tagMemberEditId: member.id },
+      state: { tagMemberEditId: member.id, returnTagId: selectedTagId },
     });
-    setSelectedTagId(null);
   };
 
   const refresh = async () => {
@@ -117,6 +117,13 @@ export default function Tags() {
     document.addEventListener("keydown", closeOnEscape);
     return () => document.removeEventListener("keydown", closeOnEscape);
   }, [selectedTagId]);
+
+  useEffect(() => {
+    const requestedTagId = (location.state as { openTagId?: unknown } | null)?.openTagId;
+    if (typeof requestedTagId !== "string" || !tags.some((tag) => tag.id === requestedTagId)) return;
+    openTagMembers(requestedTagId);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.pathname, location.state, navigate, tags]);
 
   const save = async () => {
     const name = value.trim();
@@ -180,33 +187,33 @@ export default function Tags() {
             <input value={value} onChange={(event) => setValue(event.target.value)} className="h-11 min-w-0 flex-1 rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 dark:border-gray-800 dark:text-white/90" placeholder="Enter tag" />
             <button type="submit" className="h-11 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600">{editingId ? "Update" : "Add"}</button>
           </form>}
-          <div className="mt-5 flex items-center">
-            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-              Show
-              <select
-                value={entriesPerPage}
-                onChange={(event) => {
-                  setEntriesPerPage(Number(event.target.value));
-                  setTagPage(1);
-                  setMemberPage(1);
-                }}
-                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
-              >
+          <div className="mt-5 flex items-center justify-between border-b border-gray-100 pb-3 dark:border-gray-800">
+            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">Show
+              <select value={entriesPerPage} onChange={(event) => { setEntriesPerPage(Number(event.target.value)); setTagPage(1); setMemberPage(1); }} className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300">
                 {[5, 10, 25].map((size) => <option key={size} value={size}>{size}</option>)}
-              </select>
-              entries
+              </select> entries
             </label>
           </div>
-          <div className="mt-5 divide-y divide-gray-100 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
-            {visibleTags.map((tag) => <div key={tag.id} className="flex items-center justify-between gap-3 px-4 py-3">
-              <span className="text-sm text-gray-700 dark:text-gray-300">{tag.name}</span>
-              <div className="flex items-center gap-1">
-                {canUpdate && <button type="button" onClick={() => void updateTag(tag.id, { status: tag.status === 1 ? 0 : 1 }).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to update tag."))} className={`mr-2 rounded-full px-2.5 py-1 text-xs ${tag.status === 1 ? "bg-success-50 text-success-600" : "bg-gray-100 text-gray-500"}`}>{tag.status === 1 ? "Active" : "Inactive"}</button>}
-                <button type="button" onClick={() => openTagMembers(tag.id)} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white/90" aria-label={`View ${tag.name} members`} title="View members"><Eye className="size-4" /></button>
-                {canUpdate && <button type="button" onClick={() => { setValue(tag.name); setEditingId(tag.id); }} className="rounded-md p-1.5 text-brand-500" aria-label={`Edit ${tag.name}`}><EditIcon className="size-4" /></button>}
-                {canDelete && <button type="button" onClick={() => void deleteTag(tag.id).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to delete tag."))} className="rounded-md p-1.5 text-error-500" aria-label={`Delete ${tag.name}`}><TrashIcon className="size-4" /></button>}
-              </div>
-            </div>)}
+          <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800">
+            <table className="w-full min-w-[520px] text-start">
+              <thead><tr><th>Tag</th><th>Status</th><th className="text-end">Actions</th></tr></thead>
+              <tbody>
+                {visibleTags.map((tag) => <tr key={tag.id}>
+                  <td>{tag.name}</td>
+                  <td>
+                    {canUpdate ? <button type="button" onClick={() => void updateTag(tag.id, { status: tag.status === 1 ? 0 : 1 }).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to update tag."))} className={`rounded-full px-2.5 py-1 text-xs ${tag.status === 1 ? "bg-success-50 text-success-600" : "bg-gray-100 text-gray-500"}`}>{tag.status === 1 ? "Active" : "Inactive"}</button> : <span>{tag.status === 1 ? "Active" : "Inactive"}</span>}
+                  </td>
+                  <td className="text-end">
+                    <div className="flex items-center justify-end gap-1">
+                      <button type="button" onClick={() => openTagMembers(tag.id)} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white/90" aria-label={`View ${tag.name} members`} title="View members"><Eye className="size-4" /></button>
+                      {canUpdate && <button type="button" onClick={() => { setValue(tag.name); setEditingId(tag.id); }} className="rounded-md p-1.5 text-brand-500" aria-label={`Edit ${tag.name}`} title="Edit"><EditIcon className="size-4" /></button>}
+                      {canDelete && <button type="button" onClick={() => void deleteTag(tag.id).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to delete tag."))} className="rounded-md p-1.5 text-error-500" aria-label={`Delete ${tag.name}`} title="Delete"><TrashIcon className="size-4" /></button>}
+                    </div>
+                  </td>
+                </tr>)}
+                {!visibleTags.length && <tr><td colSpan={3} className="text-center text-gray-500">No tags found.</td></tr>}
+              </tbody>
+            </table>
           </div>
           {tags.length > 0 && (
             <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -227,21 +234,25 @@ export default function Tags() {
         </div>
       </section>
       {selectedTag && <div role="presentation" onMouseDown={() => setSelectedTagId(null)} className="fixed inset-0 z-50 grid place-items-center bg-gray-900/50 p-4">
-        <section role="dialog" aria-modal="true" aria-labelledby="tag-members-title" onMouseDown={(event) => event.stopPropagation()} className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-gray-800 dark:bg-gray-dark">
+        <section role="dialog" aria-modal="true" aria-labelledby="tag-members-title" onMouseDown={(event) => event.stopPropagation()} className="flex w-full max-w-6xl flex-col overflow-visible rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-gray-800 dark:bg-gray-dark">
         <header className="flex items-start justify-between gap-4 border-b border-gray-200 p-5 dark:border-gray-800">
           <div>
             <h3 id="tag-members-title" className="text-lg font-semibold text-gray-800 dark:text-white/90">{selectedTag.name} members</h3>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Search and filter people assigned to this tag, or find untagged people to add.</p>
           </div>
           <button type="button" onClick={() => setSelectedTagId(null)} aria-label="Close tag members" className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white/90"><X size={18} /></button>
         </header>
-        <div className="custom-scrollbar overflow-y-auto p-5">
+        <div className="p-5">
         <div className="grid gap-5 xl:grid-cols-2">
           <section className="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-gray-800">
             <div className="flex items-start justify-between gap-3">
               <div><h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">Tagged members</h4><p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{filteredAssignedMembers.length} of {assignedMembers.length} members</p></div>
               <span className="rounded-full bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-600 dark:bg-brand-500/10 dark:text-brand-400">{assignedMembers.length}</span>
             </div>
+            <label className="mt-3 flex w-fit items-center gap-2 text-sm text-gray-500 dark:text-gray-400">Show
+              <select value={entriesPerPage} onChange={(event) => { setEntriesPerPage(Number(event.target.value)); setMemberPage(1); setTagPage(1); }} className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300">
+                {[5, 10, 25].map((size) => <option key={size} value={size}>{size}</option>)}
+              </select> entries
+            </label>
             <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
               <label className="relative block">
                 <span className="sr-only">Search tagged members</span>
@@ -281,7 +292,7 @@ export default function Tags() {
                 <span className={selectedAddMember ? "truncate text-gray-800 dark:text-white/90" : "text-gray-500"}>{selectedAddMember ? `${selectedAddMember.name} · ${selectedAddMember.stage}` : "Select an untagged member"}</span>
                 <ChevronDown size={16} className={`shrink-0 transition-transform ${isMemberPickerOpen ? "rotate-180" : ""}`} />
               </button>
-              {isMemberPickerOpen && <div id="untagged-member-picker" role="dialog" aria-label="Search untagged members" className="absolute inset-x-0 top-full z-30 mt-2 rounded-xl border border-gray-200 bg-white p-3 shadow-xl dark:border-gray-700 dark:bg-gray-900">
+              {isMemberPickerOpen && <div id="untagged-member-picker" role="dialog" aria-label="Search untagged members" className="absolute inset-x-0 top-full z-[60] mt-2 max-h-[min(24rem,calc(90vh-18rem))] overflow-y-auto rounded-xl border border-gray-200 bg-white p-3 shadow-xl dark:border-gray-700 dark:bg-gray-900">
                 <label className="relative block">
                   <span className="sr-only">Search untagged members</span>
                   <Search size={16} aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" />
