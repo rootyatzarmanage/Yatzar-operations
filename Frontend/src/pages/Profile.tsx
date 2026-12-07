@@ -20,11 +20,11 @@ type ProfileForm = {
 };
 
 const inputClass =
-  "h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-700 outline-none transition placeholder:text-gray-400 focus:border-brand-400 focus:ring-2 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-white/5 dark:text-white/90";
+  "h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-700 outline-none transition placeholder:text-gray-400 focus:border-brand-400 focus:ring-2 focus:ring-brand-500/10 dark:border-[#292929] dark:bg-[#111] dark:text-white/90";
 const labelClass =
   "mb-1.5 block text-xs font-medium text-gray-700 dark:text-gray-300";
 const cardClass =
-  "rounded-lg border border-gray-200 bg-white p-4 shadow-theme-xs sm:p-5 dark:border-gray-800 dark:bg-gray-900";
+  "rounded-lg border border-gray-200 bg-white p-4 shadow-theme-xs sm:p-5 dark:border-[#292929] dark:bg-[#000]";
 
 function splitName(name: string | null | undefined) {
   const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
@@ -242,14 +242,14 @@ export default function Profile() {
               <label>
                 <span className={labelClass}>Mobile Number</span>
                 <div className="flex gap-2">
-                  <select aria-label="Country calling code" className="h-10 w-16 rounded-lg border border-gray-300 bg-white px-2 text-sm text-gray-700 outline-none dark:border-gray-700 dark:bg-white/5 dark:text-white/90"><option>+91</option></select>
+                  <select aria-label="Country calling code" className="h-10 w-16 rounded-lg border border-gray-300 bg-white px-2 text-sm text-gray-700 outline-none dark:border-[#292929] dark:bg-[#111] dark:text-white/90"><option>+91</option></select>
                   <input type="tel" value={form.mobile} onChange={(event) => updateField("mobile", event.target.value)} className={inputClass} placeholder="Enter mobile number" disabled={profileLoading || profileSaving} />
                 </div>
               </label>
             </div>
             <div className="mt-4 flex items-center justify-end gap-3">
               {profileNotice && <span className="text-xs text-green-600">{profileNotice}</span>}
-              <button type="submit" disabled={profileLoading || profileSaving || addressSaving} className="rounded-lg bg-[#465fff] px-3 py-2 text-xs font-medium text-white disabled:opacity-50">{profileSaving ? "Saving..." : " Save"}</button>
+              <button type="submit" disabled={profileLoading || profileSaving || addressSaving} className="rounded-lg bg-[#00a6f4] px-3 py-2 text-xs font-medium text-white disabled:opacity-50">{profileSaving ? "Saving..." : " Save"}</button>
             </div>
           </form>
         </section>
@@ -266,7 +266,7 @@ export default function Profile() {
               <label><span className={labelClass}>District</span><select value={form.district} onChange={(event) => updateField("district", event.target.value)} className={inputClass} disabled={profileLoading || addressSaving}><option>Coimbatore</option><option>Chennai</option><option>Madurai</option></select></label>
               <label><span className={labelClass}>Pin code</span><input value={form.pincode} onChange={(event) => updateField("pincode", event.target.value)} className={inputClass} placeholder="e.g. 641006" disabled={profileLoading || addressSaving} /></label>
             </div>
-            <div className="mt-4 flex justify-end gap-3">{addressNotice && <span className="text-xs text-green-600">{addressNotice}</span>}<button type="submit" disabled={profileLoading || profileSaving || addressSaving} className="rounded-lg bg-[#465fff] px-3 py-2 text-xs font-medium text-white disabled:opacity-50">{addressSaving ? "Saving..." : " Save"}</button></div>
+            <div className="mt-4 flex justify-end gap-3">{addressNotice && <span className="text-xs text-green-600">{addressNotice}</span>}<button type="submit" disabled={profileLoading || profileSaving || addressSaving} className="rounded-lg bg-[#00a6f4] px-3 py-2 text-xs font-medium text-white disabled:opacity-50">{addressSaving ? "Saving..." : " Save"}</button></div>
           </form>
         </section>
 
@@ -284,7 +284,7 @@ export default function Profile() {
       </div>
       {showPasswordDialog && (
         <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/50 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !passwordSaving) setShowPasswordDialog(false); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="change-password-title" className="w-full max-w-lg rounded-xl border border-gray-200 bg-white p-5 shadow-xl dark:border-gray-700 dark:bg-gray-900">
+          <section role="dialog" aria-modal="true" aria-labelledby="change-password-title" className="w-full max-w-lg rounded-xl border border-gray-200 bg-white p-5 shadow-xl dark:border-[#292929] dark:bg-[#000]">
             <h2 id="change-password-title" className="mb-4 text-base font-semibold text-gray-900 dark:text-white">Change Password</h2>
             <form onSubmit={changePassword} className="space-y-3">
             <label className="block"><span className={labelClass}>Current password</span><input type="password" autoComplete="current-password" required maxLength={128} value={passwordForm.current_password} onChange={(event) => setPasswordForm((current) => ({ ...current, current_password: event.target.value }))} className={inputClass} /></label>

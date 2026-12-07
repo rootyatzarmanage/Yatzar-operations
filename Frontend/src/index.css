@@ -255,6 +255,86 @@ main table tbody td {
   padding: 0 12px;
 }
 
+/* Keep the dark palette close to the document workspace reference. */
+.dark body {
+  background-color: #000;
+  color: #e5e7eb;
+}
+
+.dark .app-sidebar {
+  border-color: #292929;
+  background-color: #1c1c1c;
+}
+
+.dark header.sticky {
+  border-color: #292929;
+  background-color: #111;
+}
+
+.dark main section.rounded-2xl {
+  border-color: #292929;
+  background-color: #000;
+}
+
+.dark main section.rounded-2xl input[type="search"] {
+  border-color: #292929;
+  background-color: #111;
+}
+
+.dark main [class~="dark:bg-gray-dark"] {
+  background-color: #000;
+}
+
+.dark main [class~="dark:border-gray-800"] {
+  border-color: #292929;
+}
+
+.dark main h1,
+.dark main h2:not(.page-heading),
+.dark main h3,
+.dark main .page-heading {
+  color: #f3f4f6;
+}
+
+.dark main h1 + p,
+.dark main h2 + p,
+.dark main h3 + p {
+  color: #9ca3af;
+}
+
+.dark main table {
+  border-color: #292929;
+  background-color: #000;
+}
+
+.dark main table th,
+.dark main table td {
+  border-color: #292929;
+}
+
+.dark main table thead th {
+  background-color: #0d0d0d;
+  color: #f3f4f6;
+}
+
+.dark main table tbody td {
+  color: #d1d5db;
+}
+
+.dark [role="tablist"] {
+  border-bottom-color: #292929;
+}
+
+.dark [role="tablist"] [role="tab"],
+.dark [role="tablist"] > .app-tab {
+  color: #9ca3af;
+}
+
+.dark .app-tab-count {
+  background-color: #262626;
+  color: #d1d5db;
+}
+
 [role="tablist"] {
   align-items: stretch;
   gap: 24px;
@@ -323,6 +403,13 @@ aside .menu-dropdown-item-inactive {
   color: #1d2939;
 }
 
+.dark aside .menu-item-active,
+.dark aside .menu-item-inactive,
+.dark aside .menu-dropdown-item-active,
+.dark aside .menu-dropdown-item-inactive {
+  color: #d1d5db;
+}
+
 .app-sidebar .menu-item {
   min-height: 36px;
   border-radius: 6px;
@@ -364,9 +451,21 @@ aside .menu-dropdown-item-inactive {
   color: #00a6f4;
 }
 
+.dark .app-sidebar .menu-item-active,
+.dark .app-sidebar .menu-dropdown-item-active {
+  background: #153d54;
+  color: #00b7ff;
+}
+
 .app-sidebar .menu-item-inactive:hover,
 .app-sidebar .menu-dropdown-item-inactive:hover {
   background: #f3f7fa;
+}
+
+.dark .app-sidebar .menu-item-inactive:hover,
+.dark .app-sidebar .menu-dropdown-item-inactive:hover {
+  background: #292929;
+  color: #f3f4f6;
 }
 
 .app-sidebar .sidebar-section-label {

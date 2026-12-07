@@ -571,7 +571,7 @@ const AppSidebar: React.FC = () => {
                     }}
                     title="Back to Workspace"
                     className={cn(
-                      "flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-brand-500 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-500/10",
+                      "flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[#00a6f4] hover:bg-[#e0f5ff] dark:text-[#00a6f4] dark:hover:bg-[#00a6f4]/10",
                       !sidebarContentVisible && "xl:justify-center",
                     )}
                   >
@@ -579,7 +579,7 @@ const AppSidebar: React.FC = () => {
                     {sidebarContentVisible && "Back to Workspace"}
                   </button>
                   {sidebarContentVisible && (
-                    <div className="flex items-center gap-2 rounded-lg bg-brand-50 px-3 py-2 text-sm font-semibold tracking-wide text-brand-500 uppercase dark:bg-white/5 dark:text-brand-400">
+                    <div className="flex items-center gap-2 rounded-lg bg-[#e0f5ff] px-3 py-2 text-sm font-semibold tracking-wide text-[#00a6f4] uppercase dark:bg-[#00a6f4]/10 dark:text-[#00a6f4]">
                       <WorkspaceIcon className="size-5 shrink-0" />
                       <span className="truncate">{activeWorkspace.name}</span>
                     </div>
