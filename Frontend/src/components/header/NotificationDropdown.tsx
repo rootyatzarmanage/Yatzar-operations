@@ -47,7 +47,7 @@ export default function NotificationDropdown() {
   return (
     <div className="relative">
       <button
-        className="dropdown-toggle relative flex h-11 w-11 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white"
+        className="dropdown-toggle relative flex h-11 w-11 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:border-gray-800 dark:bg-[#000000] dark:text-gray-400 dark:hover:text-white"
         onClick={handleClick}
         aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
       >
@@ -75,7 +75,7 @@ export default function NotificationDropdown() {
       <Dropdown
         isOpen={isOpen}
         onClose={closeDropdown}
-        className="absolute -inset-s-13.5 mt-4.25 flex h-auto min-w-[280px] sm:w-87.5 flex-col rounded-2xl border border-gray-200 bg-white p-4 shadow-theme-lg xl:inset-s-auto xl:inset-e-0 dark:border-gray-800 dark:bg-gray-dark"
+        className="absolute -inset-s-13.5 mt-4.25 flex h-auto min-w-[280px] sm:w-87.5 flex-col rounded-2xl border border-gray-200 bg-white p-4 shadow-theme-lg xl:inset-s-auto xl:inset-e-0 dark:border-gray-800 dark:bg-[#000000]"
       >
         <div className="mb-3 flex items-center justify-between border-b border-gray-100 pb-3 dark:border-gray-700">
           <h5 className="text-base font-semibold text-gray-800 dark:text-gray-200">

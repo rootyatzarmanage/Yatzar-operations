@@ -1199,7 +1199,7 @@ const handleBulkTag = async () => {
                   setEntriesPerPage(Number(event.target.value));
                   setPage(1);
                 }}
-                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300 dark:bg-gray-dark"
+                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-[#303030] dark:bg-[#1f1f1f] dark:text-gray-300"
               >
                 {[5, 10, 25, 50].map((size) => (
                   <option key={size} value={size}>

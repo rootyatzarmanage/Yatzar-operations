@@ -608,7 +608,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
           <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
             <div className="flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">Show
-                <select value={entriesPerPage} onChange={(e) => { setEntriesPerPage(Number(e.target.value)); setPage(1); setCompletedPage(1); }} className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300">
+                <select value={entriesPerPage} onChange={(e) => { setEntriesPerPage(Number(e.target.value)); setPage(1); setCompletedPage(1); }} className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-[#303030] dark:bg-[#1f1f1f] dark:text-gray-300">
                   {[5, 10, 25, 50].map((n) => <option key={n} value={n}>{n}</option>)}
                 </select> entries
               </label>
@@ -723,7 +723,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                             className={`min-h-36 rounded-[6px] border border-[#e5e5e5] bg-white px-2.5 pt-1.5 pb-0.5 font-inter text-[11px] leading-4 text-black transition-opacity dark:border-[#303030] dark:bg-[#1a1a1a] dark:text-gray-100 ${canMove ? "cursor-grab active:cursor-grabbing" : ""} ${draggedTaskId === task.id ? "opacity-40" : ""}`}
                           >
                             <div className="flex items-start justify-between gap-2">
-                              <h4 title={task.subject} className="line-clamp-2 min-w-0 text-[22px] leading-[26px] font-medium wrap-anywhere">{task.subject}</h4>
+                              <h4 title={task.subject} className="min-w-0 truncate text-[22px] leading-[26px] font-medium">{task.subject}</h4>
                               {priority && (
                                 <span className={`mt-0.5 inline-flex h-[19px] shrink-0 items-center rounded-[5px] px-2.5 text-[8px] leading-none text-white ${priority.color}`}>
                                   {priority.label}
@@ -1225,7 +1225,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
               <section><h4 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Replies</h4><div className="min-h-14 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950">{detailsTask.reply ? <article className="text-sm"><p>{detailsTask.reply}</p><p className="mt-2 text-xs text-gray-500">{detailsTask.replyBy || "Workspace member"}{detailsTask.replyAt ? ` · ${new Date(detailsTask.replyAt).toLocaleString()}` : ""}</p></article> : <p className="text-sm text-gray-500">No reply yet.</p>}</div></section>
               {detailsTask.assignedToId === user?.id && detailsTask.ownerId !== user?.id && <div className="space-y-3"><label className={labelClass}>Update status</label><select value={detailsTask.status} onChange={(event) => setDetailsTask({ ...detailsTask, status: event.target.value as TaskStatus })} className={inputClass}>{statuses.map((status) => <option key={status}>{status}</option>)}</select><label className={labelClass} htmlFor="task-reply">Reply</label><textarea id="task-reply" value={replyDraft} onChange={(event) => setReplyDraft(event.target.value)} maxLength={10000} rows={3} className={inputClass} placeholder="Add a reply for the task owner" /><button type="button" onClick={() => void saveAssigneeUpdate()} className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white">Save update</button></div>}
             </div>
-            {(canEditTask(detailsTask) || (detailsTask.status !== "Completed" && detailsTask.assignedToId === user?.id)) && <footer className="flex justify-end gap-3 border-t border-gray-200 p-4 dark:border-gray-700">{detailsTask.status !== "Completed" && (canEditTask(detailsTask) || detailsTask.assignedToId === user?.id) && <button type="button" onClick={() => setCompleteId(detailsTask.id)} className="rounded-lg border border-emerald-200 px-5 py-2.5 text-sm text-emerald-700">Mark as completed</button>}{canEditTask(detailsTask) && <button type="button" onClick={() => { const selected = detailsTask; setDetailsTask(null); openEdit(selected); }} className="rounded-lg bg-[#00a6f4] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#008ecf]">Edit</button>}</footer>}
+            {(canEditTask(detailsTask) || (detailsTask.status !== "Completed" && detailsTask.assignedToId === user?.id)) && <footer className="flex justify-end gap-3 border-t border-gray-200 p-4 dark:border-gray-700">{detailsTask.status !== "Completed" && (canEditTask(detailsTask) || detailsTask.assignedToId === user?.id) && <button type="button" onClick={() => setCompleteId(detailsTask.id)} className="rounded-lg border border-emerald-200 px-5 py-2.5 text-sm text-emerald-700 dark:bg-emerald-700 dark:text-white">Mark as completed</button>}{canEditTask(detailsTask) && <button type="button" onClick={() => { const selected = detailsTask; setDetailsTask(null); openEdit(selected); }} className="rounded-lg bg-[#00a6f4] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#008ecf]">Edit</button>}</footer>}
           </div>
         </div>
       )}

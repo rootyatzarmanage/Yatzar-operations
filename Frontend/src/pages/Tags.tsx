@@ -189,7 +189,7 @@ export default function Tags() {
           </form>}
           <div className="mt-5 flex items-center justify-between border-b border-gray-100 pb-3 dark:border-gray-800">
             <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">Show
-              <select value={entriesPerPage} onChange={(event) => { setEntriesPerPage(Number(event.target.value)); setTagPage(1); setMemberPage(1); }} className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-700 dark:bg-[#000] dark:text-gray-300">
+              <select value={entriesPerPage} onChange={(event) => { setEntriesPerPage(Number(event.target.value)); setTagPage(1); setMemberPage(1); }} className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-[#303030] dark:bg-[#1f1f1f] dark:text-gray-300">
                 {[5, 10, 25].map((size) => <option key={size} value={size}>{size}</option>)}
               </select> entries
             </label>
@@ -256,7 +256,7 @@ export default function Tags() {
               <span className="rounded-full bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-600 dark:bg-brand-500/10 dark:text-brand-400">{assignedMembers.length}</span>
             </div>
             <label className="mt-3 flex w-fit items-center gap-2 text-sm text-gray-500 dark:text-gray-400">Show
-              <select value={entriesPerPage} onChange={(event) => { setEntriesPerPage(Number(event.target.value)); setMemberPage(1); setTagPage(1); }} className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-700 dark:bg-[#000] dark:text-gray-300">
+              <select value={entriesPerPage} onChange={(event) => { setEntriesPerPage(Number(event.target.value)); setMemberPage(1); setTagPage(1); }} className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-[#303030] dark:bg-[#1f1f1f] dark:text-gray-300">
                 {[5, 10, 25].map((size) => <option key={size} value={size}>{size}</option>)}
               </select> entries
             </label>
