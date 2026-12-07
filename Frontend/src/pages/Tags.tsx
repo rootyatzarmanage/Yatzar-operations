@@ -189,31 +189,38 @@ export default function Tags() {
           </form>}
           <div className="mt-5 flex items-center justify-between border-b border-gray-100 pb-3 dark:border-gray-800">
             <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">Show
-              <select value={entriesPerPage} onChange={(event) => { setEntriesPerPage(Number(event.target.value)); setTagPage(1); setMemberPage(1); }} className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300">
+              <select value={entriesPerPage} onChange={(event) => { setEntriesPerPage(Number(event.target.value)); setTagPage(1); setMemberPage(1); }} className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-700 dark:bg-[#000] dark:text-gray-300">
                 {[5, 10, 25].map((size) => <option key={size} value={size}>{size}</option>)}
               </select> entries
             </label>
           </div>
-          <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800">
-            <table className="w-full min-w-[520px] text-start">
-              <thead><tr><th>Tag</th><th>Status</th><th className="text-end">Actions</th></tr></thead>
-              <tbody>
-                {visibleTags.map((tag) => <tr key={tag.id}>
-                  <td>{tag.name}</td>
-                  <td>
-                    {canUpdate ? <button type="button" onClick={() => void updateTag(tag.id, { status: tag.status === 1 ? 0 : 1 }).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to update tag."))} className={`rounded-full px-2.5 py-1 text-xs ${tag.status === 1 ? "bg-success-50 text-success-600" : "bg-gray-100 text-gray-500"}`}>{tag.status === 1 ? "Active" : "Inactive"}</button> : <span>{tag.status === 1 ? "Active" : "Inactive"}</span>}
-                  </td>
-                  <td className="text-end">
-                    <div className="flex items-center justify-end gap-1">
-                      <button type="button" onClick={() => openTagMembers(tag.id)} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white/90" aria-label={`View ${tag.name} members`} title="View members"><Eye className="size-4" /></button>
-                      {canUpdate && <button type="button" onClick={() => { setValue(tag.name); setEditingId(tag.id); }} className="rounded-md p-1.5 text-brand-500" aria-label={`Edit ${tag.name}`} title="Edit"><EditIcon className="size-4" /></button>}
-                      {canDelete && <button type="button" onClick={() => void deleteTag(tag.id).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to delete tag."))} className="rounded-md p-1.5 text-error-500" aria-label={`Delete ${tag.name}`} title="Delete"><TrashIcon className="size-4" /></button>}
+          <div role="list" aria-label="Workspace tags" className="space-y-3">
+            {visibleTags.map((tag) => {
+              const statusLabel = tag.status === 1 ? "Active" : "Inactive";
+              const statusClasses = tag.status === 1
+                ? "bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-400"
+                : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300";
+              return (
+                <article key={tag.id} role="listitem" className="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800 dark:bg-[#000]">
+                  <div className="min-w-0">
+                    <h4 className="truncate text-sm font-semibold text-gray-800 dark:text-white/90">{tag.name}</h4>
+                    <div className="mt-2">
+                      {canUpdate ? (
+                        <button type="button" onClick={() => void updateTag(tag.id, { status: tag.status === 1 ? 0 : 1 }).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to update tag."))} className={`rounded-full px-2.5 py-1 text-xs font-medium ${statusClasses}`}>{statusLabel}</button>
+                      ) : (
+                        <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${statusClasses}`}>{statusLabel}</span>
+                      )}
                     </div>
-                  </td>
-                </tr>)}
-                {!visibleTags.length && <tr><td colSpan={3} className="text-center text-gray-500">No tags found.</td></tr>}
-              </tbody>
-            </table>
+                  </div>
+                  <div className="flex items-center gap-1 sm:shrink-0">
+                    <button type="button" onClick={() => openTagMembers(tag.id)} className="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white/90" aria-label={`View ${tag.name} members`} title="View members"><Eye className="size-4" /></button>
+                    {canUpdate && <button type="button" onClick={() => { setValue(tag.name); setEditingId(tag.id); }} className="rounded-md p-2 text-brand-500 hover:bg-brand-50 dark:hover:bg-brand-500/10" aria-label={`Edit ${tag.name}`} title="Edit"><EditIcon className="size-4" /></button>}
+                    {canDelete && <button type="button" onClick={() => void deleteTag(tag.id).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to delete tag."))} className="rounded-md p-2 text-error-500 hover:bg-error-50 dark:hover:bg-error-500/10" aria-label={`Delete ${tag.name}`} title="Delete"><TrashIcon className="size-4" /></button>}
+                  </div>
+                </article>
+              );
+            })}
+            {!visibleTags.length && <p className="rounded-xl border border-gray-200 px-4 py-8 text-center text-sm text-gray-500 dark:border-gray-800 dark:text-gray-400">No tags found.</p>}
           </div>
           {tags.length > 0 && (
             <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -233,7 +240,7 @@ export default function Tags() {
           )}
         </div>
       </section>
-      {selectedTag && <div role="presentation" onMouseDown={() => setSelectedTagId(null)} className="fixed inset-0 z-50 grid place-items-center bg-gray-900/50 p-4">
+      {selectedTag && <div role="presentation" onMouseDown={() => setSelectedTagId(null)} className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4">
         <section role="dialog" aria-modal="true" aria-labelledby="tag-members-title" onMouseDown={(event) => event.stopPropagation()} className="flex w-full max-w-6xl flex-col overflow-visible rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-gray-800 dark:bg-gray-dark">
         <header className="flex items-start justify-between gap-4 border-b border-gray-200 p-5 dark:border-gray-800">
           <div>
@@ -249,7 +256,7 @@ export default function Tags() {
               <span className="rounded-full bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-600 dark:bg-brand-500/10 dark:text-brand-400">{assignedMembers.length}</span>
             </div>
             <label className="mt-3 flex w-fit items-center gap-2 text-sm text-gray-500 dark:text-gray-400">Show
-              <select value={entriesPerPage} onChange={(event) => { setEntriesPerPage(Number(event.target.value)); setMemberPage(1); setTagPage(1); }} className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300">
+              <select value={entriesPerPage} onChange={(event) => { setEntriesPerPage(Number(event.target.value)); setMemberPage(1); setTagPage(1); }} className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-700 dark:bg-[#000] dark:text-gray-300">
                 {[5, 10, 25].map((size) => <option key={size} value={size}>{size}</option>)}
               </select> entries
             </label>
@@ -260,7 +267,7 @@ export default function Tags() {
                 <input value={memberSearch} onChange={(event) => { setMemberSearch(event.target.value); setMemberPage(1); }} placeholder="Search name or email" className="h-10 w-full rounded-lg border border-gray-200 bg-transparent ps-9 pe-3 text-sm text-gray-800 outline-none focus:border-brand-300 dark:border-gray-700 dark:text-white/90" />
               </label>
               <label className="sr-only" htmlFor="tagged-member-stage">Filter tagged members by type</label>
-              <select id="tagged-member-stage" value={memberStageFilter} onChange={(event) => { setMemberStageFilter(event.target.value as MemberStageFilter); setMemberPage(1); }} className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+              <select id="tagged-member-stage" value={memberStageFilter} onChange={(event) => { setMemberStageFilter(event.target.value as MemberStageFilter); setMemberPage(1); }} className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 dark:border-gray-700 dark:bg-[#000] dark:text-gray-300">
                 {memberStageFilters.map((filter) => <option key={filter.value} value={filter.value}>{filter.label}</option>)}
               </select>
             </div>
@@ -288,18 +295,18 @@ export default function Tags() {
               <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600 dark:bg-white/5 dark:text-gray-300">{untaggedMembers.length}</span>
             </div>
             <div ref={memberPickerRef} className="relative mt-4">
-              <button type="button" aria-haspopup="dialog" aria-expanded={isMemberPickerOpen} aria-controls="untagged-member-picker" onClick={() => setIsMemberPickerOpen((open) => !open)} className="flex h-11 w-full items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3 text-left text-sm text-gray-700 hover:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+              <button type="button" aria-haspopup="dialog" aria-expanded={isMemberPickerOpen} aria-controls="untagged-member-picker" onClick={() => setIsMemberPickerOpen((open) => !open)} className="flex h-11 w-full items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3 text-left text-sm text-gray-700 hover:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-[#000] dark:text-gray-300">
                 <span className={selectedAddMember ? "truncate text-gray-800 dark:text-white/90" : "text-gray-500"}>{selectedAddMember ? `${selectedAddMember.name} · ${selectedAddMember.stage}` : "Select an untagged member"}</span>
                 <ChevronDown size={16} className={`shrink-0 transition-transform ${isMemberPickerOpen ? "rotate-180" : ""}`} />
               </button>
-              {isMemberPickerOpen && <div id="untagged-member-picker" role="dialog" aria-label="Search untagged members" className="absolute inset-x-0 top-full z-[60] mt-2 max-h-[min(24rem,calc(90vh-18rem))] overflow-y-auto rounded-xl border border-gray-200 bg-white p-3 shadow-xl dark:border-gray-700 dark:bg-gray-900">
+              {isMemberPickerOpen && <div id="untagged-member-picker" role="dialog" aria-label="Search untagged members" className="absolute inset-x-0 top-full z-[60] mt-2 max-h-[min(24rem,calc(90vh-18rem))] overflow-y-auto rounded-xl border border-gray-200 bg-white p-3 shadow-xl dark:border-gray-700 dark:bg-[#000]">
                 <label className="relative block">
                   <span className="sr-only">Search untagged members</span>
                   <Search size={16} aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" />
                   <input autoFocus value={untaggedSearch} onChange={(event) => setUntaggedSearch(event.target.value)} placeholder="Search name or email" className="h-10 w-full rounded-lg border border-gray-200 bg-transparent ps-9 pe-3 text-sm text-gray-800 outline-none focus:border-brand-300 dark:border-gray-700 dark:text-white/90" />
                 </label>
                 <label className="sr-only" htmlFor="untagged-member-stage">Filter untagged members by type</label>
-                <select id="untagged-member-stage" value={untaggedStageFilter} onChange={(event) => setUntaggedStageFilter(event.target.value as MemberStageFilter)} className="mt-2 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+                <select id="untagged-member-stage" value={untaggedStageFilter} onChange={(event) => setUntaggedStageFilter(event.target.value as MemberStageFilter)} className="mt-2 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 dark:border-gray-700 dark:bg-[#000] dark:text-gray-300">
                   {memberStageFilters.map((filter) => <option key={filter.value} value={filter.value}>{filter.label}</option>)}
                 </select>
                 <div role="listbox" aria-label="Untagged members" className="custom-scrollbar mt-2 max-h-60 overflow-y-auto overscroll-contain rounded-lg border border-gray-100 dark:border-gray-800">
