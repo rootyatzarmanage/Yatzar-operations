@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type React from "react";
 import { Navigate, useLocation, useNavigate } from "react-router";
 import PageMeta from "@/components/common/PageMeta";
 import { useAuth } from "@/context/AuthContext";
+import { useTheme } from "@/context/ThemeContext";
 
 // TODO: point this at your real contact (mailto: or internal route)
 const CONTACT_HREF = "#";
+const LOGIN_ANIMATION_QUERY = "(min-width: 900px) and (prefers-reduced-motion: no-preference)";
 
 const styles = `
 .lg-root {
@@ -96,16 +98,18 @@ const styles = `
   pointer-events: none;
   background: var(--panel-art) left bottom / var(--panel-art-width) var(--panel-art-height) no-repeat;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .lg-panel::before {
-    /* Leave room for the glide without exposing a gap at the left edge. */
-    left: -20px;
-    animation: login-glow-glide 9s ease-in-out infinite alternate;
-  }
-  @keyframes login-glow-glide {
-    from { transform: translateX(0); }
-    to { transform: translateX(20px); }
-  }
+.lg-panel-motion {
+  position: absolute;
+  z-index: -1;
+  bottom: 0;
+  left: 0;
+  width: 95.12%;
+  height: 59.375%;
+  object-fit: fill;
+  pointer-events: none;
+  mask-image: linear-gradient(to bottom, transparent, #000 12%),
+    linear-gradient(to left, transparent, #000 6%);
+  mask-composite: intersect;
 }
 .lg-root .lg-headline {
   margin: 0;
@@ -227,6 +231,7 @@ const styles = `
 
 export default function Login() {
   const { user, isLoading, signIn } = useAuth();
+  const { theme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
   const [identifier, setIdentifier] = useState("");
@@ -234,7 +239,16 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [playPanelAnimation, setPlayPanelAnimation] = useState(false);
   const destination = (location.state as { from?: string } | null)?.from ?? "/workspace";
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia(LOGIN_ANIMATION_QUERY);
+    const updateAnimationPreference = () => setPlayPanelAnimation(mediaQuery.matches);
+    updateAnimationPreference();
+    mediaQuery.addEventListener("change", updateAnimationPreference);
+    return () => mediaQuery.removeEventListener("change", updateAnimationPreference);
+  }, []);
 
   if (isLoading) return null;
   if (user) return <Navigate to={destination} replace />;
@@ -260,6 +274,20 @@ export default function Login() {
       <main className="lg-root">
         {/* Left: brand panel (black in light theme, white in dark theme) */}
         <section className="lg-panel">
+          {playPanelAnimation && (
+            <video
+              key={theme}
+              className="lg-panel-motion"
+              src={theme === "dark"
+                ? "/images/shape/login-glow-dark.mp4"
+                : "/images/shape/login-glow.mp4"}
+              autoPlay
+              loop
+              muted
+              playsInline
+              aria-hidden="true"
+            />
+          )}
           <h2 className="lg-headline">
             Everything in Sync.<br />
             Every Process in<br />
