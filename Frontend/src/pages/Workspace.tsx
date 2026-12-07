@@ -661,7 +661,7 @@ export default function Workspace() {
                   setEntriesPerPage(Number(event.target.value));
                   setPage(1);
                 }}
-                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-[#303030] dark:bg-[#1f1f1f] dark:text-gray-300"
               >
                 {[5, 10, 25].map((size) => <option key={size} value={size}>{size}</option>)}
               </select>
@@ -710,7 +710,7 @@ export default function Workspace() {
                   type="button"
                   onClick={clearSelection}
                   disabled={isSaving}
-                  className="h-10 rounded-lg border border-gray-200 bg-white px-4 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                  className="h-10 rounded-lg border border-gray-200 bg-white px-4 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-[#000000] dark:text-gray-200"
                 >
                   Clear selection
                 </button>
@@ -758,7 +758,7 @@ export default function Workspace() {
                       }}
                       onChange={toggleSelectAll}
                       disabled={filteredWorkspaces.length === 0}
-                      className="size-4 rounded accent-brand-500"
+                      className="size-4 rounded accent-brand-500 dark:accent-[#00a6f4]"
                       aria-label="Select all workspaces"
                     />
                     Select all
@@ -800,7 +800,7 @@ export default function Workspace() {
                                 type="checkbox"
                                 checked={isSelected}
                                 onChange={() => toggleSelected(workspace.id)}
-                                className="size-4 rounded accent-brand-500"
+                                className="size-4 rounded accent-brand-500 dark:accent-[#00a6f4]"
                                 aria-label={`Select ${workspace.name}`}
                               />
                             </label>
@@ -819,7 +819,6 @@ export default function Workspace() {
                               </button>
                               {workspaceMenuId === workspace.id && (
                                 <div role="menu" className="absolute top-full right-0 z-30 mt-1 w-32 rounded-md border border-gray-200 bg-white p-1 shadow-lg dark:border-[#383838] dark:bg-[#111]">
-                                  <button type="button" role="menuitem" onClick={() => { setWorkspaceMenuId(null); openWorkspace(workspace); }} className="w-full rounded px-2.5 py-1.5 text-left text-xs text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-[#292929]">Open</button>
                                   {canUpdate && <button type="button" role="menuitem" onClick={() => { setWorkspaceMenuId(null); handleEdit(workspace); }} className="w-full rounded px-2.5 py-1.5 text-left text-xs text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-[#292929]">Edit</button>}
                                   {canDelete && <button type="button" role="menuitem" onClick={() => { setWorkspaceMenuId(null); handleDelete(workspace.id); }} className="w-full rounded px-2.5 py-1.5 text-left text-xs text-error-600 hover:bg-error-50 dark:text-error-400 dark:hover:bg-red-500/15">Delete</button>}
                                 </div>

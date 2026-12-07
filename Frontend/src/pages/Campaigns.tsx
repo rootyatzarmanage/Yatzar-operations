@@ -320,7 +320,7 @@ export default function Campaign() {
                 setPerPage(Number(e.target.value));
                 setPage(1);
               }}
-              className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 outline-none dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-300"
+              className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 outline-none dark:border-[#303030] dark:bg-[#1f1f1f] dark:text-gray-300"
             >
               <option value="5">5</option>
               <option value="10">10</option>
