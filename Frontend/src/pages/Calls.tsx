@@ -19,7 +19,7 @@ import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { useClickOutside } from "@/hooks/useClickOutside";
-import { ChevronDown, Eye, Pencil } from "lucide-react";
+import { ChevronDown, Eye, X } from "lucide-react";
 
 type CallType = "Outbound" | "Inbound" | "Missed";
 type CallStatus = "Completed" | "Scheduled" | "Missed";
@@ -569,10 +569,10 @@ export default function Calls({ embed }: EmbedProps = {}) {
                         <button type="button" onClick={() => setSelectedCall(call)} title="View call" aria-label={`View ${call.subject}`} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">
                           <Eye size={16} />
                         </button>
-                        {canEditCall(call) && <button type="button" onClick={() => openEdit(call)} title="Edit" aria-label="Edit" className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50">
+                        {canEditCall(call) && <button type="button" onClick={() => openEdit(call)} title="Edit" aria-label="Edit" className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 dark:hover:bg-[#1b2740] dark:hover:text-[#9bb4ff]">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17l-1 3Z" /><path d="m13.5 6.5 4 4" /></svg>
                         </button>}
-                        {canDeleteCall(call) && <button type="button" onClick={() => setDeleteId(call.id)} title="Delete" aria-label="Delete" className="rounded-md p-1.5 text-error-500 hover:bg-error-50">
+                        {canDeleteCall(call) && <button type="button" onClick={() => setDeleteId(call.id)} title="Delete" aria-label="Delete" className="rounded-md p-1.5 text-error-500 transition-colors hover:bg-error-50 dark:hover:bg-red-500/15 dark:hover:text-red-300">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 7h16" /><path d="M9 7V4h6v3" /><path d="M7 7l1 12h8l1-12" /><path d="M10 11v5M14 11v5" /></svg>
                         </button>}
                       </div>
@@ -870,8 +870,8 @@ export default function Calls({ embed }: EmbedProps = {}) {
 
       {selectedCall && (
         <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-gray-900/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedCall(null); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="call-details-title" className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900">
-            <header className="flex items-center justify-between border-b border-gray-200 p-6 dark:border-gray-700"><div><h2 id="call-details-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">Call details</h2><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{selectedCall.subject}</p></div>{canEditCall(selectedCall) && <button type="button" aria-label="Edit call" title="Edit call" onClick={() => { const call = selectedCall; setSelectedCall(null); openEdit(call); }} className="rounded-lg border border-gray-200 p-2 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/10"><Pencil size={18} /></button>}</header>
+          <section role="dialog" aria-modal="true" aria-labelledby="call-details-title" className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl dark:border-[#292929] dark:bg-[#000]">
+            <header className="flex items-center justify-between border-b border-gray-200 p-6 dark:border-gray-700"><div><h2 id="call-details-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">Call details</h2><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{selectedCall.subject}</p></div><button type="button" aria-label="Close call details" title="Close" onClick={() => setSelectedCall(null)} className="rounded-lg border border-gray-200 p-2 text-gray-600 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-gray-700 dark:text-gray-300 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"><X size={18} /></button></header>
             <div className="space-y-6 overflow-y-auto p-6"><section><h3 className="mb-4 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Information</h3><div className="grid gap-4 sm:grid-cols-2">
               {[["Subject", selectedCall.subject], ["Call type", selectedCall.callType], ["Status", selectedCall.status], ["Call time", formatDateTime(selectedCall.startTime)], ["Duration", formatDuration(selectedCall.durationSeconds)], ["Contact", selectedCall.contactName || "—"], ["Purpose", selectedCall.purpose], ["Follow-up time", selectedCall.followUpAt ? formatDateTime(selectedCall.followUpAt) : "—"], ["Account", selectedCall.account || "—"], ["Call owner", selectedCall.owner || "—"], ["Assigned to", selectedCall.assignedTo || "—"]].map(([label, value]) => <div key={label}><span className="mb-1.5 block text-xs font-medium text-gray-500 dark:text-gray-400">{label}</span><div className="min-h-11 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{value}</div></div>)}
               <div><span className="mb-1.5 block text-xs font-medium text-gray-500 dark:text-gray-400">Calendar date</span><div className="min-h-11 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{formatDateTime(selectedCall.startTime)}</div></div>
@@ -879,7 +879,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
             <section><h3 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Description / notes</h3><div className="min-h-20 whitespace-pre-wrap rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm leading-6 text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{selectedCall.agenda ? `${selectedCall.agenda}\n\n` : ""}{selectedCall.description || "—"}</div></section>
             {selectedCall.voiceRecording && <section><h3 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Recording</h3><div className="min-h-11 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm dark:border-gray-700 dark:bg-gray-950"><a href={selectedCall.voiceRecording} target="_blank" rel="noreferrer" className="text-brand-500 underline">Open recording</a></div></section>}
             </div>
-            <footer className="flex justify-end border-t border-gray-200 p-4 dark:border-gray-700"><button type="button" onClick={() => setSelectedCall(null)} className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">Close</button></footer>
+            {canEditCall(selectedCall) && <footer className="flex justify-end border-t border-gray-200 p-4 dark:border-gray-700"><button type="button" onClick={() => { const call = selectedCall; setSelectedCall(null); openEdit(call); }} className="rounded-lg bg-[#00a6f4] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#008ecf]">Edit</button></footer>}
           </section>
         </div>
       )}

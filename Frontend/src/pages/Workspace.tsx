@@ -25,6 +25,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
+import { MoreVertical } from "lucide-react";
 
 type WorkspaceItem = BaseWorkspace;
 
@@ -160,6 +161,7 @@ export default function Workspace() {
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [removeImage, setRemoveImage] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [workspaceMenuId, setWorkspaceMenuId] = useState<string | null>(null);
   const [formError, setFormError] = useState("");
   const [apiError, setApiError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -769,15 +771,15 @@ export default function Workspace() {
                     return (
                       <article
                         key={workspace.id}
-                        onClick={() => openWorkspace(workspace)}
-                        title={`Open ${workspace.name}`}
-                        className={`group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border bg-white shadow-theme-xs transition hover:border-brand-500 hover:shadow-theme-md dark:bg-[#1f1f1f] dark:hover:border-[#00a6f4] ${
+                        onClick={() => { setWorkspaceMenuId(null); openWorkspace(workspace); }}
+                        aria-label={`Open workspace ${workspace.name}`}
+                        className={`group relative flex cursor-pointer flex-col overflow-hidden rounded-lg border bg-white shadow-theme-xs transition hover:border-brand-500 hover:shadow-theme-md dark:bg-[#1f1f1f] dark:hover:border-[#00a6f4] ${
                           isSelected
-                            ? "border-brand-500 ring-2 ring-brand-500/30"
+                            ? "border-[#00a6f4] ring-2 ring-[#00a6f4]/25"
                             : "border-gray-200 dark:border-[#303030]"
                         }`}
                       >
-                        <div className="relative grid h-40 w-full place-items-center overflow-hidden bg-linear-to-br from-brand-50 to-gray-100 text-brand-500 dark:from-[#262626] dark:to-[#1f1f1f] dark:text-[#00a6f4]">
+                        <div className="relative grid h-36 w-full place-items-center overflow-hidden bg-[#d0d0d0] text-brand-500 dark:bg-[#303030] dark:text-[#00a6f4]">
                           {workspace.image ? (
                             <img
                               src={getWorkspaceImageUrl(workspace.image)}
@@ -792,7 +794,7 @@ export default function Workspace() {
                           {canDelete && (
                             <label
                               onClick={(event) => event.stopPropagation()}
-                              className="absolute top-3 left-3 grid size-7 cursor-pointer place-items-center rounded-md bg-white/90 shadow dark:bg-[#292929]"
+                              className="absolute top-2 left-2 grid size-7 cursor-pointer place-items-center rounded-md bg-white/90 shadow dark:bg-[#292929]"
                             >
                               <input
                                 type="checkbox"
@@ -803,15 +805,36 @@ export default function Workspace() {
                               />
                             </label>
                           )}
+                          {(canUpdate || canDelete) && (
+                            <div className="absolute top-2 right-2" onClick={(event) => event.stopPropagation()}>
+                              <button
+                                type="button"
+                                aria-label={`Workspace actions for ${workspace.name}`}
+                                aria-haspopup="menu"
+                                aria-expanded={workspaceMenuId === workspace.id}
+                                onClick={() => setWorkspaceMenuId((current) => current === workspace.id ? null : workspace.id)}
+                                className="grid size-7 place-items-center rounded-md bg-white/90 text-gray-700 shadow-sm hover:bg-white dark:bg-[#292929] dark:text-gray-200 dark:hover:bg-[#3a3a3a]"
+                              >
+                                <MoreVertical className="size-4" />
+                              </button>
+                              {workspaceMenuId === workspace.id && (
+                                <div role="menu" className="absolute top-full right-0 z-30 mt-1 w-32 rounded-md border border-gray-200 bg-white p-1 shadow-lg dark:border-[#383838] dark:bg-[#111]">
+                                  <button type="button" role="menuitem" onClick={() => { setWorkspaceMenuId(null); openWorkspace(workspace); }} className="w-full rounded px-2.5 py-1.5 text-left text-xs text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-[#292929]">Open</button>
+                                  {canUpdate && <button type="button" role="menuitem" onClick={() => { setWorkspaceMenuId(null); handleEdit(workspace); }} className="w-full rounded px-2.5 py-1.5 text-left text-xs text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-[#292929]">Edit</button>}
+                                  {canDelete && <button type="button" role="menuitem" onClick={() => { setWorkspaceMenuId(null); handleDelete(workspace.id); }} className="w-full rounded px-2.5 py-1.5 text-left text-xs text-error-600 hover:bg-error-50 dark:text-error-400 dark:hover:bg-red-500/15">Delete</button>}
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
 
-                        <div className="flex flex-1 flex-col gap-3 p-4">
+                        <div className="flex min-h-[68px] flex-1 flex-col gap-1.5 p-3">
                           <div className="flex items-start justify-between gap-3">
-                            <h3 className="truncate text-base font-semibold text-brand-500 group-hover:underline dark:text-white">
+                            <h3 className="truncate text-sm font-semibold text-brand-500 group-hover:underline dark:text-white">
                               {workspace.name}
                             </h3>
                             <span
-                              className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${
+                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
                                 workspace.status === "Enabled"
                                   ? "bg-success-50 text-success-700 dark:bg-[#00a6f4]/15 dark:text-[#45c4ff]"
                                   : "bg-gray-100 text-gray-600 dark:bg-white/5 dark:text-gray-400"
@@ -821,65 +844,9 @@ export default function Workspace() {
                             </span>
                           </div>
 
-                          <p className="line-clamp-2 flex-1 text-sm text-gray-500 dark:text-gray-400">
+                          <p className="line-clamp-1 text-[11px] text-gray-500 dark:text-gray-400">
                             {workspace.description || "No description added."}
                           </p>
-
-                          <div className="flex items-center justify-between border-t border-gray-200 pt-3 dark:border-[#303030]">
-                            <span className="text-xs font-medium whitespace-nowrap text-brand-500 dark:text-[#45c4ff]">
-                              Open &rarr;
-                            </span>
-                            <div className="flex items-center gap-3">
-                              {canUpdate && (
-                                <button
-                                  type="button"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    handleEdit(workspace);
-                                  }}
-                                  className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 hover:text-brand-600 dark:text-brand-400 dark:hover:bg-brand-500/10"
-                                  aria-label={`Edit ${workspace.name}`}
-                                  title="Edit"
-                                >
-                                  <svg
-                                    viewBox="0 0 24 24"
-                                    className="size-4"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="1.8"
-                                  >
-                                    <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17l-1 3Z" />
-                                    <path d="m13.5 6.5 4 4" />
-                                  </svg>
-                                </button>
-                              )}
-                              {canDelete && (
-                                <button
-                                  type="button"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    handleDelete(workspace.id);
-                                  }}
-                                  className="rounded-md p-1.5 text-error-500 hover:bg-error-50 hover:text-error-600 dark:text-error-400 dark:hover:bg-error-500/10"
-                                  aria-label={`Delete ${workspace.name}`}
-                                  title="Delete"
-                                >
-                                  <svg
-                                    viewBox="0 0 24 24"
-                                    className="size-4"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="1.8"
-                                  >
-                                    <path d="M4 7h16" />
-                                    <path d="M9 7V4h6v3" />
-                                    <path d="M7 7l1 12h8l1-12" />
-                                    <path d="M10 11v5M14 11v5" />
-                                  </svg>
-                                </button>
-                              )}
-                            </div>
-                          </div>
                         </div>
                       </article>
                     );

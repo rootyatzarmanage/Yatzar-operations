@@ -39,6 +39,7 @@ async def calendar_overview(
         Task.workspace_id.in_(ids), Task.deleted_at.is_(None),
         or_(Task.task_owner_id == current_user.id, Task.assigned_to == current_user.id),
         Task.due_date >= date_from, Task.due_date <= date_to,
+        Task.status != "Completed",
     ))
     for task in tasks:
         counts[(task.due_date, task.workspace_id)]["task_count"] += 1
