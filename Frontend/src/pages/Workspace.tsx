@@ -794,7 +794,7 @@ export default function Workspace() {
                           {canDelete && (
                             <label
                               onClick={(event) => event.stopPropagation()}
-                              className="absolute top-2 left-2 grid size-7 cursor-pointer place-items-center rounded-md bg-white/90 shadow dark:bg-[#292929]"
+                              className="absolute top-2 left-2 cursor-pointer"
                             >
                               <input
                                 type="checkbox"
