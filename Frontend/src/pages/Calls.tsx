@@ -506,7 +506,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
         <section className="rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
           <div className="flex flex-col gap-4 border-b border-gray-200 p-5 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
             <div>
-              <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">Call information</h3>
+              <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">Call Information</h3>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Log, schedule and track calls in one place.</p>
             </div>
 

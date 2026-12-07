@@ -786,7 +786,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
           <div className="flex flex-col gap-4 border-b border-gray-200 p-5 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
             <div>
               <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">
-                Meeting information
+                Meeting Information
               </h3>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
                 Schedule and manage meetings in one place.
@@ -1081,7 +1081,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
 
           <div className="space-y-6 p-5 sm:p-6">
             <h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">
-              Meeting information
+              Meeting Information
             </h4>
 
             <div className="grid gap-5 md:grid-cols-2">

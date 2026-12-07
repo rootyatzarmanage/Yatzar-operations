@@ -92,7 +92,7 @@ export default function Trash() {
     <section className="w-full overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-gray-200 p-5 dark:border-gray-800">
         <div>
-          <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Deleted records</h2>
+          <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Deleted Records</h2>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Restore deleted contacts, leads, and customers in this workspace.</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">

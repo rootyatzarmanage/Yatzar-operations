@@ -358,7 +358,7 @@ export default function EventWebinar() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-semibold text-gray-800 dark:text-white/90">
-            Event webinar
+            Event Webinar
           </h1>
         </div>
 
@@ -377,7 +377,7 @@ export default function EventWebinar() {
           <ChevronRight size={14} />
 
           <span className="text-gray-800 dark:text-white/90">
-            Event webinar
+            Event Webinar
           </span>
         </div>
       </div>
@@ -388,7 +388,7 @@ export default function EventWebinar() {
         <div className="flex flex-col gap-4 border-b border-gray-200 p-5 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
           <div>
             <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">
-              Event webinar
+              Event Webinar
             </h2>
 
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
@@ -693,7 +693,7 @@ function EventForm({
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-semibold text-gray-800 dark:text-white/90">
-            Event webinar
+            Event Webinar
           </h1>
         </div>
 
@@ -707,7 +707,7 @@ function EventForm({
           <ChevronRight size={14} />
 
           <span className="text-gray-800 dark:text-white/90">
-            Event webinar
+            Event Webinar
           </span>
         </div>
       </div>
