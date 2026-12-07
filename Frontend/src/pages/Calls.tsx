@@ -19,12 +19,14 @@ import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { useClickOutside } from "@/hooks/useClickOutside";
+import { FilterMenu, SortableTableHeader, type FilterField, type FilterOption } from "@/components/common/DataTableControls";
 import { ChevronDown, Eye, X } from "lucide-react";
 
 type CallType = "Outbound" | "Inbound" | "Missed";
 type CallStatus = "Completed" | "Scheduled" | "Missed";
 type CallKind = "log" | "schedule";
 type View = "list" | CallKind;
+type CallSortKey = "subject" | "callType" | "startTime" | "duration" | "account" | "contactName" | "owner" | "assignedTo" | "status";
 
 type Call = {
   id: string;
@@ -164,6 +166,8 @@ export default function Calls({ embed }: EmbedProps = {}) {
   const [errors, setErrors] = useState<FormErrors>({});
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
+  const [filterValues, setFilterValues] = useState({ status: "", callType: "", owner: "", assignedTo: "" });
+  const [sortState, setSortState] = useState<{ key: CallSortKey; direction: "asc" | "desc" } | null>(null);
   const [entriesPerPage, setEntriesPerPage] = useState(5);
   const [page, setPage] = useState(1);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -275,13 +279,47 @@ export default function Calls({ embed }: EmbedProps = {}) {
 
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    if (!q) return calls;
-    return calls.filter((c) =>
-      [c.subject, c.callType, c.status, c.account, c.contactName, c.owner || callOwner].some((v) =>
-        v.toLowerCase().includes(q),
-      ),
+    const matches = calls.filter((call) =>
+      (!q || [call.subject, call.callType, call.status, call.account, call.contactName, call.owner || callOwner, call.assignedTo].some((value) => value.toLowerCase().includes(q))) &&
+      (!filterValues.status || call.status === filterValues.status) &&
+      (!filterValues.callType || call.callType === filterValues.callType) &&
+      (!filterValues.owner || (call.owner || callOwner) === filterValues.owner) &&
+      (!filterValues.assignedTo || (call.assignedTo || "Unassigned") === filterValues.assignedTo),
     );
-  }, [calls, callOwner, searchTerm]);
+    if (!sortState) return matches;
+    const direction = sortState.direction === "asc" ? 1 : -1;
+    return [...matches].sort((a, b) => {
+      if (sortState.key === "duration") {
+        return ((a.durationSeconds ?? -1) - (b.durationSeconds ?? -1)) * direction;
+      }
+      const getValue = (call: Call): string => {
+        switch (sortState.key) {
+          case "subject": return call.subject;
+          case "callType": return call.callType;
+          case "startTime": return call.startTime;
+          case "account": return call.account;
+          case "contactName": return call.contactName;
+          case "owner": return call.owner || callOwner;
+          case "assignedTo": return call.assignedTo;
+          case "status": return call.status;
+          default: throw new Error(`Unsupported call sort key: ${sortState.key}`);
+        }
+      };
+      return getValue(a).localeCompare(getValue(b), undefined, { numeric: true, sensitivity: "base" }) * direction;
+    });
+  }, [calls, callOwner, filterValues, searchTerm, sortState]);
+  const callFilterOptions = (values: string[]): FilterOption[] =>
+    [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b)).map((value) => ({ value, label: value }));
+  const callFilterFields: FilterField[] = [
+    { id: "status", label: "Status", value: filterValues.status, options: callFilterOptions(["Completed", "Scheduled", "Missed"]) },
+    { id: "callType", label: "Call type", value: filterValues.callType, options: callFilterOptions(callTypes) },
+    { id: "owner", label: "Call owner", value: filterValues.owner, options: callFilterOptions(calls.map((call) => call.owner || callOwner)) },
+    { id: "assignedTo", label: "Assigned to", value: filterValues.assignedTo, options: callFilterOptions(["Unassigned", ...calls.map((call) => call.assignedTo)]) },
+  ];
+  const toggleSort = (key: CallSortKey) => {
+    setSortState((current) => ({ key, direction: current?.key === key && current.direction === "asc" ? "desc" : "asc" }));
+    setPage(1);
+  };
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / entriesPerPage));
   const currentPage = Math.min(page, totalPages);
@@ -511,16 +549,29 @@ export default function Calls({ embed }: EmbedProps = {}) {
               </select>
               entries
             </label>
-            <input
-              type="search"
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setPage(1);
-              }}
-              placeholder="Search calls"
-              className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-300 sm:max-w-xs dark:border-gray-800 dark:text-white/90"
-            />
+            <div className="flex items-center gap-2">
+              <input
+                type="search"
+                value={searchTerm}
+                onChange={(e) => {
+                  setSearchTerm(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search calls"
+                className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-300 sm:max-w-xs dark:border-gray-800 dark:text-white/90"
+              />
+              <FilterMenu
+                fields={callFilterFields}
+                onChange={(id, value) => {
+                  setFilterValues((current) => ({ ...current, [id]: value }));
+                  setPage(1);
+                }}
+                onClear={() => {
+                  setFilterValues({ status: "", callType: "", owner: "", assignedTo: "" });
+                  setPage(1);
+                }}
+              />
+            </div>
           </div>
 
           {canDelete && selectedIds.length > 0 && (
@@ -538,14 +589,14 @@ export default function Calls({ embed }: EmbedProps = {}) {
               <thead className="border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/2">
                 <tr>
                   {canDelete && <th className="w-12 px-5 py-3"><input type="checkbox" checked={allSelected} onChange={() => setSelectedIds((current) => allSelected ? current.filter((id) => !visibleIds.includes(id)) : [...new Set([...current, ...visibleIds])])} className="size-4 accent-brand-500" aria-label="Select all owned calls" /></th>}
-                  <th className={thClass}>Subject</th>
-                  <th className={thClass}>Call type</th>
-                  <th className={thClass}>Call start time</th>
-                  <th className={thClass}>Call duration</th>
-                  <th className={thClass}>Related to</th>
-                  <th className={thClass}>Contact name</th>
-                  <th className={thClass}>Call owner</th>
-                  <th className={thClass}>Assigned to</th>
+                  <SortableTableHeader className={thClass} direction={sortState?.key === "subject" ? sortState.direction : undefined} onSort={() => toggleSort("subject")}>Subject</SortableTableHeader>
+                  <SortableTableHeader className={thClass} direction={sortState?.key === "callType" ? sortState.direction : undefined} onSort={() => toggleSort("callType")}>Call type</SortableTableHeader>
+                  <SortableTableHeader className={thClass} direction={sortState?.key === "startTime" ? sortState.direction : undefined} onSort={() => toggleSort("startTime")}>Call start time</SortableTableHeader>
+                  <SortableTableHeader className={thClass} direction={sortState?.key === "duration" ? sortState.direction : undefined} onSort={() => toggleSort("duration")}>Call duration</SortableTableHeader>
+                  <SortableTableHeader className={thClass} direction={sortState?.key === "account" ? sortState.direction : undefined} onSort={() => toggleSort("account")}>Related to</SortableTableHeader>
+                  <SortableTableHeader className={thClass} direction={sortState?.key === "contactName" ? sortState.direction : undefined} onSort={() => toggleSort("contactName")}>Contact name</SortableTableHeader>
+                  <SortableTableHeader className={thClass} direction={sortState?.key === "owner" ? sortState.direction : undefined} onSort={() => toggleSort("owner")}>Call owner</SortableTableHeader>
+                  <SortableTableHeader className={thClass} direction={sortState?.key === "assignedTo" ? sortState.direction : undefined} onSort={() => toggleSort("assignedTo")}>Assigned to</SortableTableHeader>
                   <th className={thClass}>Actions</th>
                 </tr>
               </thead>

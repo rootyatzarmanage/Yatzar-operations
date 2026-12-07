@@ -9,6 +9,7 @@ import { useWorkspace } from "@/context/WorkspaceContext";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import SpreadsheetBulkImport, { type SpreadsheetImportField } from "@/components/records/SpreadsheetBulkImport";
 import { getVisiblePageNumbers } from "@/utils/pagination";
+import { SortableTableHeader } from "@/components/common/DataTableControls";
 import { ArrowRightLeft } from "lucide-react";
 
 export type FieldDef = {
@@ -203,7 +204,7 @@ export default function RecordPage<T extends StoredRecord>({
   const [viewId, setViewId] = useState<string | null>(null);
   const [moveTarget, setMoveTarget] = useState<{ record: T; move: RecordMove<T> } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [panel, setPanel] = useState<"filter" | "sort" | null>(null);
+  const [panel, setPanel] = useState<"filter" | null>(null);
   const [filterValues, setFilterValues] = useState<Record<number, string>>({});
   const [sortState, setSortState] = useState<{ i: number; dir: "asc" | "desc" } | null>(null);
   const panelContainerRef = useRef<HTMLDivElement>(null);
@@ -263,6 +264,13 @@ export default function RecordPage<T extends StoredRecord>({
   }, [records, searchTerm, searchText, filters, filterValues, sorts, sortState]);
   const viewRecord = records.find((record) => record.id === viewId) ?? null;
   const filterCount = Object.values(filterValues).filter(Boolean).length;
+  const toggleSort = (index: number) => {
+    setSortState((current) => ({
+      i: index,
+      dir: current?.i === index && current.dir === "asc" ? "desc" : "asc",
+    }));
+    setPage(1);
+  };
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / entriesPerPage));
   const currentPage = Math.min(page, totalPages);
@@ -769,11 +777,6 @@ export default function RecordPage<T extends StoredRecord>({
                   Filter{filterCount ? ` (${filterCount})` : ""}
                 </button>
               )}
-              {sorts.length > 0 && (
-                <button type="button" onClick={() => setPanel(panel === "sort" ? null : "sort")} className={toolBtn}>
-                  Sort{sortState ? ` (${sorts[sortState.i].label})` : ""}
-                </button>
-              )}
               {showExport && (
                 <button type="button" onClick={exportCsv} className={toolBtn}>Export CSV</button>
               )}
@@ -801,22 +804,6 @@ export default function RecordPage<T extends StoredRecord>({
                   </div>
                 </div>
               )}
-              {panel === "sort" && (
-                <div className="absolute end-0 top-12 z-20 w-56 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">
-                  {sorts.map((s, i) => (
-                    <button
-                      key={s.label}
-                      type="button"
-                      onClick={() => setSortState({ i, dir: sortState?.i === i && sortState.dir === "asc" ? "desc" : "asc" })}
-                      className="flex w-full items-center justify-between px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5"
-                    >
-                      <span>{s.label}</span>
-                      <span className="text-brand-500">{sortState?.i === i ? (sortState.dir === "asc" ? "↑" : "↓") : ""}</span>
-                    </button>
-                  ))}
-                  <button type="button" onClick={() => setSortState(null)} className="w-full border-t border-gray-200 px-4 py-2.5 text-start text-sm text-gray-500 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-white/5">Clear sort</button>
-                </div>
-              )}
             </div>
             </div>
           </div>
@@ -838,9 +825,20 @@ export default function RecordPage<T extends StoredRecord>({
                   {canSelectRows && <th className="w-12 px-5 py-3">
                     <input type="checkbox" checked={allPageSelected} onChange={toggleSelectAll} className="size-4 rounded accent-brand-500" aria-label={`Select all ${plural} on this page`} />
                   </th>}
-                  {columns.map((column) => (
-                    <th key={column.header} className={headerClass}>{column.header}</th>
-                  ))}
+                  {columns.map((column) => {
+                    const sortIndex = sorts.findIndex((sort) => sort.label === column.header);
+                    if (sortIndex < 0) return <th key={column.header} className={headerClass}>{column.header}</th>;
+                    return (
+                      <SortableTableHeader
+                        key={column.header}
+                        className={headerClass}
+                        direction={sortState?.i === sortIndex ? sortState.dir : undefined}
+                        onSort={() => toggleSort(sortIndex)}
+                      >
+                        {column.header}
+                      </SortableTableHeader>
+                    );
+                  })}
                   <th className="px-3 py-3 text-center text-xs font-medium tracking-wide whitespace-nowrap text-gray-500 uppercase sm:px-5 dark:text-gray-400">Actions</th>
                 </tr>
               </thead>
