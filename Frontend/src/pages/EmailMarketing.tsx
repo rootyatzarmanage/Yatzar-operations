@@ -36,6 +36,9 @@ import {
   Copy,
   Trash2,
   Tag as TagIcon,
+  ArrowUpDown,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import {
   useEffect,
@@ -51,6 +54,7 @@ const isContentEmpty = (html: string) =>
   html.replace(/<[^>]*>/g, "").trim().length === 0 && !/<(img|hr|table)/.test(html);
 
 type MailType = "test" | "bulk";
+type CampaignSortKey = "status" | "scheduledAt" | "sendTo";
 
 type EmailCampaign = {
   id: string;
@@ -408,7 +412,7 @@ function ViewCampaignModal({
         }
       }}
     >
-      <section className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-2xl bg-white shadow-theme-xl dark:bg-gray-dark">
+      <section className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white shadow-theme-xl dark:bg-gray-dark">
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-5 dark:border-gray-800">
           <div>
             <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">
@@ -429,10 +433,11 @@ function ViewCampaignModal({
           </button>
         </div>
 
-        <div className="p-4 sm:p-6">
+        <div className="mx-auto max-w-sm p-4 sm:p-6">
           <EmailHtmlPreview
             content={campaign.content}
             height="h-[70vh] min-h-[420px]"
+            fitToWidth
             showNavigationControls
           />
         </div>
@@ -467,19 +472,46 @@ function ReportCampaignModal({
   const recipients = report?.recipients ?? [];
   const [recipientsPage, setRecipientsPage] = useState(1);
   const [recipientsPerPage, setRecipientsPerPage] = useState(5);
+  const [recipientSortKey, setRecipientSortKey] = useState<
+    "sent" | "opens" | "clicks" | null
+  >(null);
+  const [recipientSortDirection, setRecipientSortDirection] = useState<
+    "asc" | "desc"
+  >("asc");
+  const sortedRecipients = recipientSortKey
+    ? [...recipients].sort((first, second) => {
+        const firstValue =
+          recipientSortKey === "sent"
+            ? Number(first.sent)
+            : first[recipientSortKey];
+        const secondValue =
+          recipientSortKey === "sent"
+            ? Number(second.sent)
+            : second[recipientSortKey];
+        const comparison = firstValue - secondValue;
+        return recipientSortDirection === "asc" ? comparison : -comparison;
+      })
+    : recipients;
   const recipientsTotalPages = Math.max(
     1,
-    Math.ceil(recipients.length / recipientsPerPage),
+    Math.ceil(sortedRecipients.length / recipientsPerPage),
   );
   const currentRecipientsPage = Math.min(recipientsPage, recipientsTotalPages);
   const recipientPageNumbers = getVisiblePageNumbers(
     currentRecipientsPage,
     recipientsTotalPages,
   );
-  const visibleRecipients = recipients.slice(
+  const visibleRecipients = sortedRecipients.slice(
     (currentRecipientsPage - 1) * recipientsPerPage,
     currentRecipientsPage * recipientsPerPage,
   );
+  const handleRecipientSort = (key: "sent" | "opens" | "clicks") => {
+    setRecipientSortDirection((direction) =>
+      recipientSortKey === key && direction === "asc" ? "desc" : "asc",
+    );
+    setRecipientSortKey(key);
+    setRecipientsPage(1);
+  };
 
   return (
     <div
@@ -552,8 +584,42 @@ function ReportCampaignModal({
             <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-800">
               <thead className="bg-gray-50 dark:bg-white/[0.03]">
                 <tr>
-                  {["Email", "Sent", "Opens", "Clicks"].map((label) => (
-                    <th key={label} className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">{label}</th>
+                  {([
+                    { label: "Email", key: null },
+                    { label: "Sent", key: "sent" },
+                    { label: "Opens", key: "opens" },
+                    { label: "Clicks", key: "clicks" },
+                  ] as const).map(({ label, key }) => (
+                    <th
+                      key={label}
+                      className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400"
+                      aria-sort={
+                        key
+                          ? recipientSortKey === key
+                            ? recipientSortDirection === "asc"
+                              ? "ascending"
+                              : "descending"
+                            : "none"
+                          : undefined
+                      }
+                    >
+                      {key ? (
+                        <button
+                          type="button"
+                          onClick={() => handleRecipientSort(key)}
+                          className="inline-flex items-center gap-1.5"
+                        >
+                          {label}
+                          {recipientSortKey === key
+                            ? recipientSortDirection === "asc"
+                              ? <ChevronUp size={14} aria-hidden="true" />
+                              : <ChevronDown size={14} aria-hidden="true" />
+                            : <ArrowUpDown size={14} aria-hidden="true" />}
+                        </button>
+                      ) : (
+                        label
+                      )}
+                    </th>
                   ))}
                 </tr>
               </thead>
@@ -660,6 +726,8 @@ export default function EmailMarketing() {
     }));
 
   const [search, setSearch] = useState("");
+  const [sortKey, setSortKey] = useState<CampaignSortKey | null>(null);
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
 
   const [selectedCampaign, setSelectedCampaign] =
     useState<EmailCampaign | null>(null);
@@ -684,14 +752,41 @@ export default function EmailMarketing() {
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
-  const totalPages = Math.max(1, Math.ceil(filteredCampaigns.length / entriesPerPage));
+  const sortedCampaigns = sortKey
+    ? [...filteredCampaigns].sort((first, second) => {
+        let comparison = 0;
+        if (sortKey === "sendTo") {
+          comparison = first.sendTo - second.sendTo;
+        } else if (sortKey === "scheduledAt") {
+          if (!first.scheduledAt || !second.scheduledAt) {
+            comparison = first.scheduledAt ? -1 : second.scheduledAt ? 1 : 0;
+          } else {
+            comparison =
+              Date.parse(first.scheduledAt) - Date.parse(second.scheduledAt);
+          }
+        } else {
+          comparison = first.status.localeCompare(second.status, undefined, {
+            sensitivity: "base",
+          });
+        }
+        return sortDirection === "asc" ? comparison : -comparison;
+      })
+    : filteredCampaigns;
+  const totalPages = Math.max(1, Math.ceil(sortedCampaigns.length / entriesPerPage));
   const currentPage = Math.min(page, totalPages);
   const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
   const startIndex = (currentPage - 1) * entriesPerPage;
-  const visibleCampaigns = filteredCampaigns.slice(
+  const visibleCampaigns = sortedCampaigns.slice(
     startIndex,
     startIndex + entriesPerPage,
   );
+  const handleSort = (key: CampaignSortKey) => {
+    setSortDirection((direction) =>
+      sortKey === key && direction === "asc" ? "desc" : "asc",
+    );
+    setSortKey(key);
+    setPage(1);
+  };
   const canEditCampaign = (campaign: EmailCampaign) =>
     canUpdate && (
       ["Draft", "Queued", "Scheduled"].includes(campaign.status) ||
@@ -1013,9 +1108,24 @@ export default function EmailMarketing() {
                     CAMPAIGN NAME
                   </TableHeader>
                   <TableHeader>SUBJECT</TableHeader>
-                  <TableHeader>STATUS</TableHeader>
-                  <TableHeader>SCHEDULE</TableHeader>
-                  <TableHeader>SENT</TableHeader>
+                  <TableHeader
+                    onSort={() => handleSort("status")}
+                    sortDirection={sortKey === "status" ? sortDirection : undefined}
+                  >
+                    STATUS
+                  </TableHeader>
+                  <TableHeader
+                    onSort={() => handleSort("scheduledAt")}
+                    sortDirection={sortKey === "scheduledAt" ? sortDirection : undefined}
+                  >
+                    SCHEDULE
+                  </TableHeader>
+                  <TableHeader
+                    onSort={() => handleSort("sendTo")}
+                    sortDirection={sortKey === "sendTo" ? sortDirection : undefined}
+                  >
+                    SENT
+                  </TableHeader>
                   <TableHeader>ANALYTICS</TableHeader>
                   <TableHeader>LAST EDITED</TableHeader>
                   <TableHeader>ACTIONS</TableHeader>
@@ -1872,7 +1982,7 @@ function EmailCampaignForm({
             </h2>
 
             <div className="mt-5 min-w-0 overflow-x-hidden rounded-xl bg-gray-100 p-3 sm:p-5 dark:bg-white/[0.03]">
-              <article className="mx-auto min-h-64 w-full min-w-0 max-w-lg overflow-hidden bg-white p-4 text-sm text-gray-600 sm:p-7 dark:bg-gray-900 dark:text-gray-300">
+              <article className="mx-auto min-h-64 w-full min-w-0 max-w-sm overflow-hidden bg-white p-4 text-sm text-gray-600 sm:p-7 dark:bg-gray-900 dark:text-gray-300">
                 <h3 className="mb-6 text-center font-semibold">
                   {campaignName ||
                     "Campaign preview"}
@@ -1954,12 +2064,44 @@ function campaignStatusLabel(mailType: MailType, status: string): string {
 
 function TableHeader({
   children,
+  onSort,
+  sortDirection,
 }: {
   children: React.ReactNode;
+  onSort?: () => void;
+  sortDirection?: "asc" | "desc";
 }) {
   return (
-    <th className={thClass}>
-      {children}
+    <th
+      className={thClass}
+      aria-sort={
+        onSort
+          ? sortDirection === "asc"
+            ? "ascending"
+            : sortDirection === "desc"
+              ? "descending"
+              : "none"
+          : undefined
+      }
+    >
+      {onSort ? (
+        <button
+          type="button"
+          onClick={onSort}
+          className="inline-flex items-center gap-1.5 text-inherit uppercase"
+        >
+          {children}
+          {sortDirection === "asc" ? (
+            <ChevronUp size={14} aria-hidden="true" />
+          ) : sortDirection === "desc" ? (
+            <ChevronDown size={14} aria-hidden="true" />
+          ) : (
+            <ArrowUpDown size={14} aria-hidden="true" />
+          )}
+        </button>
+      ) : (
+        children
+      )}
     </th>
   );
 }

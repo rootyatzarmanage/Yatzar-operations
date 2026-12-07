@@ -137,6 +137,20 @@ export default function Notifications() {
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
               Select a notification to open the related activity.
             </p>
+            <label className="mt-3 flex w-fit items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+              Show
+              <select
+                value={perPage}
+                onChange={(event) => {
+                  setPerPage(Number(event.target.value));
+                  setPage(1);
+                }}
+                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
+              >
+                {[10, 20, 50].map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
+              entries
+            </label>
           </div>
           <div role="group" aria-label="Notification filter" className="flex w-fit rounded-lg bg-gray-100 p-1 dark:bg-white/5">
             {(["all", "unread"] as const).map((value) => (
@@ -210,19 +224,6 @@ export default function Notifications() {
               <b className="text-gray-800 dark:text-white/90">{total}</b>
             </span>
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-                Show
-                <select
-                  value={perPage}
-                  onChange={(event) => {
-                    setPerPage(Number(event.target.value));
-                    setPage(1);
-                  }}
-                  className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-gray-800 dark:text-gray-300"
-                >
-                  {[10, 20, 50].map((size) => <option key={size} value={size}>{size}</option>)}
-                </select>
-              </label>
               <button
                 type="button"
                 aria-label="Previous page"
