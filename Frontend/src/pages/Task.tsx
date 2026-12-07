@@ -61,7 +61,7 @@ const inputClass =
   "w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-gray-700 outline-none transition focus:border-brand-300 focus:bg-white focus:ring-2 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90";
 const labelClass = "mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300";
 const boardStatusColor: Record<(typeof boardStatuses)[number], string> = {
-  "Not Started": "text-[#555555]",
+  "Not Started": "text-[#555555] dark:text-[#b3b3b3]",
   Deferred: "text-[#cc6600]",
   "In Progress": "text-[#0084d1]",
   "Waiting for input": "text-[#987009]",
@@ -76,7 +76,7 @@ const priorityBadgeStyle: Record<TaskPriority, string> = {
   Normal: "text-amber-700 dark:bg-amber-500/20 dark:text-amber-300",
   Low: "text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
 };
-const taskCardAction = "grid size-6 shrink-0 place-items-center rounded-sm transition-colors hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-1";
+const taskCardAction = "grid size-6 shrink-0 place-items-center rounded-sm transition-colors hover:bg-black/5 dark:hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-1";
 const taskCardDate = new Intl.DateTimeFormat("en-GB", {
   day: "2-digit",
   month: "short",
@@ -687,9 +687,9 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                     }}
                     className={`min-h-80 min-w-0 rounded-xl border p-3 transition-colors dark:bg-white/2 ${dragOverStatus === status ? "border-dashed border-brand-400 bg-brand-50/70 ring-2 ring-brand-200 dark:bg-brand-500/10" : "border-gray-200 bg-gray-50/70 dark:border-gray-800"}`}
                   >
-                    <header className="mb-3 flex items-center justify-between rounded-lg bg-brand-50 px-3 py-3 text-sm font-semibold text-brand-900 dark:bg-brand-500/10 dark:text-brand-100">
+                    <header className="mb-3 flex items-center justify-between rounded-lg bg-brand-50 px-3 py-3 text-sm font-semibold text-brand-900 dark:bg-[#111] dark:text-gray-100">
                       <span>{status}</span>
-                      <span className="rounded-full bg-brand-100 px-2 py-0.5 text-xs text-brand-700 dark:bg-brand-500/25 dark:text-brand-100">{columnTasks.length}</span>
+                      <span className="rounded-full bg-brand-100 px-2 py-0.5 text-xs text-brand-700 dark:bg-[#242424] dark:text-gray-200">{columnTasks.length}</span>
                     </header>
                     <div className="space-y-3">
                       {columnTasks.map((task) => {
@@ -720,7 +720,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                               setDraggedTaskId(null);
                               setDragOverStatus(null);
                             }}
-                            className={`min-h-36 rounded-[6px] border border-[#e5e5e5] bg-white px-2.5 pt-1.5 pb-0.5 font-inter text-[11px] leading-4 text-black transition-opacity ${canMove ? "cursor-grab active:cursor-grabbing" : ""} ${draggedTaskId === task.id ? "opacity-40" : ""}`}
+                            className={`min-h-36 rounded-[6px] border border-[#e5e5e5] bg-white px-2.5 pt-1.5 pb-0.5 font-inter text-[11px] leading-4 text-black transition-opacity dark:border-[#303030] dark:bg-[#1a1a1a] dark:text-gray-100 ${canMove ? "cursor-grab active:cursor-grabbing" : ""} ${draggedTaskId === task.id ? "opacity-40" : ""}`}
                           >
                             <div className="flex items-start justify-between gap-2">
                               <h4 title={task.subject} className="line-clamp-2 min-w-0 text-[22px] leading-[26px] font-medium wrap-anywhere">{task.subject}</h4>
@@ -745,7 +745,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                             </div>
 
                             <div className="mt-2.5">
-                              <p className="text-[#707070]">Assignee</p>
+                              <p className="text-[#707070] dark:text-gray-400">Assignee</p>
                               <div className="mt-1.5 flex min-h-5 items-center">
                                 {task.assignedToId ? (
                                   <span
@@ -767,7 +767,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                                     )}
                                   </span>
                                 ) : (
-                                  <span className="text-[#707070]">Unassigned</span>
+                                  <span className="text-[#707070] dark:text-gray-400">Unassigned</span>
                                 )}
                               </div>
                             </div>

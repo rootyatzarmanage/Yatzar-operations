@@ -771,13 +771,13 @@ export default function Workspace() {
                         key={workspace.id}
                         onClick={() => openWorkspace(workspace)}
                         title={`Open ${workspace.name}`}
-                        className={`group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border bg-white shadow-theme-xs transition hover:border-brand-500 hover:shadow-theme-md dark:bg-gray-dark ${
+                        className={`group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border bg-white shadow-theme-xs transition hover:border-brand-500 hover:shadow-theme-md dark:bg-[#1f1f1f] dark:hover:border-[#00a6f4] ${
                           isSelected
                             ? "border-brand-500 ring-2 ring-brand-500/30"
-                            : "border-gray-200 dark:border-gray-800"
+                            : "border-gray-200 dark:border-[#303030]"
                         }`}
                       >
-                        <div className="relative grid h-40 w-full place-items-center overflow-hidden bg-linear-to-br from-brand-50 to-gray-100 text-brand-500 dark:from-white/5 dark:to-white/2 dark:text-brand-400">
+                        <div className="relative grid h-40 w-full place-items-center overflow-hidden bg-linear-to-br from-brand-50 to-gray-100 text-brand-500 dark:from-[#262626] dark:to-[#1f1f1f] dark:text-[#00a6f4]">
                           {workspace.image ? (
                             <img
                               src={getWorkspaceImageUrl(workspace.image)}
@@ -785,14 +785,14 @@ export default function Workspace() {
                               className="h-full w-full object-cover"
                             />
                           ) : (
-                            <span className="grid size-14 place-items-center rounded-2xl bg-white/80 dark:bg-gray-900/50">
+                            <span className="grid size-14 place-items-center rounded-2xl bg-white/80 dark:bg-[#292929]">
                               <LayoutIcon className="size-7" />
                             </span>
                           )}
                           {canDelete && (
                             <label
                               onClick={(event) => event.stopPropagation()}
-                              className="absolute top-3 left-3 grid size-7 cursor-pointer place-items-center rounded-md bg-white/90 shadow dark:bg-gray-900/80"
+                              className="absolute top-3 left-3 grid size-7 cursor-pointer place-items-center rounded-md bg-white/90 shadow dark:bg-[#292929]"
                             >
                               <input
                                 type="checkbox"
@@ -807,13 +807,13 @@ export default function Workspace() {
 
                         <div className="flex flex-1 flex-col gap-3 p-4">
                           <div className="flex items-start justify-between gap-3">
-                            <h3 className="truncate text-base font-semibold text-brand-500 group-hover:underline dark:text-brand-400">
+                            <h3 className="truncate text-base font-semibold text-brand-500 group-hover:underline dark:text-white">
                               {workspace.name}
                             </h3>
                             <span
                               className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${
                                 workspace.status === "Enabled"
-                                  ? "bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-400"
+                                  ? "bg-success-50 text-success-700 dark:bg-[#00a6f4]/15 dark:text-[#45c4ff]"
                                   : "bg-gray-100 text-gray-600 dark:bg-white/5 dark:text-gray-400"
                               }`}
                             >
@@ -825,8 +825,8 @@ export default function Workspace() {
                             {workspace.description || "No description added."}
                           </p>
 
-                          <div className="flex items-center justify-between border-t border-gray-200 pt-3 dark:border-gray-800">
-                            <span className="text-xs font-medium whitespace-nowrap text-brand-500 dark:text-brand-400">
+                          <div className="flex items-center justify-between border-t border-gray-200 pt-3 dark:border-[#303030]">
+                            <span className="text-xs font-medium whitespace-nowrap text-brand-500 dark:text-[#45c4ff]">
                               Open &rarr;
                             </span>
                             <div className="flex items-center gap-3">
