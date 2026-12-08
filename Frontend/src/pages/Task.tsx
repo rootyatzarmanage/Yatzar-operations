@@ -1263,7 +1263,39 @@ export default function Tasks({ embed }: EmbedProps = {}) {
               <section><h4 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Replies</h4><div className="min-h-14 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950">{detailsTask.reply ? <article className="text-sm"><p>{detailsTask.reply}</p><p className="mt-2 text-xs text-gray-500">{detailsTask.replyBy || "Workspace member"}{detailsTask.replyAt ? ` · ${new Date(detailsTask.replyAt).toLocaleString()}` : ""}</p></article> : <p className="text-sm text-gray-500">No reply yet.</p>}</div></section>
               {detailsTask.assignedToId === user?.id && detailsTask.ownerId !== user?.id && <div className="space-y-3"><label className={labelClass}>Update status</label><select value={detailsTask.status} onChange={(event) => setDetailsTask({ ...detailsTask, status: event.target.value as TaskStatus })} className={inputClass}>{statuses.map((status) => <option key={status}>{status}</option>)}</select><label className={labelClass} htmlFor="task-reply">Reply</label><textarea id="task-reply" value={replyDraft} onChange={(event) => setReplyDraft(event.target.value)} maxLength={10000} rows={3} className={inputClass} placeholder="Add a reply for the task owner" /><button type="button" onClick={() => void saveAssigneeUpdate()} className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white">Save update</button></div>}
             </div>
-            {(canEditTask(detailsTask) || (detailsTask.status !== "Completed" && detailsTask.assignedToId === user?.id)) && <footer className="flex justify-end gap-3 border-t border-gray-200 p-4 dark:border-gray-700">{detailsTask.status !== "Completed" && (canEditTask(detailsTask) || detailsTask.assignedToId === user?.id) && <button type="button" onClick={() => setCompleteId(detailsTask.id)} className="rounded-lg px-5 py-2.5 text-sm text-white bg-[#00a6f4]">Mark as completed</button>}{canEditTask(detailsTask) && <button type="button" onClick={() => { const selected = detailsTask; setDetailsTask(null); openEdit(selected); }} className="rounded-lg border border-black px-5 py-2.5 text-sm font-medium text-black dark:text-white dark:border-white">Edit</button>}</footer>}
+            {(canEditTask(detailsTask) ||
+              (detailsTask.status !== "Completed" &&
+                detailsTask.assignedToId === user?.id)) && (
+              <footer className="flex justify-end gap-3 border-t border-gray-200 p-4 dark:border-gray-700">
+
+                {canEditTask(detailsTask) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const selected = detailsTask;
+                      setDetailsTask(null);
+                      openEdit(selected);
+                    }}
+                    className="rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-600 dark:bg-transparent dark:text-white dark:hover:bg-gray-800"
+                  >
+                    Edit
+                  </button>
+                )}
+
+                {detailsTask.status !== "Completed" &&
+                  (canEditTask(detailsTask) ||
+                    detailsTask.assignedToId === user?.id) && (
+                    <button
+                      type="button"
+                      onClick={() => setCompleteId(detailsTask.id)}
+                      className="rounded-lg bg-[#00a6f4] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#008ed0]"
+                    >
+                      Mark as completed
+                    </button>
+                  )}
+
+              </footer>
+            )}
           </div>
         </div>
       )}
@@ -1271,7 +1303,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
       {completeId && (() => {
         const selected = tasks.find((task) => task.id === completeId);
         if (!selected) return null;
-        return <div className="fixed inset-0 z-[100002] flex items-center justify-center bg-gray-900/45 p-4"><div role="alertdialog" aria-modal="true" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl dark:bg-gray-dark"><h3 className="text-lg font-semibold">Task details</h3><p className="mt-3 text-sm"><b>{selected.subject}</b></p><p className="mt-1 text-sm text-gray-500">Current status: {selected.status}</p><p className="mt-4 text-sm">Are you sure you want to mark this task as completed?</p><div className="mt-6 flex justify-end gap-3"><button type="button" onClick={() => setCompleteId(null)} className="rounded-lg border border-gray-200 px-4 py-2">Cancel</button><button type="button" onClick={() => void markComplete(completeId)} className="rounded-lg bg-success-600 px-4 py-2 font-medium text-white">Mark as completed</button></div></div></div>;
+        return <div className="fixed inset-0 z-[100002] flex items-center justify-center bg-gray-900/45 p-4"><div role="alertdialog" aria-modal="true" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl dark:bg-gray-dark"><h3 className="text-lg font-semibold">Task details</h3><p className="mt-3 text-sm"><b>{selected.subject}</b></p><p className="mt-1 text-sm text-gray-500">Current status: {selected.status}</p><p className="mt-4 text-sm">Are you sure you want to mark this task as completed?</p><div className="mt-6 flex justify-end gap-3"><button type="button" onClick={() => setCompleteId(null)} className="rounded-lg border border-gray-200 px-4 py-2">Cancel</button><button type="button" onClick={() => void markComplete(completeId)} className="rounded-lg bg-[#00a6f4] px-4 py-2 font-medium text-white">Mark as completed</button></div></div></div>;
       })()}
 
       {deleteId && (
