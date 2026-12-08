@@ -76,6 +76,7 @@ export default function UtilityDock() {
   const [storageError, setStorageError] = useState("");
   const [triggeredReminders, setTriggeredReminders] = useState<TriggeredReminder[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [selectedAnnouncement, setSelectedAnnouncement] = useState<Announcement | null>(null);
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const [notesPosition, setNotesPosition] = useState<{ left: number; top: number; width: number } | null>(null);
   const [notesSize, setNotesSize] = useState<{ width: number; height: number } | null>(null);
@@ -191,6 +192,11 @@ export default function UtilityDock() {
       const updated = await markAnnouncementRead(announcement.id);
       setAnnouncements((current) => current.map((item) => item.id === updated.id ? updated : item));
     } catch (error) { setStorageError(getErrorMessage(error)); }
+  };
+
+  const openAnnouncement = (announcement: Announcement) => {
+    setSelectedAnnouncement(announcement);
+    void markAnnouncementAsRead(announcement);
   };
 
   const completeTriggeredReminder = async (reminder: TriggeredReminder) => {
@@ -335,6 +341,7 @@ export default function UtilityDock() {
 
   const activeNote = storedData.notes.find((note) => note.id === activeNoteId) ?? null;
   const incompleteReminderCount = storedData.reminders.filter((reminder) => !reminder.completed).length + triggeredReminders.filter((reminder) => !reminder.completed).length;
+  const unreadAnnouncementCount = announcements.filter((announcement) => !announcement.read_at).length;
   const showBackdrop = activePanel === "announcements" || activePanel === "notes";
 
   return (
@@ -360,14 +367,21 @@ export default function UtilityDock() {
             {storageError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-300">{storageError}</p>}
             {announcements.length === 0 ? <div className="flex h-full flex-col items-center justify-center px-6 text-center"><Megaphone size={38} className="text-gray-400 dark:text-gray-500" aria-hidden="true" /><p className="mt-4 text-sm font-semibold text-gray-800 dark:text-white/90">No new announcements</p><p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Announcements will appear here.</p></div> : announcements.map((announcement) => (
               <article key={announcement.id} className={`rounded-lg border p-3 ${announcement.read_at ? "border-gray-200 dark:border-gray-800" : "border-[#00a6f4]/50 bg-[#00a6f4]/5 dark:bg-[#00a6f4]/10"}`}>
-                <div className="flex items-start justify-between gap-3"><h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">{announcement.title}</h3>{!announcement.read_at && <span className="mt-1 size-2 shrink-0 rounded-full bg-[#00a6f4]" aria-label="Unread" />}</div>
-                <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-5 text-gray-600 dark:text-gray-300">{announcement.message}</p>
-                <div className="mt-3 flex items-center justify-between gap-2"><time className="text-[11px] text-gray-500 dark:text-gray-400" dateTime={announcement.created_at}>{new Date(announcement.created_at).toLocaleString()}</time>{!announcement.read_at && <button type="button" onClick={() => void markAnnouncementAsRead(announcement)} className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300">Mark read</button>}</div>
+                <button type="button" onClick={() => openAnnouncement(announcement)} className="block w-full text-left"><div className="flex items-start justify-between gap-3"><h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">{announcement.title}</h3>{!announcement.read_at && <span className="mt-1 size-2 shrink-0 rounded-full bg-[#00a6f4]" aria-label="Unread" />}</div><p className="mt-2 whitespace-pre-wrap break-words text-sm leading-5 text-gray-600 dark:text-gray-300">{announcement.message}</p><time className="mt-3 block text-[11px] text-gray-500 dark:text-gray-400" dateTime={announcement.created_at}>{new Date(announcement.created_at).toLocaleString()}</time></button>
+                {!announcement.read_at && <div className="mt-2 flex justify-end"><button type="button" onClick={() => void markAnnouncementAsRead(announcement)} className="text-xs font-medium text-[#007db8] hover:underline dark:text-[#70ceff]">Mark read</button></div>}
               </article>
             ))}
           </div>
         </aside>
       )}
+
+      {selectedAnnouncement && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-gray-950/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedAnnouncement(null); }}>
+        <section role="dialog" aria-modal="true" aria-labelledby="announcement-detail-title" className="w-full max-w-lg overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-gray-700 dark:bg-gray-dark">
+          <header className="flex items-center justify-between bg-[#00a6f4] px-5 py-4 text-white"><h2 id="announcement-detail-title" className="text-base font-semibold">Announcement details</h2><button type="button" aria-label="Close announcement details" onClick={() => setSelectedAnnouncement(null)} className="rounded-md p-1 hover:bg-white/15"><X size={18} /></button></header>
+          <div className="p-5"><h3 className="text-lg font-semibold text-gray-900 dark:text-white">{selectedAnnouncement.title}</h3><p className="mt-4 whitespace-pre-wrap break-words text-sm leading-6 text-gray-700 dark:text-gray-300">{selectedAnnouncement.message}</p><time className="mt-5 block text-xs text-gray-500 dark:text-gray-400" dateTime={selectedAnnouncement.created_at}>{new Date(selectedAnnouncement.created_at).toLocaleString()}</time></div>
+          <footer className="flex justify-end border-t border-gray-200 px-5 py-4 dark:border-gray-700"><button type="button" onClick={() => setSelectedAnnouncement(null)} className="rounded-lg bg-[#00a6f4] px-4 py-2 text-sm font-medium text-white hover:bg-[#008ed0]">Close</button></footer>
+        </section>
+      </div>}
 
       {activePanel === "reminders" && (
         <section
@@ -545,9 +559,10 @@ export default function UtilityDock() {
           aria-label="Announcements"
           aria-pressed={activePanel === "announcements"}
           title="Announcements"
-          className={`grid size-10 place-items-center rounded-lg transition ${activePanel === "announcements" ? "bg-[#00a6f4]/10 text-[#007db8] dark:bg-[#00a6f4]/15 dark:text-[#70ceff]" : "text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white"}`}
+          className={`relative grid size-10 place-items-center rounded-lg transition ${activePanel === "announcements" ? "bg-[#00a6f4]/10 text-[#007db8] dark:bg-[#00a6f4]/15 dark:text-[#70ceff]" : "text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white"}`}
         >
           <Megaphone size={18} aria-hidden="true" />
+          {unreadAnnouncementCount > 0 && <span className="absolute -end-1 -top-1 grid min-h-4 min-w-4 place-items-center rounded-full bg-[#00a6f4] px-1 text-[10px] font-semibold leading-none text-white" aria-label={`${unreadAnnouncementCount} unread announcements`}>{unreadAnnouncementCount > 99 ? "99+" : unreadAnnouncementCount}</span>}
         </button>
         <button
           type="button"
@@ -558,7 +573,7 @@ export default function UtilityDock() {
           className={`relative grid size-10 place-items-center rounded-lg transition ${activePanel === "reminders" ? "bg-[#00a6f4]/10 text-[#007db8] dark:bg-[#00a6f4]/15 dark:text-[#70ceff]" : "text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white"}`}
         >
           <BellRing size={18} aria-hidden="true" />
-          {incompleteReminderCount > 0 && <span className="absolute end-1 top-1 size-2 rounded-full bg-[#00a6f4]" aria-hidden="true" />}
+          {incompleteReminderCount > 0 && <span className="absolute -end-1 -top-1 grid min-h-4 min-w-4 place-items-center rounded-full bg-[#00a6f4] px-1 text-[10px] font-semibold leading-none text-white" aria-label={`${incompleteReminderCount} unread reminders`}>{incompleteReminderCount > 99 ? "99+" : incompleteReminderCount}</span>}
         </button>
         <button
           type="button"
