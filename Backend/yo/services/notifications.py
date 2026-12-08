@@ -29,12 +29,13 @@ class NotificationService:
         self.session = session
 
     async def list_for_user(self, user_id: UUID, unread_only: bool, page: int, per_page: int):
-        where = [UserNotification.user_id == user_id]
+        where = [UserNotification.user_id == user_id, UserNotification.dedupe_key.not_like("reminder:%")]
         if unread_only:
             where.append(UserNotification.read_at.is_(None))
         total = await self.session.scalar(select(func.count(UserNotification.id)).where(*where)) or 0
         unread = await self.session.scalar(select(func.count(UserNotification.id)).where(
             UserNotification.user_id == user_id, UserNotification.read_at.is_(None),
+            UserNotification.dedupe_key.not_like("reminder:%"),
         )) or 0
         items = list(await self.session.scalars(select(UserNotification).where(*where).order_by(
             UserNotification.created_at.desc(), UserNotification.id.desc(),

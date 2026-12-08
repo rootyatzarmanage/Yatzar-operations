@@ -41,6 +41,7 @@ class ProfileService:
             state=profile_value(employee.state if employee is not None else None, user.state),
             district=profile_value(employee.district if employee is not None else None, user.district),
             pincode=profile_value(employee.pincode if employee is not None else None, user.pincode),
+            profile_image=user.profile_image,
         )
 
     async def update_profile(self, user: User, request: ProfileUpdateRequest) -> ProfileResponse:

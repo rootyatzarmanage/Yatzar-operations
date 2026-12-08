@@ -1014,7 +1014,6 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                 <input
                   id="task-due"
                   type="datetime-local"
-                  aria-describedby={form.dueDate && !form.dueTime ? "task-due-note" : undefined}
                   value={form.dueDate ? `${form.dueDate}T${form.dueTime || "00:00"}` : ""}
                   onChange={(event) => {
                     const [dueDate, dueTime = ""] = event.target.value.split("T");
@@ -1022,11 +1021,6 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                   }}
                   className={inputClass}
                 />
-                {form.dueDate && !form.dueTime && (
-                  <p id="task-due-note" className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                    No time saved. The picker starts at midnight.
-                  </p>
-                )}
               </div>
             </div>
 

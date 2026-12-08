@@ -11,3 +11,4 @@ class ProfileResponse(BaseModel):
     state: str
     district: str
     pincode: str
+    profile_image: str | None = None

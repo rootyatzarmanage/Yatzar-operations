@@ -33,8 +33,6 @@ async def upload_profile_photo(
             Employee.deleted_at.is_(None),
         )
     )
-    if employee is None:
-        raise AppException("A team profile is required to save a profile photo.", 404)
     content, extension = await read_image(file)
     directory = STORAGE_DIR / "teams" / str(current_user.id) / "profile-photo"
     filename = f"{uuid4()}{extension}"
@@ -42,12 +40,15 @@ async def upload_profile_photo(
     photo_path = f"storage/teams/{current_user.id}/profile-photo/{filename}"
     await run_in_threadpool(directory.mkdir, parents=True, exist_ok=True)
     await run_in_threadpool(destination.write_bytes, content)
-    old_photo = employee.photo
+    old_photo = current_user.profile_image or (employee.photo if employee is not None else None)
     try:
-        await EmployeeRepository(session).update_employee(
-            employee,
-            {"photo": photo_path, "updated_by": current_user.id},
-        )
+        current_user.profile_image = photo_path
+        if employee is not None:
+            await EmployeeRepository(session).update_employee(
+                employee,
+                {"photo": photo_path, "updated_by": current_user.id},
+            )
+        await session.flush()
     except Exception:
         await run_in_threadpool(destination.unlink, missing_ok=True)
         raise

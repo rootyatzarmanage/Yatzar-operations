@@ -33,7 +33,7 @@ import { FilterMenu, SortableTableHeader, type FilterField, type FilterOption } 
 import { getEmployeeWorkspaceIds } from "@/utils/workspaceAccess";
 import { validatePhoneCountryCode, validateLinkedInUrl } from "@/utils/linkedin";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
-import { ChevronDown, FileText, Plus, Zap } from "lucide-react";
+import { ChevronDown, FileText, Plus, Search, Zap } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -258,6 +258,8 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const [showQuickForm, setShowQuickForm] = useState(false);
   const [quickText, setQuickText] = useState("");
   const [quickTagId, setQuickTagId] = useState("");
+  const [quickTagSearch, setQuickTagSearch] = useState("");
+  const [quickTagMenuOpen, setQuickTagMenuOpen] = useState(false);
   const [quickError, setQuickError] = useState("");
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -1506,7 +1508,7 @@ const handleBulkTag = async () => {
       )}
 
       {showQuickForm && currentWorkspace?.id && !embed && (
-        <section className="mx-auto w-full max-w-4xl overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
+        <section className="mx-auto w-full max-w-4xl overflow-visible rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
           <div className="flex flex-col gap-4 border-b border-gray-200 p-5 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
             <div>
               <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">Quick form</h3>
@@ -1521,7 +1523,7 @@ const handleBulkTag = async () => {
             <div className="space-y-4 p-5 sm:p-6">
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300" htmlFor="quick-contact-lines">Email <span className="font-normal text-gray-500">(one contact per line; first name is optional after a comma)</span></label>
               <textarea id="quick-contact-lines" value={quickText} onChange={(event) => setQuickText(event.target.value)} rows={8} className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-3 font-mono text-sm text-gray-700 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-2 focus:ring-blue-100 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90" placeholder={"johndoe@gmail.com\npeterparker@gmail.com, Peter"}/>
-              <div className="max-w-sm"><label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300" htmlFor="quick-contact-tag">Tag</label><select id="quick-contact-tag" value={quickTagId} onChange={(event) => setQuickTagId(event.target.value)} className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 text-sm text-gray-700 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90"><option value="">No tag</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select></div>
+              <div className="relative z-30 max-w-sm"><label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300" htmlFor="quick-contact-tag-search">Tag</label><button id="quick-contact-tag-search" type="button" aria-haspopup="listbox" aria-expanded={quickTagMenuOpen} onClick={() => setQuickTagMenuOpen((open) => !open)} className="flex h-11 w-full items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3.5 text-left text-sm text-gray-700 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90"><span>{tags.find((tag) => tag.id === quickTagId)?.name ?? "No tag"}</span><ChevronDown size={16} className="text-gray-500" /></button>{quickTagMenuOpen && <div role="listbox" aria-label="Choose a tag" className="absolute z-50 mt-1 w-full overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-dark"><div className="border-b border-gray-200 p-2 dark:border-gray-700"><div className="flex items-center gap-2 rounded-md border border-gray-200 px-2.5 dark:border-gray-700"><Search size={15} className="shrink-0 text-gray-400" /><input autoFocus value={quickTagSearch} onChange={(event) => setQuickTagSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") setQuickTagMenuOpen(false); }} placeholder="Search tags..." className="h-9 min-w-0 flex-1 bg-transparent text-sm text-gray-700 outline-none placeholder:text-gray-400 dark:text-gray-200" /></div></div><div className="max-h-48 overflow-y-auto p-1"><button type="button" role="option" aria-selected={!quickTagId} onClick={() => { setQuickTagId(""); setQuickTagMenuOpen(false); setQuickTagSearch(""); }} className="w-full rounded-md px-3 py-2 text-left text-sm text-gray-700 hover:bg-brand-50 dark:text-gray-200 dark:hover:bg-white/5">No tag</button>{tags.filter((tag) => tag.name.toLowerCase().includes(quickTagSearch.trim().toLowerCase())).map((tag) => <button key={tag.id} type="button" role="option" aria-selected={quickTagId === tag.id} onClick={() => { setQuickTagId(tag.id); setQuickTagMenuOpen(false); setQuickTagSearch(""); }} className="w-full rounded-md px-3 py-2 text-left text-sm text-gray-700 hover:bg-brand-50 dark:text-gray-200 dark:hover:bg-white/5">{tag.name}</button>)}{tags.filter((tag) => tag.name.toLowerCase().includes(quickTagSearch.trim().toLowerCase())).length === 0 && <p className="px-3 py-2 text-sm text-gray-500">No matching tags.</p>}</div></div>}</div>
               {quickError && <p role="alert" className="text-sm text-error-600">{quickError}</p>}
             </div>
             <div className="flex justify-end gap-3 border-t border-gray-200 px-5 py-4 sm:px-6 dark:border-gray-800">

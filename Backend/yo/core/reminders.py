@@ -59,12 +59,10 @@ def compute_next_task_reminder_at(task, now, settings_row=None, processed=False)
     lead = settings_row.tasks_popup_lead_minutes if settings_row else 0
     if task.due_date:
         today = now.astimezone(ZoneInfo(settings.MAIL_TIMEZONE)).date()
-        if task.due_date > today:
-            local = datetime.combine(task.due_date, time.min, tzinfo=ZoneInfo(settings.MAIL_TIMEZONE))
+        if task.due_date > today or (task.due_date == today and not processed):
+            local = datetime.combine(task.due_date, task.due_time or time.min, tzinfo=ZoneInfo(settings.MAIL_TIMEZONE))
             due = local.astimezone(timezone.utc) - timedelta(minutes=lead)
-            candidates.append(max(due, now) if due <= now else due)
-        elif task.due_date == today and not processed:
-            candidates.append(now)
+            candidates.append(due if due > now else now)
     if task.reminder_enabled and task.reminder_at:
         repeat = "Daily" if task.repeat_enabled else "None"
         trigger = _next_trigger(task.reminder_at, repeat, timedelta(), now, processed=processed)

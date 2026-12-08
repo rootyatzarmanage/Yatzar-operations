@@ -102,6 +102,7 @@ const navItems: NavItem[] = [
     name: "Control Panel",
     path: "/control-panel",
   },
+  { icon: <Megaphone size={24} />, name: "Announcements", path: "/announcements" },
   {
     icon: <GridIcon fontSize={24} />,
     name: "Others",
@@ -204,6 +205,7 @@ const AppSidebar: React.FC = () => {
           return false;
         }
         if (!activeWorkspace && item.path === "/control-panel" && user?.role !== "Super Admin") return false;
+        if (!activeWorkspace && item.path === "/announcements" && user?.role !== "Super Admin") return false;
         return item.subItems
           ? item.subItems.length > 0
           : !item.path || canViewPath(user, item.path);

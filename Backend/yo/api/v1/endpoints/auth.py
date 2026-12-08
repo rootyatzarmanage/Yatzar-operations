@@ -25,7 +25,7 @@ async def _user_response(user: User, session: DatabaseSession, token: str | None
         employee_name=user.employee.employee_name if user.employee else profile_name,
         display_name=user.employee.display_name if user.employee else profile_name,
         role=user.role.name if user.role else "",
-        photo=user.employee.photo if user.employee else None,
+        photo=user.profile_image or (user.employee.photo if user.employee else None),
         token=token,
         permissions=await RoleService(session).effective_permissions(user),
         workspaces=[

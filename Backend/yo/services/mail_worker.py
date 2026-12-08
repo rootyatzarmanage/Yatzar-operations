@@ -36,7 +36,7 @@ from yo.models.workspace import Workspace
 from yo.repositories.email_marketing import EmailMarketingRepository
 from yo.repositories.workspace import WorkspaceRepository
 from yo.services.email_marketing import EmailMarketingService
-from yo.services.notifications import create_notification
+from yo.services.user_reminders import create_user_reminder
 from yo.core.secret_box import decrypt_secret
 from yo.core.reminders import refresh_next_reminder_at
 
@@ -172,11 +172,12 @@ async def send_activity_reminders(session, source, kind, activity_type, title, e
                     target_path = f"/workspace/{source.workspace_id}/calls?call_id={source.id}"
                 else:
                     target_path = f"/workspace/{source.workspace_id}/calendar?date={event_time.astimezone(zone).date().isoformat()}"
-                await create_notification(
-                    session, recipient_id, source.workspace_id, kind, source.id,
+                await create_user_reminder(
+                    session, recipient_id, kind, source.id,
                     f"{title} reminder", f"{values['when']} · {workspace.name if workspace else 'Workspace'}",
-                    target_path,
+                    target_path, milestone_at,
                     f"reminder:{kind}:{source.id}:{recipient_id}:{event_time.isoformat()}:{milestone}",
+                    source.workspace_id,
                 )
             if not mail_enabled:
                 continue
@@ -220,17 +221,18 @@ async def process_task_reminder(session, task, workspace, now, setting=None, not
     lead_minutes = setting.tasks_popup_lead_minutes if setting else 0
     recipients = {task.task_owner_id, task.assigned_to} - {None}
     zone = ZoneInfo(settings.MAIL_TIMEZONE)
-    due_at = datetime.combine(task.due_date, time.min, tzinfo=zone).astimezone(timezone.utc) if task.due_date else None
+    due_at = datetime.combine(task.due_date, task.due_time or time.min, tzinfo=zone).astimezone(timezone.utc) if task.due_date else None
 
     async def popup(title, when, milestone):
         if not task.workspace_id:
             return
         for recipient_id in recipients:
-            await create_notification(
-                session, recipient_id, task.workspace_id, "task", task.id, title,
+            await create_user_reminder(
+                session, recipient_id, "task", task.id, title,
                 f"Due {task.due_date.isoformat()} · {workspace.name}",
-                f"/workspace/{task.workspace_id}/task?task_id={task.id}",
+                f"/workspace/{task.workspace_id}/task?task_id={task.id}", when,
                 f"reminder:task:{task.id}:{recipient_id}:{milestone}:{task.due_date.isoformat()}",
+                task.workspace_id,
             )
 
     if task.status.lower() in {"completed", "cancelled", "canceled"}:
@@ -248,7 +250,7 @@ async def process_task_reminder(session, task, workspace, now, setting=None, not
     if when > now or now >= when + timedelta(minutes=5):
         return
     reminder_kind = (task.reminder_type or "").lower()
-    if "popup" in reminder_kind:
+    if "popup" in reminder_kind or "email" in reminder_kind:
         await popup(f"Task reminder: {task.subject}", when, "custom")
     if "email" not in reminder_kind:
         return
@@ -341,9 +343,11 @@ async def process_reminder(model, source_id=None, session=None, settings_row=Non
                 if email:
                     await deliver(session, source, "calendar", when, email, f"Reminder: {title}", reminder_body(title, event_time, source.description))
                 if source.created_by:
-                    await create_notification(session, source.created_by, source.workspace_id, "calendar", source.id,
+                    await create_user_reminder(session, source.created_by, "calendar", source.id,
                         f"Event reminder: {title}", f"{event_time.isoformat()} · {workspace.name}",
-                        f"/workspace/{source.workspace_id}/calendar", f"reminder:calendar:{source.id}:{source.created_by}:{event_time.isoformat()}:{when.isoformat()}")
+                        f"/workspace/{source.workspace_id}/calendar", when,
+                        f"reminder:calendar:{source.id}:{source.created_by}:{event_time.isoformat()}:{when.isoformat()}",
+                        source.workspace_id)
             else:
                 for guest in source.guests:
                     if not guest.is_removed and not guest.is_organizer and guest.response != "declined":

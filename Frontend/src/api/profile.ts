@@ -8,6 +8,7 @@ export type UserProfile = {
   state: string;
   district: string;
   pincode: string;
+  profile_image?: string | null;
 };
 
 export function getProfile() {

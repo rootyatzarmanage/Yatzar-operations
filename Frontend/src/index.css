@@ -608,6 +608,12 @@ button.bg-blue-light-500 {
 }
 
 @layer utilities {
+  .dark input[type="date"],
+  .dark input[type="datetime-local"],
+  .dark input[type="time"] {
+    color-scheme: dark;
+  }
+
   /* For Remove Date Icon */
   input[type="time"]::-webkit-inner-spin-button,
   input[type="time"]::-webkit-calendar-picker-indicator {
