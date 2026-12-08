@@ -3,7 +3,8 @@
 import PageMeta from "@/components/common/PageMeta";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import { useAuth } from "@/context/AuthContext";
-import { API_BASE, request } from "@/api/client";
+import { request } from "@/api/client";
+import { getStorageFileUrl } from "@/api/storage";
 import { getProfile, updateProfile, uploadProfilePhoto } from "@/api/profile";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
@@ -32,10 +33,7 @@ function splitName(name: string | null | undefined) {
 }
 
 function getProfilePhotoUrl(photo: string | null | undefined) {
-  if (!photo) return "";
-  if (/^https?:\/\//i.test(photo)) return photo;
-  const backendOrigin = API_BASE.startsWith("/") ? "" : API_BASE.replace(/\/api\/v1\/?$/, "");
-  return `${backendOrigin}/storage/workspaces/${photo.replace(/^storage\//, "").replace(/^\/+/, "")}`;
+  return getStorageFileUrl(photo);
 }
 
 export default function Profile() {

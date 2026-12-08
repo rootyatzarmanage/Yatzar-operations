@@ -7,14 +7,12 @@ import { Dropdown } from "../ui/dropdown/Dropdown";
 import { useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { useNavigate } from "react-router";
-import { API_BASE } from "@/api/client";
+import { getStorageFileUrl } from "@/api/storage";
 import { UserRound } from "lucide-react";
 
 function getProfilePhotoUrl(photo: string | null | undefined) {
   if (!photo) return "/images/user/owner.png";
-  if (/^https?:\/\//i.test(photo)) return photo;
-  const backendOrigin = API_BASE.startsWith("/") ? "" : API_BASE.replace(/\/api\/v1\/?$/, "");
-  return `${backendOrigin}/storage/workspaces/${photo.replace(/^storage\//, "").replace(/^\/+/, "")}`;
+  return getStorageFileUrl(photo);
 }
 
 export default function UserDropdown() {

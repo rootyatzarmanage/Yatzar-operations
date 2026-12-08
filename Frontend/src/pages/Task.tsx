@@ -1,7 +1,7 @@
 import { listContacts, type Contact } from "@/api/contacts";
 import { listLeads, type LeadRecord } from "@/api/leads";
 import { listCustomers, type CustomerRecord } from "@/api/customers";
-import { getWorkspaceImageUrl } from "@/api/workspaces";
+import { getStorageFileUrl } from "@/api/storage";
 import { createTask, deleteTask, listTasks, updateAssignedTask, updateTask, type TaskApi, type TaskPayload } from "@/api/task";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
@@ -63,15 +63,15 @@ const inputClass =
   "w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-gray-700 outline-none transition focus:border-brand-300 focus:bg-white focus:ring-2 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90";
 const labelClass = "mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300";
 const boardStatusColor: Record<(typeof boardStatuses)[number], string> = {
-  "Not Started": "text-[#555555] dark:text-[#b3b3b3]",
-  Deferred: "text-[#cc6600]",
-  "In Progress": "text-[#0084d1]",
-  "Waiting for input": "text-[#987009]",
+  "Not Started": "text-[#707070] dark:text-gray-400",
+  Deferred: "text-[#005b87] dark:text-[#70ceff]",
+  "In Progress": "text-[#008ed0] dark:text-[#70ceff]",
+  "Waiting for input": "text-[#008ed0] dark:text-[#70ceff]",
 };
 const boardPriorityBadge: Record<TaskPriority, { label: string; color: string }> = {
-  High: { label: "High", color: "bg-[#cc0000]" },
-  Normal: { label: "Medium", color: "bg-[#ff8000]" },
-  Low: { label: "Low", color: "bg-[#0080ff]" },
+  High: { label: "High", color: "bg-[#00a6f4]" },
+  Normal: { label: "Medium", color: "bg-[#007db8]" },
+  Low: { label: "Low", color: "bg-[#005b87]" },
 };
 const priorityBadgeStyle: Record<TaskPriority, string> = {
   High: "text-red-700 dark:bg-red-500/20 dark:text-red-300",
@@ -712,9 +712,9 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                     }}
                     className={`min-h-80 min-w-0 rounded-xl border p-3 transition-colors dark:bg-white/2 ${dragOverStatus === status ? "border-dashed border-brand-400 bg-brand-50/70 ring-2 ring-brand-200 dark:bg-brand-500/10" : "border-gray-200 bg-gray-50/70 dark:border-gray-800"}`}
                   >
-                    <header className="mb-3 flex items-center justify-between rounded-lg bg-brand-50 px-3 py-3 text-sm font-semibold text-brand-900 dark:bg-[#111] dark:text-gray-100">
+                    <header className="mb-3 flex items-center justify-between rounded-lg bg-[#00a6f4]/10 px-3 py-3 text-sm font-semibold text-[#005b87] dark:bg-[#00a6f4]/15 dark:text-[#70ceff]">
                       <span>{status}</span>
-                      <span className="rounded-full bg-brand-100 px-2 py-0.5 text-xs text-brand-700 dark:bg-[#242424] dark:text-gray-200">{columnTasks.length}</span>
+                      <span className="rounded-full bg-[#00a6f4]/20 px-2 py-0.5 text-xs text-[#007db8] dark:bg-[#00a6f4]/20 dark:text-[#70ceff]">{columnTasks.length}</span>
                     </header>
                     <div className="space-y-3">
                       {columnTasks.map((task) => {
@@ -724,11 +724,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                         const assignee = workspaceMembers.find((member) => member.id === task.assignedToId);
                         const assigneeName = assignee?.name || task.assignedTo || "Unknown assignee";
                         const assigneePhoto = assignee?.photo || (task.assignedToId === user?.id ? user.photo : null);
-                        const assigneePhotoUrl = assigneePhoto && getWorkspaceImageUrl(
-                          /^https?:\/\//i.test(assigneePhoto)
-                            ? assigneePhoto
-                            : `storage/workspaces/${assigneePhoto.replace(/^\/+/, "").replace(/^storage\//, "")}`,
-                        );
+                        const assigneePhotoUrl = assigneePhoto && getStorageFileUrl(assigneePhoto);
                         const dueDate = task.dueDate
                           ? taskCardDate.format(new Date(task.dueDate)).replace(/ (\d{4})$/, ", $1")
                           : "—";
@@ -745,10 +741,10 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                               setDraggedTaskId(null);
                               setDragOverStatus(null);
                             }}
-                            className={`min-h-36 rounded-[6px] border border-[#e5e5e5] bg-white px-2.5 pt-1.5 pb-0.5 font-inter text-[11px] leading-4 text-black transition-opacity dark:border-[#303030] dark:bg-[#1a1a1a] dark:text-gray-100 ${canMove ? "cursor-grab active:cursor-grabbing" : ""} ${draggedTaskId === task.id ? "opacity-40" : ""}`}
+                            className={`min-h-36 rounded-lg border border-[#e5e5e5] bg-white px-3 py-2.5 font-inter text-[11px] leading-4 text-black shadow-sm transition-opacity dark:border-[#303030] dark:bg-[#1a1a1a] dark:text-gray-100 ${canMove ? "cursor-grab active:cursor-grabbing" : ""} ${draggedTaskId === task.id ? "opacity-40" : ""}`}
                           >
                             <div className="flex items-start justify-between gap-2">
-                              <h4 title={task.subject} className="min-w-0 truncate text-[22px] leading-[26px] font-medium">{task.subject}</h4>
+                              <h4 title={task.subject} className="min-w-0 truncate text-lg leading-6 font-medium">{task.subject}</h4>
                               {priority && (
                                 <span className={`mt-0.5 inline-flex h-[19px] shrink-0 items-center rounded-[5px] px-2.5 text-[8px] leading-none text-white ${priority.color}`}>
                                   {priority.label}
