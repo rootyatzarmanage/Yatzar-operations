@@ -41,7 +41,8 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { hasPermission, useAuth } from "@/context/AuthContext";
-import { API_BASE, ApiValidationError } from "@/api/client";
+import { ApiValidationError } from "@/api/client";
+import { getStorageFileUrl } from "@/api/storage";
 import { Eye, EyeOff, Image as ImageIcon } from "lucide-react";
 
 type Field = {
@@ -67,9 +68,7 @@ type Team = {
 type TeamFormValues = Record<string, string>;
 
 function getEmployeeFileUrl(path: string) {
-  if (/^https?:\/\//i.test(path)) return path;
-  const backendOrigin = API_BASE.startsWith("/") ? "" : API_BASE.replace(/\/api\/v1\/?$/, "");
-  return `${backendOrigin}/storage/workspaces/${path.replace(/^storage\//, "").replace(/^\/+/, "")}`;
+  return getStorageFileUrl(path);
 }
 
 const fieldGroups: {

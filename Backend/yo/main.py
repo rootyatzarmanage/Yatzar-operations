@@ -24,6 +24,7 @@ from yo.core.auth.dependencies import CurrentUser
 from yo.core.database import DatabaseSession
 from yo.models.contact import Contact
 from yo.models.employee import Employee
+from yo.models.user import User
 from yo.repositories.contact import ContactRepository
 from yo.repositories.workspace import WorkspaceRepository
 from yo.services.role import RoleService
@@ -79,6 +80,26 @@ async def public_email_image(owner_id: UUID, filename: str):
     if not destination.is_relative_to(directory) or not destination.is_file():
         raise AppException("Image not found.", 404)
     return FileResponse(destination, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+@app.get("/storage/teams/{owner_id}/profile-photo/{filename}", include_in_schema=False)
+async def public_employee_profile_photo(owner_id: UUID, filename: str, session: DatabaseSession):
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}\.(jpg|jpeg|png|gif|webp)", filename):
+        raise AppException("Image not found.", 404)
+    relative_path = f"storage/teams/{owner_id}/profile-photo/{filename}"
+    user = await session.scalar(select(User.id).where(
+        User.id == owner_id,
+        User.profile_image == relative_path,
+        User.deleted_at.is_(None),
+    ).limit(1))
+    employee = await session.scalar(select(Employee.id).where(
+        Employee.photo == relative_path,
+        Employee.deleted_at.is_(None),
+    ).limit(1))
+    directory = (STORAGE_DIR / "teams" / str(owner_id) / "profile-photo").resolve()
+    destination = (directory / filename).resolve()
+    if (user is None and employee is None) or not destination.is_relative_to(directory) or not destination.is_file():
+        raise AppException("Image not found.", 404)
+    return FileResponse(destination, headers={"Cache-Control": "private, no-store"})
  
 @app.get("/storage/workspaces/{workspace_id}/{filename}", include_in_schema=False)
 async def public_workspace_image(workspace_id: UUID, filename: str):
