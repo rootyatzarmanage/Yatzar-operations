@@ -773,13 +773,13 @@ export default function Workspace() {
                         key={workspace.id}
                         onClick={() => { setWorkspaceMenuId(null); openWorkspace(workspace); }}
                         aria-label={`Open workspace ${workspace.name}`}
-                        className={`group relative flex cursor-pointer flex-col overflow-hidden rounded-lg border bg-white shadow-theme-xs transition hover:border-brand-500 hover:shadow-theme-md dark:bg-[#1f1f1f] dark:hover:border-[#00a6f4] ${
+                        className={`group relative flex cursor-pointer flex-col overflow-hidden rounded-[14px] border bg-white shadow-theme-xs transition hover:border-brand-500 hover:shadow-theme-md dark:bg-[#1f1f1f] dark:hover:border-[#00a6f4] ${
                           isSelected
                             ? "border-[#00a6f4] ring-2 ring-[#00a6f4]/25"
                             : "border-gray-200 dark:border-[#303030]"
                         }`}
                       >
-                        <div className="relative grid h-36 w-full place-items-center overflow-hidden bg-[#d0d0d0] text-brand-500 dark:bg-[#303030] dark:text-[#00a6f4]">
+                        <div className="relative grid aspect-video w-full place-items-center overflow-hidden bg-[#c8c8c8] text-brand-500 dark:bg-[#303030] dark:text-[#00a6f4]">
                           {workspace.image ? (
                             <img
                               src={getWorkspaceImageUrl(workspace.image)}
@@ -827,23 +827,19 @@ export default function Workspace() {
                           )}
                         </div>
 
-                        <div className="flex min-h-[68px] flex-1 flex-col gap-1.5 p-3">
-                          <div className="flex items-start justify-between gap-3">
-                            <h3 className="truncate text-sm font-semibold text-brand-500 group-hover:underline dark:text-white">
+                        <div className="relative z-10 flex min-h-[112px] flex-1 flex-col gap-2 bg-white px-4 pb-4 pt-4 before:absolute before:-top-7 before:left-0 before:h-7 before:w-full before:bg-white before:content-[''] before:[clip-path:polygon(0_0,43%_0,52%_100%,100%_100%,100%_100%,0_100%)] dark:bg-[#1f1f1f] dark:before:bg-[#1f1f1f]">
+                          <div className="relative z-10 flex items-start justify-between gap-3">
+                            <h3 className="truncate text-lg font-semibold leading-tight text-gray-950 group-hover:underline dark:text-white sm:text-xl">
                               {workspace.name}
                             </h3>
                             <span
-                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                                workspace.status === "Enabled"
-                                  ? "bg-success-50 text-success-700 dark:bg-[#00a6f4]/15 dark:text-[#45c4ff]"
-                                  : "bg-gray-100 text-gray-600 dark:bg-white/5 dark:text-gray-400"
-                              }`}
+                              className="shrink-0 rounded-full bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-500 dark:bg-brand-500/15 dark:text-[#45c4ff]"
                             >
                               {workspace.status}
                             </span>
                           </div>
 
-                          <p className="line-clamp-1 text-[11px] text-gray-500 dark:text-gray-400">
+                          <p className="relative z-10 line-clamp-2 text-sm text-gray-500 dark:text-gray-400">
                             {workspace.description || "No description added."}
                           </p>
                         </div>
