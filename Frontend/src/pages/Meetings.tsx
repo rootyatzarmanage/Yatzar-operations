@@ -626,7 +626,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
         ? (form.meetingProvider as MeetingProvider)
         : null,
       meeting_link: form.venue === "Online" ? form.meetingLink.trim() || null : null,
-      meeting_provider_id: !editingId && form.meetingProvider === "Microsoft Teams" ? teamsDraftId : null,
+      ...(!editingId ? { meeting_provider_id: form.meetingProvider === "Microsoft Teams" ? teamsDraftId : null } : {}),
       all_day: form.allDay,
       starts_at: toApiDateTime(form.from, form.allDay),
       ends_at: toApiDateTime(form.to, form.allDay),
@@ -700,17 +700,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
     }
   };
 
-  const setAllDay = (allDay: boolean) =>
-    setForm((cur) => ({
-      ...cur,
-      allDay,
-      from: allDay
-        ? cur.from.slice(0, 10)
-        : `${cur.from.slice(0, 10)}T15:00`,
-      to: allDay
-        ? cur.to.slice(0, 10)
-        : `${cur.to.slice(0, 10)}T16:00`,
-    }));
+  const setAllDay = (allDay: boolean) => setForm((current) => ({ ...current, allDay }));
 
   const renderSelect = (
     id: string,
@@ -1130,7 +1120,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                             setForm((current) => ({ ...current, venue: "Online", meetingProvider: provider }));
                             void generateTeamsLink();
                           }}
-                          className={`min-h-24 w-full rounded-xl border p-3 text-left transition ${form.meetingProvider === provider ? "border-brand-500 bg-brand-50 ring-1 ring-brand-500 dark:bg-brand-500/10" : "border-gray-200 hover:border-brand-300 dark:border-gray-700"}`}
+                          className={`min-h-24 w-full rounded-xl border p-3 text-left transition ${form.meetingProvider === provider ? "border-[#00a6f4] bg-[#00a6f4]/10 ring-1 ring-[#00a6f4]" : "border-gray-200 hover:border-[#00a6f4] dark:border-gray-700"}`}
                         >
                           <span className="block text-sm font-semibold text-gray-800 dark:text-white/90">{provider}</span>
                           <span className="mt-2 block text-xs text-gray-500 dark:text-gray-400">
@@ -1148,7 +1138,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                         setTeamsDraftId(null);
                         setForm((current) => ({ ...current, venue: "Online", meetingProvider: "Other", meetingLink: "" }));
                       }}
-                      className={`min-h-24 w-full rounded-xl border p-3 text-left text-sm font-semibold transition ${form.meetingProvider === "Other" ? "border-brand-500 bg-brand-50 text-brand-700 ring-1 ring-brand-500 dark:bg-brand-500/10 dark:text-brand-300" : "border-gray-200 text-gray-700 hover:border-brand-300 dark:border-gray-700 dark:text-gray-300"}`}
+                      className={`min-h-24 w-full rounded-xl border p-3 text-left text-sm font-semibold transition ${form.meetingProvider === "Other" ? "border-[#00a6f4] bg-[#00a6f4]/10 text-[#007db8] ring-1 ring-[#00a6f4] dark:text-[#70ceff]" : "border-gray-200 text-gray-700 hover:border-[#00a6f4] dark:border-gray-700 dark:text-gray-300"}`}
                     >
                       <span>External Provider</span>
                     </button>
@@ -1204,10 +1194,11 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                 <input
                   id="meeting-from"
                   type={form.allDay ? "date" : "datetime-local"}
-                  value={form.from}
-                  onChange={(e) =>
-                    setForm({ ...form, from: e.target.value })
-                  }
+                  value={form.allDay ? form.from.slice(0, 10) : form.from}
+                  onChange={(e) => setForm((current) => ({
+                    ...current,
+                    from: form.allDay ? `${e.target.value}T${current.from.slice(11, 16) || "00:00"}` : e.target.value,
+                  }))}
                   className={inputClass}
                 />
               </div>
@@ -1219,10 +1210,11 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                 <input
                   id="meeting-to"
                   type={form.allDay ? "date" : "datetime-local"}
-                  value={form.to}
-                  onChange={(e) =>
-                    setForm({ ...form, to: e.target.value })
-                  }
+                  value={form.allDay ? form.to.slice(0, 10) : form.to}
+                  onChange={(e) => setForm((current) => ({
+                    ...current,
+                    to: form.allDay ? `${e.target.value}T${current.to.slice(11, 16) || "00:00"}` : e.target.value,
+                  }))}
                   className={inputClass}
                 />
               </div>
@@ -1237,7 +1229,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                     {form.participants.map((p) => (
                       <span
                         key={p.key}
-                        className="rounded-full bg-brand-50 px-2.5 py-1 text-xs text-brand-600 dark:bg-brand-500/15 dark:text-brand-400"
+                        className="rounded-full bg-[#00a6f4]/10 px-2.5 py-1 text-xs text-[#007db8] dark:bg-[#00a6f4]/15 dark:text-[#70ceff]"
                       >
                         {p.name}
                       </span>

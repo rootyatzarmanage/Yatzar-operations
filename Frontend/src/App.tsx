@@ -24,6 +24,7 @@ import EventWebinar from "./pages/EventWebinar";
 import ControlPanel from "./pages/ControlPanel";
 import Notifications from "./pages/Notifications";
 import GlobalCalendar from "./pages/GlobalCalendar";
+import Announcements from "./pages/Announcements";
 import Trash from "./pages/Trash";
 import { hasPermission, useAuth } from "./context/AuthContext";
 import { useWorkspace } from "./context/WorkspaceContext";
@@ -170,6 +171,7 @@ export default function App() {
             <Route path="/teams" element={<PermissionRoute menu="Teams"><Teams /></PermissionRoute>} />
             <Route path="/others" element={<PermissionRoute menu="Teams"><Others /></PermissionRoute>} />
             <Route path="/control-panel" element={<PermissionRoute menu="Teams" role="Super Admin"><ControlPanel /></PermissionRoute>} />
+            <Route path="/announcements" element={<PermissionRoute menu="Teams" role="Super Admin"><Announcements /></PermissionRoute>} />
             <Route path="/notifications" element={<Notifications />} />
             <Route path="/calendar-overview" element={<GlobalCalendar />} />
 

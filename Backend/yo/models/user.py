@@ -33,6 +33,7 @@ class User(Base, TimestampMixin, SoftDeleteMixin):
     state: Mapped[str | None] = mapped_column(String(100), nullable=True)
     district: Mapped[str | None] = mapped_column(String(100), nullable=True)
     pincode: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    profile_image: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     employee: Mapped["Employee | None"] = relationship(back_populates="user")
     role: Mapped["Role | None"] = relationship(back_populates="users")
