@@ -33,6 +33,7 @@ class ContactResponse(BaseModel):
     mobile: str | None = None
     date_of_birth: date | None = None
     lead_source: str | None = None
+    lead_priority: str | None = None
     department: str | None = None
     tag_id: UUID | None = None
     mailing_country: str | None = None

@@ -58,6 +58,7 @@ type Task = {
 const statuses: TaskStatus[] = ["Not Started", "Deferred", "In Progress", "Waiting for input", "Completed"];
 const boardStatuses: Exclude<TaskStatus, "Completed">[] = ["Not Started", "Deferred", "In Progress", "Waiting for input"];
 const priorities: TaskPriority[] = ["High", "Normal", "Low"];
+const priorityLabel = (priority: TaskPriority) => priority === "Normal" ? "Medium" : priority;
 
 const inputClass =
   "w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-gray-700 outline-none transition focus:border-brand-300 focus:bg-white focus:ring-2 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90";
@@ -69,14 +70,14 @@ const boardStatusColor: Record<(typeof boardStatuses)[number], string> = {
   "Waiting for input": "text-[#008ed0] dark:text-[#70ceff]",
 };
 const boardPriorityBadge: Record<TaskPriority, { label: string; color: string }> = {
-  High: { label: "High", color: "bg-[#00a6f4]" },
-  Normal: { label: "Medium", color: "bg-[#007db8]" },
-  Low: { label: "Low", color: "bg-[#005b87]" },
+  High: { label: "High", color: "bg-[#FF9999] text-[#990000] dark:bg-[#4A2020] dark:text-[#FF9999]" },
+  Normal: { label: "Medium", color: "bg-[#FFDB99] text-[#996300] dark:bg-[#4A3510] dark:text-[#FFDB99]" },
+  Low: { label: "Low", color: "bg-[#E0FBF5] text-[#6A928B] dark:bg-[#21423B] dark:text-[#B1F4E7]" },
 };
 const priorityBadgeStyle: Record<TaskPriority, string> = {
-  High: "text-red-700 dark:bg-red-500/20 dark:text-red-300",
-  Normal: "text-amber-700 dark:bg-amber-500/20 dark:text-amber-300",
-  Low: "text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
+  High: "bg-[#FF9999] text-[#990000] dark:bg-[#4A2020] dark:text-[#FF9999]",
+  Normal: "bg-[#FFDB99] text-[#996300] dark:bg-[#4A3510] dark:text-[#FFDB99]",
+  Low: "bg-[#E0FBF5] text-[#6A928B] dark:bg-[#21423B] dark:text-[#B1F4E7]",
 };
 const taskCardAction = "grid size-6 shrink-0 place-items-center rounded-sm transition-colors hover:bg-black/5 dark:hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-1";
 const taskCardDate = new Intl.DateTimeFormat("en-GB", {
@@ -746,7 +747,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                             <div className="flex items-start justify-between gap-2">
                               <h4 title={task.subject} className="min-w-0 truncate text-lg leading-6 font-medium">{task.subject}</h4>
                               {priority && (
-                                <span className={`mt-0.5 inline-flex h-[19px] shrink-0 items-center rounded-[5px] px-2.5 text-[8px] leading-none text-white ${priority.color}`}>
+                                <span className={`mt-0.5 inline-flex h-[19px] shrink-0 items-center rounded-[5px] px-2.5 text-[8px] leading-none ${priority.color}`}>
                                   {priority.label}
                                 </span>
                               )}
@@ -897,7 +898,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                         <span className="rounded-full px-2.5 py-1 text-xs font-medium text-success-600 dark:bg-success-500/15 dark:text-success-500">Completed</span>
                       </td>}
                       {completedColumns[3] && <td className="px-4 py-3 sm:px-5">
-                        <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${priorityBadgeStyle[task.priority]}`}>{task.priority}</span>
+                        <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${priorityBadgeStyle[task.priority]}`}>{priorityLabel(task.priority)}</span>
                       </td>}
                       {completedColumns[4] && <td className="px-4 py-3 text-gray-600 sm:px-5 dark:text-gray-300">{relatedTypes.join(", ") || "—"}</td>}
                       {completedColumns[5] && <td className="max-w-64 px-4 py-3 text-gray-600 sm:px-5 dark:text-gray-300">
@@ -1054,7 +1055,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
               <div>
                 <label htmlFor="task-priority" className={labelClass}>Priority</label>
                 <select id="task-priority" value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value as TaskPriority })} className={inputClass}>
-                  {priorities.map((p) => <option key={p}>{p}</option>)}
+                  {priorities.map((p) => <option key={p} value={p}>{priorityLabel(p)}</option>)}
                 </select>
               </div>
               <div className="relative">

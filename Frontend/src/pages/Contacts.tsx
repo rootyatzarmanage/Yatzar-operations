@@ -278,6 +278,7 @@ export default function Contacts({ embed }: EmbedProps = {}) {
     id: string;
     to: MoveTarget;
     workspaceIds: string[];
+    leadPriority?: "Cold" | "Warm" | "Hot";
   } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [page, setPage] = useState(1);
@@ -883,6 +884,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
           );
           if (existing) {
             await addContactToLeads(existing.id, workspaceId);
+            await updateContact(existing.id, { lead_priority: moveRequest.leadPriority ?? "Cold" });
             movedIds.push(existing.id);
           } else {
             const copy = await createContact(
@@ -890,6 +892,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
             );
             try {
               await addContactToLeads(copy.id, workspaceId);
+              await updateContact(copy.id, { lead_priority: moveRequest.leadPriority ?? "Cold" });
             } catch (error) {
               await deleteContact(copy.id).catch(() => undefined);
               throw error;
@@ -900,6 +903,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
         const workspaceId = currentWorkspace?.id;
         if (!workspaceId) throw new Error("Select a workspace before moving this contact to Leads.");
         await addContactToLeads(contact.id, workspaceId);
+        await updateContact(contact.id, { lead_priority: moveRequest.leadPriority ?? "Cold" });
         movedIds.push(contact.id);
       } else {
         await addContactToCustomers(contact.id, contact.workspace);
@@ -1917,6 +1921,7 @@ const handleBulkTag = async () => {
                 </div>
               </fieldset>
             )}
+            {moveRequest.to === "leads" && <div className="mt-5"><label htmlFor="move-lead-priority" className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-200">Lead priority</label><select id="move-lead-priority" value={moveRequest.leadPriority ?? "Cold"} onChange={(event) => setMoveRequest((current) => current ? { ...current, leadPriority: event.target.value as "Cold" | "Warm" | "Hot" } : current)} className="h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-dark dark:text-white/90"><option value="Cold">Cold</option><option value="Warm">Warm</option><option value="Hot">Hot</option></select><div className="mt-2 flex gap-2">{([["Cold", "bg-[#E0FBF5] text-[#6A928B] dark:bg-[#21423B] dark:text-[#B1F4E7]"], ["Warm", "bg-[#FFDB99] text-[#996300] dark:bg-[#4A3510] dark:text-[#FFDB99]"], ["Hot", "bg-[#FF9999] text-[#990000] dark:bg-[#4A2020] dark:text-[#FF9999]"]] as const).map(([label, colors]) => <span key={label} className={`rounded px-2 py-1 text-xs ${colors}`}>{label}</span>)}</div></div>}
             <div className="mt-6 flex justify-end gap-3">
               <button
                 type="button"

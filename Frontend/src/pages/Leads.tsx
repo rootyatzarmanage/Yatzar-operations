@@ -26,9 +26,14 @@ const fallbackSources = ["Website", "Referral", "Social media", "Cold call", "Ev
 const text = (value: string | boolean | undefined) => String(value ?? "");
 const leadName = (lead: LeadRecord) =>
   `${text(lead.firstName)} ${text(lead.lastName)}`.trim() || text(lead.company);
+const leadPriorityStyles = {
+  Cold: "bg-[#E0FBF5] text-[#6A928B] dark:bg-[#21423B] dark:text-[#B1F4E7]",
+  Warm: "bg-[#FFDB99] text-[#996300] dark:bg-[#4A3510] dark:text-[#FFDB99]",
+  Hot: "bg-[#FF9999] text-[#990000] dark:bg-[#4A2020] dark:text-[#FF9999]",
+} as const;
 
 const columns: Column<LeadRecord>[] = [
-  { header: "Lead Name", render: (r) => <span className="font-medium text-gray-800 dark:text-white/90">{leadName(r)}</span> },
+  { header: "Lead Name", render: (r) => <span className="flex flex-col items-start gap-1 font-medium text-gray-800 dark:text-white/90">{r.leadPriority && <span className={`rounded px-2 py-0.5 text-[10px] font-normal ${leadPriorityStyles[r.leadPriority]}`}>{r.leadPriority}</span>}{leadName(r)}</span> },
   { header: "Company", render: (r) => text(r.company) || "—" },
   { header: "Email", render: (r) => text(r.email) || "—" },
   { header: "Phone", render: (r) => [text(r.phoneCountryCode), text(r.phone)].filter(Boolean).join(" ") || "—" },
@@ -51,6 +56,7 @@ const bulkImportFields = [
   { key: "mobileCountryCode", label: "Mobile country code", validate: validatePhoneCountryCode },
   { key: "mobile", label: "Mobile" },
   { key: "leadSource", label: "Lead source" },
+  { key: "leadPriority", label: "Lead priority" },
   { key: "tagName", label: "Tag name" },
   { key: "secondaryEmail", label: "Secondary email", type: "email" as const },
   { key: "emailOptOut", label: "Email opt out", type: "checkbox" as const },
@@ -129,6 +135,7 @@ export default function Leads({ embed }: EmbedProps = {}) {
           { key: "mobile", label: "Mobile", type: "tel", placeholder: "Enter mobile number" },
           { key: "website", label: "Website", placeholder: "https://" },
           { key: "leadSource", label: "Lead source", type: "select", options: sources },
+          { key: "leadPriority", label: "Lead priority", type: "select", options: ["Cold", "Warm", "Hot"], defaultValue: "Cold" },
           { key: "leadStatus", label: "Lead status", type: "select", options: ["Not contacted", "Attempted", "Contacted", "Qualified", "Lost"], defaultValue: "Not contacted" },
           { key: "industry", label: "Industry", type: "select", options: ["Technology", "Finance", "Manufacturing", "Retail", "Healthcare", "Education"] },
           { key: "employees", label: "No. of employees", type: "number", placeholder: "0" },
@@ -180,8 +187,10 @@ export default function Leads({ embed }: EmbedProps = {}) {
       store={store}
       filters={[
         { label: "Lead Source", get: (record) => text(record.leadSource) },
+        { label: "Lead Priority", get: (record) => text(record.leadPriority) },
         { label: "Lead Status", get: (record) => text(record.leadStatus) },
         { label: "Lead Owner", get: (record) => text(record.leadOwner) },
+        { label: "Tag", get: (record) => tags.find((tag) => tag.id === record.tagId)?.name ?? "" },
       ]}
       sorts={[
         { label: "Lead Name", get: leadName },
@@ -189,6 +198,7 @@ export default function Leads({ embed }: EmbedProps = {}) {
         { label: "Email", get: (record) => text(record.email) },
         { label: "Phone", get: (record) => [text(record.phoneCountryCode), text(record.phone)].filter(Boolean).join(" ") },
         { label: "Lead Source", get: (record) => text(record.leadSource) },
+        { label: "Lead Priority", get: (record) => text(record.leadPriority) },
         { label: "Lead Status", get: (record) => text(record.leadStatus) },
         { label: "Lead Owner", get: (record) => text(record.leadOwner) },
       ]}

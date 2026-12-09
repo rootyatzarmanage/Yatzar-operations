@@ -32,6 +32,7 @@ class ContactCreateRequest(BaseModel):
     mobile: str | None = Field(default=None, max_length=30)
     date_of_birth: date | None = None
     lead_source: str | None = Field(default=None, max_length=100)
+    lead_priority: str | None = Field(default=None, pattern="^(Cold|Warm|Hot)$")
     department: str | None = Field(default=None, max_length=150)
     tag_id: UUID | None = None
     tag_name: str | None = Field(default=None, max_length=100)
@@ -72,6 +73,7 @@ class ContactUpdateRequest(BaseModel):
     mobile: str | None = Field(default=None, max_length=30)
     date_of_birth: date | None = None
     lead_source: str | None = Field(default=None, max_length=100)
+    lead_priority: str | None = Field(default=None, pattern="^(Cold|Warm|Hot)$")
     department: str | None = Field(default=None, max_length=150)
     tag_id: UUID | None = None
     tag_name: str | None = Field(default=None, max_length=100)

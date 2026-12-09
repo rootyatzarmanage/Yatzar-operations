@@ -21,6 +21,7 @@ export type LeadRecord = StoredRecord & {
   faxCountryCode: string;
   mobileCountryCode: string;
   tagId: string;
+  leadPriority: "Cold" | "Warm" | "Hot" | "";
   phone: string;
 };
 
@@ -44,6 +45,7 @@ function toPayload(values: RecordValues): ContactPayload {
     secondary_email: nullable(values, "secondaryEmail"),
     department: nullable(values, "title"),
     lead_source: nullable(values, "leadSource"),
+    lead_priority: (nullable(values, "leadPriority") as "Cold" | "Warm" | "Hot" | null),
     description: nullable(values, "description"),
     tag_id: nullable(values, "tagId"),
     tag_name: nullable(values, "tagName"),
@@ -86,6 +88,7 @@ function fromContact(contact: Contact): LeadRecord {
     fax: contact.other_phone ?? "",
     title: contact.department ?? "",
     leadSource: contact.lead_source ?? "",
+    leadPriority: contact.lead_priority ?? "",
     emailOptOut: contact.email_opt_out,
     country: contact.mailing_country ?? "",
     flat: contact.mailing_building ?? "",
