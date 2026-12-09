@@ -25,7 +25,7 @@ const LayoutContent: React.FC = () => {
         )}
       >
         <AppHeader />
-        <main className="mx-auto max-w-(--breakpoint-2xl) p-4 md:p-6">
+        <main className="mx-auto max-w-(--breakpoint-2xl) p-4 pb-18 md:p-6 md:pb-18">
           <Outlet />
         </main>
       </div>

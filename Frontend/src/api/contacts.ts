@@ -65,6 +65,7 @@ export type ContactPayload = {
   other_phone_country_code: string | null;
   department: string | null;
   lead_source: string | null;
+  lead_priority?: "Cold" | "Warm" | "Hot" | null;
   tag_id: string | null;
   tag_name?: string | null;
   mailing_country: string | null;

@@ -57,16 +57,19 @@ export type ListCallsParams = {
   search?: string;
   page?: number;
   perPage?: number;
+  workspaceId: string;
 };
 
 export function listCalls({
   search,
   page = 1,
   perPage = 5,
-}: ListCallsParams = {}): Promise<CallList> {
+  workspaceId,
+}: ListCallsParams): Promise<CallList> {
   const query = new URLSearchParams({
     page: String(page),
     per_page: String(perPage),
+    workspace_id: workspaceId,
   });
   if (search?.trim()) query.set("search", search.trim());
   return request<CallList>(`/calls?${query.toString()}`);

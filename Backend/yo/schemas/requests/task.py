@@ -4,7 +4,7 @@ from uuid import UUID
 from typing import Literal
 from yo.core.mail_schedule import aware
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ContactSelectionRequest(BaseModel):
@@ -74,3 +74,34 @@ class TaskUpdateRequest(BaseModel):
     repeat_enabled: bool | None = None
     description: str | None = None
     assigned_to: UUID | None = None
+
+
+class TaskReallocationAssignmentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task_id: UUID
+    to_user_id: UUID
+
+
+class TaskReallocationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    workspace_id: UUID
+    from_user_id: UUID
+    assignments: list[TaskReallocationAssignmentRequest] = Field(default_factory=list, min_length=1)
+    to_user_id: UUID | None = None
+    task_ids: list[UUID] | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def validate_assignment_mode(self):
+        if self.assignments and (self.to_user_id is not None or self.task_ids is not None):
+            raise ValueError("Use either per-task assignments or the legacy single-destination fields.")
+        if not self.assignments and (self.to_user_id is None or self.task_ids is None):
+            raise ValueError("Provide per-task assignments or both legacy destination fields.")
+        if self.assignments:
+            task_ids = [item.task_id for item in self.assignments]
+            if len(task_ids) != len(set(task_ids)):
+                raise ValueError("Each task can be assigned only once.")
+        elif self.task_ids and len(self.task_ids) != len(set(self.task_ids)):
+            raise ValueError("Each task can be assigned only once.")
+        return self

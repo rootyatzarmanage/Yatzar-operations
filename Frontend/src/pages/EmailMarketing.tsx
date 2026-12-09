@@ -46,7 +46,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import RichTextEditor from "@/components/activities/RichTextEditor";
+import SummernoteEditor from "@/components/activities/SummernoteEditor";
 import EmailHtmlPreview from "@/components/activities/EmailHtmlPreview";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 
@@ -1912,7 +1912,7 @@ function EmailCampaignForm({
 
             <div className="mt-5">
               <span className={labelClass}>Content</span>
-              <RichTextEditor value={content} onChange={setContent} onUploadImage={async (file) => (await uploadEmailImage(file)).url} />
+              <SummernoteEditor value={content} onChange={setContent} onUploadImage={async (file) => (await uploadEmailImage(file)).url} />
             </div>
 
             <label className="mt-5 block">

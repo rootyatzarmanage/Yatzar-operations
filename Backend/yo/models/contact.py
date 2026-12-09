@@ -40,6 +40,7 @@ class Contact(Base):
     date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
     tag_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tags.id"),nullable=True,index=True)
     lead_source: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    lead_priority: Mapped[str | None] = mapped_column(String(10), nullable=True)
     department: Mapped[str | None] = mapped_column(String(150), nullable=True)
     mailing_country: Mapped[str | None] = mapped_column(String(100), nullable=True)
     mailing_state: Mapped[str | None] = mapped_column(String(100), nullable=True)

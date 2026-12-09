@@ -363,7 +363,7 @@ export default function UtilityDock() {
               <X size={18} />
             </button>
           </div>
-          <div className="flex-1 space-y-3 overflow-y-auto p-4">
+          <div className="flex-1 space-y-3 overflow-y-auto p-4 dark:bg-[#000000]">
             {storageError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-300">{storageError}</p>}
             {announcements.length === 0 ? <div className="flex h-full flex-col items-center justify-center px-6 text-center"><Megaphone size={38} className="text-gray-400 dark:text-gray-500" aria-hidden="true" /><p className="mt-4 text-sm font-semibold text-gray-800 dark:text-white/90">No new announcements</p><p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Announcements will appear here.</p></div> : announcements.map((announcement) => (
               <article key={announcement.id} className={`rounded-lg border p-3 ${announcement.read_at ? "border-gray-200 dark:border-gray-800" : "border-[#00a6f4]/50 bg-[#00a6f4]/5 dark:bg-[#00a6f4]/10"}`}>
@@ -400,7 +400,7 @@ export default function UtilityDock() {
               <X size={18} />
             </button>
           </div>
-          <div className="space-y-3 overflow-y-auto p-4">
+          <div className="space-y-3 overflow-y-auto p-4 dark:bg-[#000000]">
             {storageError && <p role="alert" className="rounded-lg bg-[#00a6f4]/10 px-3 py-2 text-xs text-[#007db8] dark:bg-[#00a6f4]/15 dark:text-[#70ceff]">Could not sync reminders: {storageError}</p>}
 
             {storedData.reminders.length === 0 && triggeredReminders.length === 0 ? (
@@ -552,7 +552,8 @@ export default function UtilityDock() {
         </section>
       )}
 
-      <nav aria-label="Quick tools" className="fixed bottom-3 end-3 z-[72] flex items-center gap-1 rounded-xl border border-gray-200 bg-white/95 p-1.5 shadow-theme-lg backdrop-blur dark:border-gray-700 dark:bg-gray-dark/95 sm:bottom-4 sm:end-4">
+      <nav aria-label="Quick tools" className="fixed inset-x-0 bottom-0 z-[60] flex w-full justify-end border-t bg-white/95 px-3 py-1.5 shadow-theme-lg backdrop-blur dark:bg-[#000000] dark:border-gray-800">
+        <div className="flex w-fit items-center bg-white dark:bg-[#000000]">
         <button
           type="button"
           onClick={() => togglePanel("announcements")}
@@ -590,6 +591,7 @@ export default function UtilityDock() {
         >
           <StickyNote size={18} aria-hidden="true" />
         </button>
+        </div>
       </nav>
     </>
   );
