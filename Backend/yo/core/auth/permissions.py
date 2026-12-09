@@ -25,7 +25,7 @@ async def require_workspace_admin(current_user: CurrentUser) -> User:
 
 
 def require_permission(menu_key: str, action: str):
-    if action not in {"create", "view", "update", "delete"}:
+    if action not in {"create", "view", "update", "delete", "reallocate"}:
         raise ValueError("Unknown permission action")
 
     async def check(session: DatabaseSession, current_user: CurrentUser) -> User:

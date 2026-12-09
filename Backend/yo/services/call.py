@@ -3,6 +3,8 @@ from uuid import UUID
 from fastapi import HTTPException
 
 from yo.services.workspace import WorkspaceService
+from yo.services.role import RoleService
+from yo.models.user import User
 from yo.core.assignee import validate_assignee
 from yo.repositories.call import CallRepository
 from yo.schemas.requests.call import CallCreateRequest, CallUpdateRequest
@@ -17,11 +19,17 @@ class CallService:
         self.repository = repository
         self.user_id = user_id
 
+    async def _activity_visibility(self) -> dict:
+        user = await self.repository.session.get(User, self.user_id)
+        return await RoleService(self.repository.session).activity_visibility_for(
+            user.role_id if user else None, self.repository.workspace_id, "calls",
+        )
+
     async def get_call(self, call_id: UUID, user_id: UUID):
         await WorkspaceService(self.repository.session).ensure_access(
             self.user_id, self.repository.workspace_id,
         )
-        call = await self.repository.get_call(call_id, user_id)
+        call = await self.repository.get_call(call_id, user_id, await self._activity_visibility())
         if not call:
             raise HTTPException(status_code=404, detail="Call not found.")
         return call
@@ -63,6 +71,7 @@ class CallService:
             page=page,
             per_page=per_page,
             call_id=call_id,
+            visibility=await self._activity_visibility(),
         )
 
         if call_id is not None and not result["items"]:

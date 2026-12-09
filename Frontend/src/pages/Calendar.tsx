@@ -19,6 +19,7 @@ import Calls from "@/pages/Calls";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useLocation } from "react-router";
 import { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
+import { useWorkspace } from "@/context/WorkspaceContext";
 
 /* ------------------------------------------------------------------ types */
 type View = "day" | "week" | "month" | "year";
@@ -164,6 +165,7 @@ function Swatch({ color }: { color: string }) {
 export default function Calendar() {
   const location = useLocation();
   const { user } = useAuth();
+  const { currentWorkspace } = useWorkspace();
   const workspaceMembers = useWorkspaceMembers();
   const memberName = (id?: string | null) => {
     if (!id) return "—";
@@ -235,13 +237,13 @@ export default function Calendar() {
     void listMeetings({ page: 1, perPage: 100 })
       .then((r) => { if (active) setMeetings(r.items); })
       .catch(() => undefined);
-    void listCalls({ page: 1, perPage: 100 })
+    if (currentWorkspace?.id) void listCalls({ page: 1, perPage: 100, workspaceId: currentWorkspace.id })
       .then((r) => { if (active) setCalls(r.items); })
       .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, [tick]);
+  }, [tick, currentWorkspace?.id]);
 
   /* ---- calendar events (own + invited), re-fetched when the visible range changes */
   useEffect(() => {

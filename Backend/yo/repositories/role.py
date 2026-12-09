@@ -7,6 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from yo.models.permission import Menu, Role, RolePermission
+from yo.models.employee import Employee
+from yo.models.role_activity_visibility import RoleActivityVisibility
+from yo.models.user import User, user_workspaces
 
 
 class RoleRepository:
@@ -73,7 +76,8 @@ class RoleRepository:
     async def permission_map_for_role(self, role_id: UUID) -> dict[str, dict]:
         result = await self.session.execute(
             select(Menu.key, Menu.name, RolePermission.can_create, RolePermission.can_view,
-                   RolePermission.can_update, RolePermission.can_delete)
+                   RolePermission.can_update, RolePermission.can_delete,
+                   RolePermission.task_visibility, RolePermission.can_reallocate)
             .select_from(Menu)
             .outerjoin(RolePermission, (RolePermission.menu_id == Menu.id) & (RolePermission.role_id == role_id) & RolePermission.deleted_at.is_(None))
             .where(Menu.deleted_at.is_(None), Menu.is_active.is_(True))
@@ -84,9 +88,105 @@ class RoleRepository:
                 "menu": name,
                 "create": bool(can_create), "view": bool(can_view),
                 "update": bool(can_update), "delete": bool(can_delete),
+                "task_visibility": task_visibility or "individual",
+                "can_reallocate": bool(can_reallocate),
             }
-            for key, name, can_create, can_view, can_update, can_delete in result.all()
+            for key, name, can_create, can_view, can_update, can_delete, task_visibility, can_reallocate in result.all()
         }
+
+    async def activity_visibility_for_workspace(self, role_id: UUID, workspace_id: UUID) -> dict[str, dict]:
+        result = await self.session.execute(
+            select(Menu.key, RoleActivityVisibility)
+            .join(RoleActivityVisibility, RoleActivityVisibility.menu_id == Menu.id)
+            .where(
+                RoleActivityVisibility.role_id == role_id,
+                RoleActivityVisibility.workspace_id == workspace_id,
+                Menu.key.in_(("tasks", "calls", "meetings")),
+                Menu.deleted_at.is_(None),
+                Menu.is_active.is_(True),
+            )
+        )
+        settings = {key: record for key, record in result.all()}
+        return {
+            key: {
+                "visibility": settings[key].visibility if key in settings else "individual",
+                "created_by_user_ids": [UUID(user_id) for user_id in settings[key].created_by_user_ids] if key in settings else [],
+                "assigned_to_user_ids": [UUID(user_id) for user_id in settings[key].assigned_to_user_ids] if key in settings else [],
+                "groups": [
+                    {"name": group.get("name", f"Group {index + 1}"), "user_ids": [UUID(user_id) for user_id in group.get("user_ids", [])]}
+                    for index, group in enumerate(settings[key].member_groups)
+                ] if key in settings else [],
+            }
+            for key in ("tasks", "calls", "meetings")
+        }
+
+    async def active_workspace_activity_members(self, workspace_id: UUID) -> list[dict]:
+        result = await self.session.execute(
+            select(User, Employee)
+            .join(user_workspaces, user_workspaces.c.user_id == User.id)
+            .outerjoin(Employee, Employee.user_id == User.id)
+            .where(
+                user_workspaces.c.workspace_id == workspace_id,
+                User.is_active.is_(True),
+                User.deleted_at.is_(None),
+            )
+            .order_by(User.first_name, User.last_name, User.username)
+        )
+        members = []
+        for user, employee in result.all():
+            if employee and (
+                employee.status != 1
+                or employee.deleted_at is not None
+                or (employee.employment_status and employee.employment_status.strip().lower() != "active")
+            ):
+                continue
+            name = (employee.display_name or employee.employee_name) if employee else None
+            name = name or " ".join(part for part in (user.first_name, user.last_name) if part).strip() or user.username
+            members.append({"user_id": user.id, "name": name})
+        return members
+
+    async def save_activity_visibility(
+        self,
+        role_id: UUID,
+        workspace_id: UUID,
+        settings_by_key: dict[str, dict],
+        updated_by: UUID,
+    ) -> None:
+        menu_result = await self.session.execute(
+            select(Menu.key, Menu.id).where(
+                Menu.key.in_(settings_by_key), Menu.deleted_at.is_(None), Menu.is_active.is_(True),
+            )
+        )
+        menu_ids = {key: menu_id for key, menu_id in menu_result.all()}
+        existing_result = await self.session.execute(
+            select(RoleActivityVisibility).where(
+                RoleActivityVisibility.role_id == role_id,
+                RoleActivityVisibility.workspace_id == workspace_id,
+            )
+        )
+        existing_by_menu = {row.menu_id: row for row in existing_result.scalars().all()}
+        for key, values in settings_by_key.items():
+            menu_id = menu_ids.get(key)
+            if menu_id is None:
+                continue
+            record = existing_by_menu.get(menu_id)
+            if record is None:
+                record = RoleActivityVisibility(
+                    role_id=role_id,
+                    menu_id=menu_id,
+                    workspace_id=workspace_id,
+                    created_by=updated_by,
+                )
+                self.session.add(record)
+            record.visibility = values["visibility"]
+            record.created_by_user_ids = [str(user_id) for user_id in values["created_by_user_ids"]]
+            record.assigned_to_user_ids = [str(user_id) for user_id in values["assigned_to_user_ids"]]
+            record.member_groups = [
+                {"name": group["name"], "user_ids": [str(user_id) for user_id in group["user_ids"]]}
+                for group in values["groups"]
+            ]
+            record.updated_by = updated_by
+        await self.session.flush()
 
     def add_permission(self, permission: RolePermission) -> None:
         self.session.add(permission)

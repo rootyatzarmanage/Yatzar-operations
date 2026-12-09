@@ -14,6 +14,8 @@ export type AuthUser = {
     view: boolean;
     update: boolean;
     delete: boolean;
+    task_visibility: "individual" | "all";
+    can_reallocate: boolean;
   }>;
   token?: string | null;
 };

@@ -40,6 +40,8 @@ class RolePermission(Base, TimestampMixin, SoftDeleteMixin):
     can_view: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     can_update: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     can_delete: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    task_visibility: Mapped[str] = mapped_column(String(20), nullable=False, default="individual", server_default="individual")
+    can_reallocate: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
 
     role: Mapped["Role"] = relationship(back_populates="permissions")
     menu: Mapped["Menu"] = relationship(back_populates="permissions")

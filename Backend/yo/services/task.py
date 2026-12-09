@@ -3,9 +3,18 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException
 
 from yo.services.workspace import WorkspaceService
+from yo.services.role import RoleService
 from yo.core.assignee import validate_assignee
 from yo.repositories.task import TaskRepository
-from yo.schemas.requests.task import TaskCreateRequest, TaskUpdateRequest
+from yo.schemas.requests.task import TaskCreateRequest, TaskReallocationRequest, TaskUpdateRequest
+from yo.schemas.responses.task import (
+    FormerTaskAssignee,
+    ReallocationPreviewTask,
+    TaskReallocationOptionsResponse,
+    TaskReallocationPreviewResponse,
+    TaskReallocationResultResponse,
+    WorkspaceTaskPerson,
+)
 from yo.models.user import User
 from yo.models.workspace import Workspace
 from yo.services.notifications import create_notification
@@ -80,16 +89,126 @@ class TaskService:
             await WorkspaceService(self.repository.session).ensure_access(
                 self.user_id, self.repository.workspace_id,
             )
-        return await self.repository.list_tasks(user_id, search)
+        user = await self.repository.session.get(User, user_id)
+        visibility = await RoleService(self.repository.session).activity_visibility_for(
+            user.role_id if user else None, self.repository.workspace_id, "tasks",
+        )
+        return await self.repository.list_tasks(user_id, search, visibility)
 
     async def get_task(self, task_id: UUID, user_id: UUID):
         await WorkspaceService(self.repository.session).ensure_access(
             self.user_id, self.repository.workspace_id,
         )
-        task = await self.repository.get_by_id(task_id, user_id)
+        user = await self.repository.session.get(User, user_id)
+        visibility = await RoleService(self.repository.session).activity_visibility_for(
+            user.role_id if user else None, self.repository.workspace_id, "tasks",
+        )
+        task = await self.repository.get_by_id(task_id, user_id, visibility)
         if not task:
             raise HTTPException(404, "Task not found.")
         return task
+
+    async def reallocation_options(self, workspace_id: UUID) -> TaskReallocationOptionsResponse:
+        await WorkspaceService(self.repository.session).ensure_access(self.user_id, workspace_id)
+        result = await self.repository.reallocation_options(workspace_id)
+        return TaskReallocationOptionsResponse.model_validate(result)
+
+    @staticmethod
+    def _workspace_person_name(user, employee=None) -> str:
+        if employee:
+            employee_name = employee.display_name or employee.employee_name
+            if employee_name and employee_name.strip():
+                return employee_name.strip()
+        return user_label(user) if user else "Former user"
+
+    async def _validate_reallocation_people(self, workspace_id: UUID, from_user_id: UUID, to_user_id: UUID):
+        await WorkspaceService(self.repository.session).ensure_access(self.user_id, workspace_id)
+        options = await self.repository.reallocation_options(workspace_id)
+        former = {item["user_id"]: item for item in options["former_assignees"]}
+        active = {item["user_id"]: item for item in options["active_members"]}
+        if from_user_id not in former:
+            raise HTTPException(409, "The selected former assignee is no longer eligible for reallocation.")
+        if to_user_id not in active:
+            raise HTTPException(409, "Choose an active member of this workspace as the replacement.")
+        if from_user_id == to_user_id:
+            raise HTTPException(422, "The former assignee and replacement must be different people.")
+        return former[from_user_id], active[to_user_id]
+
+    async def preview_reallocation(self, workspace_id: UUID, from_user_id: UUID, to_user_id: UUID) -> TaskReallocationPreviewResponse:
+        former, recipient = await self._validate_reallocation_people(workspace_id, from_user_id, to_user_id)
+        tasks = await self.repository.reallocation_tasks(workspace_id, from_user_id)
+        task_rows = []
+        for task in tasks:
+            owner = await self.repository.reallocation_person(task.task_owner_id)
+            completed_by = await self.repository.reallocation_person(task.completed_by) if task.completed_by else None
+            owner_user, owner_employee = owner if owner else (None, None)
+            completed_user, completed_employee = completed_by if completed_by else (None, None)
+            task_rows.append(ReallocationPreviewTask(
+                id=task.id,
+                subject=task.subject,
+                status=task.status,
+                task_owner_name=self._workspace_person_name(owner_user, owner_employee),
+                assigned_to_name=former["name"],
+                completed_by_name=self._workspace_person_name(completed_user, completed_employee) if task.completed_by else None,
+            ))
+        completed_count = sum(task.status == "Completed" for task in tasks)
+        return TaskReallocationPreviewResponse(
+            from_user=WorkspaceTaskPerson(user_id=from_user_id, name=former["name"]),
+            to_user=WorkspaceTaskPerson(user_id=to_user_id, name=recipient["name"]),
+            task_count=len(tasks),
+            pending_count=len(tasks) - completed_count,
+            completed_count=completed_count,
+            tasks=task_rows,
+        )
+
+    async def reallocate_tasks(self, request: TaskReallocationRequest) -> TaskReallocationResultResponse:
+        await WorkspaceService(self.repository.session).ensure_access(self.user_id, request.workspace_id)
+        options = await self.repository.reallocation_options(request.workspace_id)
+        former_members = {item["user_id"]: item for item in options["former_assignees"]}
+        active_members = {item["user_id"]: item for item in options["active_members"]}
+        if request.from_user_id not in former_members:
+            raise HTTPException(409, "The selected former assignee is no longer eligible for reallocation.")
+        if request.assignments:
+            target_by_task = {item.task_id: item.to_user_id for item in request.assignments}
+        else:
+            target_by_task = {task_id: request.to_user_id for task_id in request.task_ids or []}
+        for target_id in target_by_task.values():
+            if target_id not in active_members:
+                raise HTTPException(409, "Choose active workspace members as task replacements.")
+            if target_id == request.from_user_id:
+                raise HTTPException(422, "A task cannot be reassigned to the former member.")
+        tasks = await self.repository.reallocation_tasks(
+            request.workspace_id, request.from_user_id, lock=True,
+        )
+        current_task_ids = {task.id for task in tasks}
+        if request.assignments:
+            if not set(target_by_task).issubset(current_task_ids):
+                raise HTTPException(409, "One or more selected tasks changed after preview. Refresh and try again.")
+            tasks = [task for task in tasks if task.id in target_by_task]
+        elif current_task_ids != set(target_by_task):
+            raise HTTPException(409, "Tasks changed after preview. Refresh the preview and confirm again.")
+
+        completed_count = 0
+        for task in tasks:
+            if task.status == "Completed":
+                completed_count += 1
+            task.assigned_to = target_by_task[task.id]
+            task.updated_by = self.user_id
+        await self.repository.session.flush()
+
+        for task in tasks:
+            recipient_id = target_by_task[task.id]
+            await self._notify(
+                task, recipient_id, "Task reassigned",
+                f"A task was reassigned to you: {task.subject}",
+                f"task:reallocate:{uuid4()}",
+            )
+
+        return TaskReallocationResultResponse(
+            moved_count=len(tasks),
+            pending_count=len(tasks) - completed_count,
+            completed_count=completed_count,
+        )
 
     async def create_task(self, request: TaskCreateRequest, user_id: UUID):
         await WorkspaceService(self.repository.session).ensure_access(
@@ -138,6 +257,12 @@ class TaskService:
                     selection, user_id
                 )
 
+        requested_status = values.get("status")
+        if requested_status == "Completed" and task.status != "Completed":
+            values["completed_by"] = user_id
+        elif requested_status is not None and requested_status != "Completed" and task.status == "Completed":
+            values["completed_by"] = None
+
         values["updated_by"] = user_id
         changed_assignee = values.get("assigned_to") and values.get("assigned_to") != task.assigned_to
         updated = await self.repository.update(task, values)
@@ -161,6 +286,10 @@ class TaskService:
         if status is not None:
             if status not in TASK_STATUSES:
                 raise HTTPException(422, "Invalid task status.")
+            if status == "Completed" and task.status != "Completed":
+                task.completed_by = user_id
+            elif status != "Completed" and task.status == "Completed":
+                task.completed_by = None
             task.status = status
         message = (reply or "").strip()
         if message:

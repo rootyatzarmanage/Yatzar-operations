@@ -6,6 +6,8 @@ from starlette.concurrency import run_in_threadpool
 
 from yo.core.exceptions import AppException
 from yo.services.workspace import WorkspaceService
+from yo.services.role import RoleService
+from yo.models.user import User
 from yo.core.assignee import validate_assignee
 from yo.models.meeting import Meeting
 from yo.repositories.meeting import MeetingRepository
@@ -25,11 +27,17 @@ class MeetingService:
         self.repository = repository
         self.user_id = user_id
 
+    async def _activity_visibility(self) -> dict:
+        user = await self.repository.session.get(User, self.user_id)
+        return await RoleService(self.repository.session).activity_visibility_for(
+            user.role_id if user else None, self.repository.workspace_id, "meetings",
+        )
+
     async def get_meeting(self, meeting_id: UUID) -> Meeting:
         await WorkspaceService(self.repository.session).ensure_access(
             self.user_id, self.repository.workspace_id,
         )
-        meeting = await self.repository.get_meeting(meeting_id, self.user_id)
+        meeting = await self.repository.get_meeting(meeting_id, self.user_id, await self._activity_visibility())
 
         if meeting is None:
             raise HTTPException(404, "Meeting not found.")
@@ -51,6 +59,7 @@ class MeetingService:
             search=search,
             page=page,
             per_page=per_page,
+            visibility=await self._activity_visibility(),
         )
 
 

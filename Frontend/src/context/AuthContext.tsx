@@ -13,12 +13,12 @@ type AuthContextValue = {
 export function hasPermission(
   user: AuthUser | null,
   menu: string,
-  action: "create" | "view" | "update" | "delete" = "view",
+  action: "create" | "view" | "update" | "delete" | "reallocate" = "view",
 ) {
   const normalizeMenu = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
   const expectedMenu = normalizeMenu(menu);
   return user?.permissions?.some(
-    (permission) => normalizeMenu(permission.menu) === expectedMenu && permission[action],
+    (permission) => normalizeMenu(permission.menu) === expectedMenu && (action === "reallocate" ? permission.can_reallocate : permission[action]),
   ) ?? false;
 }
 

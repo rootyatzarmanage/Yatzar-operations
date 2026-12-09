@@ -1,6 +1,7 @@
 from yo.models.base import Base, SoftDeleteMixin, TimestampMixin
 from yo.models.employee import Employee
 from yo.models.permission import Menu, Role, RolePermission
+from yo.models.role_activity_visibility import RoleActivityVisibility
 from yo.models.support import DropdownOption
 from yo.models.user import User
 from yo.models.workspace import Workspace
@@ -11,4 +12,4 @@ from yo.models.control_panel import EmailNotificationSettings
 from yo.models.activity_workflow import UserNotification
 from yo.models.user_meeting_provider import UserMeetingProvider
 from yo.models.utility import Announcement, AnnouncementRecipient, UserCustomReminder, UserStickyNote
-__all__ = ["Base", "DropdownOption", "Employee", "EmailNotificationSettings", "UserNotification", "UserMeetingProvider", "Announcement", "AnnouncementRecipient", "UserCustomReminder", "UserStickyNote", "Menu", "Role", "RolePermission", "SoftDeleteMixin", "TimestampMixin", "Workspace", "User","Tag","MailDelivery","CalendarEvent","CalendarEventGuest"]
+__all__ = ["Base", "DropdownOption", "Employee", "EmailNotificationSettings", "UserNotification", "UserMeetingProvider", "Announcement", "AnnouncementRecipient", "UserCustomReminder", "UserStickyNote", "Menu", "Role", "RolePermission", "RoleActivityVisibility", "SoftDeleteMixin", "TimestampMixin", "Workspace", "User","Tag","MailDelivery","CalendarEvent","CalendarEventGuest"]

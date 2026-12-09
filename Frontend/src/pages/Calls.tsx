@@ -186,7 +186,8 @@ export default function Calls({ embed }: EmbedProps = {}) {
         }),
       ),
     ).then((groups) => groups.flat());
-    void Promise.all([people, listCalls({ page: 1, perPage: 100 })])
+    if (!currentWorkspace?.id) return () => { active = false; };
+    void Promise.all([people, listCalls({ page: 1, perPage: 100, workspaceId: currentWorkspace.id })])
       .then(([contactItems, callResult]) => {
         if (!active) return;
         setContacts(contactItems);

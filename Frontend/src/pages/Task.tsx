@@ -2,7 +2,7 @@ import { listContacts, type Contact } from "@/api/contacts";
 import { listLeads, type LeadRecord } from "@/api/leads";
 import { listCustomers, type CustomerRecord } from "@/api/customers";
 import { getStorageFileUrl } from "@/api/storage";
-import { createTask, deleteTask, listTasks, updateAssignedTask, updateTask, type TaskApi, type TaskPayload } from "@/api/task";
+import { createTask, deleteTask, getTaskReallocationOptions, getTaskReallocationPreview, listTasks, reallocateTasks, updateAssignedTask, updateTask, type TaskApi, type TaskPayload, type TaskReallocationOptions, type TaskReallocationPreview } from "@/api/task";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import { hasPermission, useAuth } from "@/context/AuthContext";
@@ -13,7 +13,8 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
 import { useLocation } from "react-router";
-import { CheckCircle2, ClockFading, Columns3, Eye, Pencil, Trash2, UserRound, X } from "lucide-react";
+import { ArrowRightLeft, CheckCircle2, ClockFading, Columns3, Eye, Pencil, Trash2, UserRound, X } from "lucide-react";
+import { createPortal } from "react-dom";
 
 type TaskStatus = "Not Started" | "Deferred" | "In Progress" | "Waiting for input" | "Completed";
 type TaskPriority = "High" | "Normal" | "Low";
@@ -21,7 +22,7 @@ type ContactMode = "name" | "tag";
 type ParticipantType = "contact" | "lead" | "customer";
 type ParticipantFilter = ParticipantType | "untagged";
 type Participant = { id: string; type: ParticipantType; name: string; email: string; tagId: string | null };
-type CompletedTaskSortKey = "subject" | "dueDate" | "status" | "priority" | "relatedTo" | "contactName" | "taskOwner";
+type CompletedTaskSortKey = "subject" | "dueDate" | "status" | "priority" | "relatedTo" | "contactName" | "taskOwner" | "assignedTo" | "completedBy";
 
 const participantSourceLabels: Record<ParticipantType, string> = {
   contact: "Contact",
@@ -40,6 +41,8 @@ type Task = {
   ownerId: string;
   assignedToId: string;
   assignedTo: string;
+  completedById: string;
+  completedBy: string;
   contactMode: ContactMode;
   tagId: string;
   contactIds: string[];
@@ -62,6 +65,86 @@ const priorityLabel = (priority: TaskPriority) => priority === "Normal" ? "Mediu
 
 const inputClass =
   "w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-gray-700 outline-none transition focus:border-brand-300 focus:bg-white focus:ring-2 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90";
+
+function ReallocationMemberPicker({
+  taskId,
+  value,
+  members,
+  disabled,
+  onChange,
+}: {
+  taskId: string;
+  value: string;
+  members: Array<{ user_id: string; name: string }>;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [popoverPosition, setPopoverPosition] = useState<{ left: number; width: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const selected = members.find((member) => member.user_id === value);
+  const filteredMembers = members.filter((member) => member.name.toLowerCase().includes(search.trim().toLowerCase()));
+  useEffect(() => {
+    if (!open) return;
+    const updatePosition = () => {
+      const rect = inputRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const below = Math.max(0, window.innerHeight - rect.bottom - 12);
+      const above = Math.max(0, rect.top - 12);
+      const placeAbove = below < 140 && above > below;
+      const available = placeAbove ? above : below;
+      const width = Math.min(rect.width, window.innerWidth - 16);
+      setPopoverPosition({
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+        width,
+        top: placeAbove ? undefined : rect.bottom + 4,
+        bottom: placeAbove ? window.innerHeight - rect.top + 4 : undefined,
+        maxHeight: Math.min(224, available),
+      });
+    };
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
+  }, [open]);
+  const choose = (memberId: string) => {
+    onChange(memberId);
+    setSearch("");
+    setOpen(false);
+  };
+
+  return <div className="relative min-w-48">
+    <input
+      ref={inputRef}
+      type="search"
+      role="combobox"
+      aria-label={`Search reallocation recipients for task ${taskId}`}
+      aria-expanded={open}
+      aria-controls={`reallocation-members-${taskId}`}
+      aria-autocomplete="list"
+      placeholder="Search workspace members"
+      value={open ? search : selected?.name ?? ""}
+      disabled={disabled}
+      onFocus={() => { setOpen(true); setSearch(""); }}
+      onBlur={() => { setOpen(false); setSearch(""); }}
+      onChange={(event) => { setSearch(event.target.value); setOpen(true); }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") { setOpen(false); setSearch(""); }
+        if (event.key === "Enter" && filteredMembers[0]) { event.preventDefault(); choose(filteredMembers[0].user_id); }
+      }}
+      className={`${inputClass} h-10 py-2 pr-8`}
+    />
+    {open && popoverPosition && createPortal(<div id={`reallocation-members-${taskId}`} role="listbox" style={{ position: "fixed", zIndex: 100001, left: popoverPosition.left, width: popoverPosition.width, top: popoverPosition.top, bottom: popoverPosition.bottom, maxHeight: popoverPosition.maxHeight }} className="overflow-y-auto rounded-lg border border-gray-200 bg-white p-1 shadow-xl dark:border-gray-700 dark:bg-gray-900">
+      <button type="button" role="option" aria-selected={!value} onMouseDown={(event) => event.preventDefault()} onClick={() => choose("")} className="w-full rounded-md px-3 py-2 text-left text-sm text-gray-500 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-white/5">Leave unchanged</button>
+      {filteredMembers.length ? filteredMembers.map((member) => <button key={member.user_id} type="button" role="option" aria-selected={value === member.user_id} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(member.user_id)} className="w-full rounded-md px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-white/5">{member.name}</button>) : <p className="px-3 py-3 text-sm text-gray-500 dark:text-gray-400">No matching workspace members.</p>}
+    </div>, document.body)}
+  </div>;
+}
+
 const labelClass = "mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300";
 const boardStatusColor: Record<(typeof boardStatuses)[number], string> = {
   "Not Started": "text-[#707070] dark:text-gray-400",
@@ -160,6 +243,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
   const canCreate = hasPermission(user, "Tasks", "create");
   const canUpdate = hasPermission(user, "Tasks", "update");
   const canDelete = hasPermission(user, "Tasks", "delete");
+  const canReallocate = hasPermission(user, "Tasks", "reallocate");
   const { currentWorkspace } = useWorkspace();
   const workspaceMembers = useWorkspaceMembers();
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -167,7 +251,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
   const [leads, setLeads] = useState<LeadRecord[]>([]);
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
   const [showForm, setShowForm] = useState(false);
-  const [activeTaskTab, setActiveTaskTab] = useState<"board" | "completed">("board");
+  const [activeTaskTab, setActiveTaskTab] = useState<"board" | "completed" | "reallocation">("board");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [errors, setErrors] = useState<{ subject?: string }>({});
@@ -179,6 +263,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [reminderOpen, setReminderOpen] = useState(false);
   const [apiError, setApiError] = useState("");
+  const [successNotice, setSuccessNotice] = useState("");
   const [detailsTask, setDetailsTask] = useState<Task | null>(null);
   const [replyDraft, setReplyDraft] = useState("");
   const [completeId, setCompleteId] = useState<string | null>(null);
@@ -189,11 +274,19 @@ export default function Tasks({ embed }: EmbedProps = {}) {
   const [completedPage, setCompletedPage] = useState(1);
   const [filters, setFilters] = useState({ status: "", priority: "", owner: "", assignedTo: "", fromDate: "", toDate: "" });
   const [completedSort, setCompletedSort] = useState<{ key: CompletedTaskSortKey; direction: "asc" | "desc" }>({ key: "dueDate", direction: "desc" });
-  const [completedColumns, setCompletedColumns] = useState([true, true, true, true, true, true, true]);
+  const [completedColumns, setCompletedColumns] = useState([true, true, true, true, true, true, true, true, true]);
+  const [reallocationOptions, setReallocationOptions] = useState<TaskReallocationOptions | null>(null);
+  const [reallocationFromUserId, setReallocationFromUserId] = useState("");
+  const [reallocationPreview, setReallocationPreview] = useState<TaskReallocationPreview | null>(null);
+  const [reallocationAssignments, setReallocationAssignments] = useState<Record<string, string>>({});
+  const [reallocationLoading, setReallocationLoading] = useState(false);
+  const [reallocationSaving, setReallocationSaving] = useState(false);
+  const [showReallocationConfirm, setShowReallocationConfirm] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const openedTaskQuery = useRef("");
 
   const taskOwner = user?.display_name || user?.employee_name || user?.username || "";
+  const selectedReallocationTasks = reallocationPreview?.tasks.filter((task) => Boolean(reallocationAssignments[task.id])) ?? [];
 
   useEffect(() => {
     setTasks([]);
@@ -213,6 +306,26 @@ export default function Tasks({ embed }: EmbedProps = {}) {
       .then((result) => setTasks(result.map((task) => fromApiTask(task, taskOwner))))
       .catch((error: unknown) => setApiError(error instanceof Error ? error.message : "Unable to load tasks."));
   }, [currentWorkspace?.id, taskOwner, workspaceMembers]);
+
+  useEffect(() => {
+    if (activeTaskTab !== "reallocation" || !canReallocate || !currentWorkspace?.id) return;
+    let active = true;
+    setReallocationLoading(true);
+    setReallocationOptions(null);
+    setReallocationPreview(null);
+    setReallocationAssignments({});
+    void getTaskReallocationOptions(currentWorkspace.id)
+      .then((options) => {
+        if (!active) return;
+        setReallocationOptions(options);
+        setReallocationFromUserId((current) => options.former_assignees.some((person) => person.user_id === current) ? current : "");
+      })
+      .catch((error: unknown) => {
+        if (active) setApiError(error instanceof Error ? error.message : "Unable to load reallocation options.");
+      })
+      .finally(() => { if (active) setReallocationLoading(false); });
+    return () => { active = false; };
+  }, [activeTaskTab, canReallocate, currentWorkspace?.id]);
 
   const participants = useMemo<Participant[]>(() => [
     ...contacts.map((contact) => ({
@@ -279,7 +392,9 @@ export default function Tasks({ embed }: EmbedProps = {}) {
       owner: task.task_owner_name || (workspaceMembers.find((member) => member.id === task.task_owner_id)?.name ?? (task.task_owner_id === user?.id ? owner : "Former user")),
       ownerId: task.task_owner_id,
       assignedToId: task.assigned_to ?? "",
-      assignedTo: workspaceMembers.find((member) => member.id === task.assigned_to)?.name ?? (task.assigned_to === user?.id ? taskOwner : ""),
+      assignedTo: task.assigned_to_name ?? workspaceMembers.find((member) => member.id === task.assigned_to)?.name ?? (task.assigned_to === user?.id ? taskOwner : task.assigned_to ? "Former user" : ""),
+      completedById: task.completed_by ?? "",
+      completedBy: task.completed_by_name ?? "Not recorded",
       contactMode: task.contact_selection.selection_type,
       tagId: task.contact_selection.tag_id ?? "",
       contactIds: task.contact_selection.contact_ids,
@@ -327,6 +442,8 @@ export default function Tasks({ embed }: EmbedProps = {}) {
         case "relatedTo": return selectionLabel(task.contactMode, task.contactIds);
         case "contactName": return participants.filter((participant) => task.contactIds.includes(participant.id)).map((participant) => participant.name).join(", ");
         case "taskOwner": return task.owner;
+        case "assignedTo": return task.assignedTo;
+        case "completedBy": return task.completedBy;
       }
     };
     const direction = completedSort.direction === "asc" ? 1 : -1;
@@ -499,6 +616,59 @@ export default function Tasks({ embed }: EmbedProps = {}) {
     setReplyDraft("");
   };
 
+  const loadReallocationPreview = async () => {
+    const defaultRecipient = reallocationOptions?.active_members[0];
+    if (!currentWorkspace?.id || !reallocationFromUserId || !defaultRecipient) return;
+    setReallocationLoading(true);
+    setApiError("");
+    try {
+      const preview = await getTaskReallocationPreview(currentWorkspace.id, reallocationFromUserId, defaultRecipient.user_id);
+      setReallocationPreview(preview);
+      setReallocationAssignments({});
+    } catch (error) {
+      setApiError(error instanceof Error ? error.message : "Unable to preview task reallocation.");
+      setReallocationPreview(null);
+      setReallocationAssignments({});
+    } finally {
+      setReallocationLoading(false);
+    }
+  };
+
+  const confirmTaskReallocation = async () => {
+    if (!currentWorkspace?.id || !reallocationPreview || !selectedReallocationTasks.length) return;
+    setReallocationSaving(true);
+    setApiError("");
+    try {
+      const assignments = selectedReallocationTasks.map((task) => ({ task_id: task.id, to_user_id: reallocationAssignments[task.id] }));
+      const result = await reallocateTasks({
+        workspace_id: currentWorkspace.id,
+        from_user_id: reallocationPreview.from_user.user_id,
+        assignments,
+      });
+      const nameById = new Map((reallocationOptions?.active_members ?? []).map((person) => [person.user_id, person.name]));
+      const assigneeByTask = new Map(assignments.map((assignment) => [assignment.task_id, assignment.to_user_id]));
+      const movedToCounts = new Map<string, number>();
+      assignments.forEach(({ to_user_id }) => movedToCounts.set(to_user_id, (movedToCounts.get(to_user_id) ?? 0) + 1));
+      const distribution = [...movedToCounts].map(([userId, count]) => `${nameById.get(userId) ?? "Member"}: ${count}`).join(", ");
+      setTasks((current) => current.map((task) => {
+        const assignedId = assigneeByTask.get(task.id);
+        return assignedId ? { ...task, assignedToId: assignedId, assignedTo: nameById.get(assignedId) ?? task.assignedTo } : task;
+      }));
+      setSuccessNotice(`${result.moved_count} task${result.moved_count === 1 ? "" : "s"} reassigned (${distribution}). ${result.pending_count} pending, ${result.completed_count} completed.`);
+      setShowReallocationConfirm(false);
+      setReallocationPreview(null);
+      setReallocationAssignments({});
+      setReallocationFromUserId("");
+      const options = await getTaskReallocationOptions(currentWorkspace.id);
+      setReallocationOptions(options);
+    } catch (error) {
+      setApiError(error instanceof Error ? error.message : "Unable to reassign tasks. Refresh the preview and try again.");
+      setShowReallocationConfirm(false);
+    } finally {
+      setReallocationSaving(false);
+    }
+  };
+
   useEffect(() => {
     const taskId = new URLSearchParams(location.search).get("task_id");
     const task = taskId ? tasks.find((item) => item.id === taskId) : null;
@@ -634,9 +804,21 @@ export default function Tasks({ embed }: EmbedProps = {}) {
               <CheckCircle2 size={16} aria-hidden="true" />
               Completed
             </button>
+            {canReallocate && <button
+              type="button"
+              role="tab"
+              aria-selected={activeTaskTab === "reallocation"}
+              onClick={() => setActiveTaskTab("reallocation")}
+              className="app-tab"
+            >
+              <ArrowRightLeft size={16} aria-hidden="true" />
+              Task Reallocation
+            </button>}
           </div>
 
-          <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          {successNotice && activeTaskTab === "reallocation" && <div role="status" className="mx-5 mt-4 rounded-lg border border-success-200 bg-success-50 px-4 py-3 text-sm text-success-700 dark:border-success-500/30 dark:bg-success-500/10 dark:text-success-300">{successNotice}</div>}
+
+          <div className={`flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 ${activeTaskTab === "reallocation" ? "hidden" : ""}`}>
             <div className="flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">Show
                 <select value={entriesPerPage} onChange={(e) => { setEntriesPerPage(Number(e.target.value)); setPage(1); setCompletedPage(1); }} className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-[#303030] dark:bg-[#1f1f1f] dark:text-gray-300">
@@ -676,7 +858,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
               <details className="relative">
                 <summary className="flex h-10 cursor-pointer list-none items-center gap-2 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 dark:border-gray-800 dark:text-gray-300"><Columns3 size={15} /> Columns</summary>
                 <div className="absolute right-0 z-20 mt-2 w-48 rounded-xl border border-gray-200 bg-white p-3 shadow-xl dark:border-gray-800 dark:bg-gray-dark">
-                  {["Subject", "Due Date", "Status", "Priority", "Related To", "Contact Name", "Task Owner"].map((heading, index) => <label key={heading} className="flex items-center gap-2 py-1.5 text-sm text-gray-700 dark:text-gray-300"><input type="checkbox" checked={completedColumns[index]} onChange={() => setCompletedColumns((current) => current.map((visible, i) => i === index ? !visible : visible))} className="accent-brand-500" />{heading}</label>)}
+                  {["Subject", "Due Date", "Status", "Priority", "Related To", "Contact Name", "Task Owner", "Assigned To", "Completed By"].map((heading, index) => <label key={heading} className="flex items-center gap-2 py-1.5 text-sm text-gray-700 dark:text-gray-300"><input type="checkbox" checked={completedColumns[index]} onChange={() => setCompletedColumns((current) => current.map((visible, i) => i === index ? !visible : visible))} className="accent-brand-500" />{heading}</label>)}
                 </div>
               </details>
             </div>}
@@ -870,6 +1052,8 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                     { label: "Related To", key: "relatedTo" },
                     { label: "Contact Name", key: "contactName" },
                     { label: "Task Owner", key: "taskOwner" },
+                    { label: "Assigned To", key: "assignedTo" },
+                    { label: "Completed By", key: "completedBy" },
                   ] as const).map(({ label, key }, index) => completedColumns[index] && (
                     <SortableTableHeader
                       key={label}
@@ -905,6 +1089,8 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                         {taskParticipants.map((participant) => participant.name).join(", ") || "—"}
                       </td>}
                       {completedColumns[6] && <td className="px-4 py-3 text-gray-600 sm:px-5 dark:text-gray-300">{task.owner}</td>}
+                      {completedColumns[7] && <td className="px-4 py-3 text-gray-600 sm:px-5 dark:text-gray-300">{task.assignedTo || "—"}</td>}
+                      {completedColumns[8] && <td className="px-4 py-3 text-gray-600 sm:px-5 dark:text-gray-300">{task.completedBy}</td>}
                     </tr>
                   );
                 })}
@@ -956,8 +1142,47 @@ export default function Tasks({ embed }: EmbedProps = {}) {
           )}
             </div>
           )}
+          {activeTaskTab === "reallocation" && canReallocate && (
+            <div className="space-y-5 border-t border-gray-200 p-5 dark:border-gray-800">
+              <h4 className="text-base font-semibold text-gray-800 dark:text-white/90">Reallocate tasks from a former workspace member</h4>
+              {!currentWorkspace?.id ? <p className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">Select a workspace to manage task reallocation.</p>
+                : reallocationLoading && !reallocationOptions ? <div className="rounded-xl border border-gray-200 p-8 text-center text-sm text-gray-500 dark:border-gray-800 dark:text-gray-400">Loading workspace members and tasks…</div>
+                : <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
+                  <div className="space-y-4 rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Former member<select value={reallocationFromUserId} onChange={(event) => { setReallocationFromUserId(event.target.value); setReallocationPreview(null); setReallocationAssignments({}); }} className={`${inputClass} mt-2`} disabled={!reallocationOptions?.former_assignees.length || reallocationLoading}><option value="">Select a former member</option>{reallocationOptions?.former_assignees.map((person) => <option key={person.user_id} value={person.user_id}>{person.name} · {person.pending_tasks} pending, {person.completed_tasks} completed</option>)}</select></label>
+                    <button type="button" onClick={() => void loadReallocationPreview()} disabled={!reallocationFromUserId || !reallocationOptions?.active_members.length || reallocationLoading} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50"><Eye size={16} />{reallocationLoading ? "Loading preview…" : "Preview affected tasks"}</button>
+                    {reallocationOptions && !reallocationOptions.former_assignees.length && <p className="text-sm text-gray-500 dark:text-gray-400">No former members have assigned tasks in this workspace.</p>}
+                    {reallocationOptions && reallocationOptions.former_assignees.length > 0 && !reallocationOptions.active_members.length && <p className="text-sm text-amber-700 dark:text-amber-300">There are no active workspace members available for reassignment.</p>}
+                  </div>
+                  {reallocationPreview ? <div className="min-w-0 space-y-4">
+                    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 p-4 text-sm text-brand-800 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-200"><strong>Tasks assigned to {reallocationPreview.from_user.name}</strong><span className="ml-auto">{reallocationPreview.task_count} total · {reallocationPreview.pending_count} pending · {reallocationPreview.completed_count} completed</span></div>
+                    {reallocationPreview.tasks.length ? <>
+                      <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800"><div className="max-h-80 overflow-auto"><table className="w-full min-w-[850px] text-left text-sm"><thead className="sticky top-0 bg-gray-50 text-xs uppercase tracking-wide text-gray-500 dark:bg-gray-900 dark:text-gray-400"><tr>{["Task", "Status", "Created by", "Completed by", "Reassign to"].map((heading) => <th key={heading} className="px-4 py-3 font-medium">{heading}</th>)}</tr></thead><tbody className="divide-y divide-gray-100 dark:divide-gray-800">{reallocationPreview.tasks.map((task) => <tr key={task.id}><td className="max-w-72 truncate px-4 py-3 font-medium text-gray-800 dark:text-gray-200" title={task.subject}>{task.subject}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{task.status}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{task.task_owner_name}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{task.completed_by_name || "Not recorded"}</td><td className="min-w-56 px-3 py-2"><ReallocationMemberPicker taskId={task.id} value={reallocationAssignments[task.id] ?? ""} members={reallocationOptions?.active_members.filter((person) => person.user_id !== reallocationPreview.from_user.user_id) ?? []} disabled={reallocationSaving} onChange={(userId) => setReallocationAssignments((current) => {
+                        const next = { ...current };
+                        if (userId) next[task.id] = userId; else delete next[task.id];
+                        return next;
+                      })} /></td></tr>)}</tbody></table></div></div>
+                      <button type="button" onClick={() => setShowReallocationConfirm(true)} disabled={reallocationSaving || !selectedReallocationTasks.length} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50"><ArrowRightLeft size={16} />Review {selectedReallocationTasks.length} selected assignments</button>
+                    </> : <p className="rounded-lg border border-gray-200 p-5 text-sm text-gray-500 dark:border-gray-800 dark:text-gray-400">No tasks are currently assigned to this member.</p>}
+                  </div> : <div className="flex min-h-44 items-center justify-center rounded-xl border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">Choose a former member and preview their affected tasks. Select recipients only for tasks you want to reassign.</div>}
+                </div>}
+            </div>
+          )}
         </section>
       )}
+
+      {showReallocationConfirm && reallocationPreview && <div className="fixed inset-0 z-[100] grid place-items-center bg-black/50 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !reallocationSaving) setShowReallocationConfirm(false); }}>
+        <section role="alertdialog" aria-modal="true" aria-labelledby="reallocation-confirm-title" className="w-full max-w-lg rounded-2xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-700 dark:bg-gray-dark">
+          <h3 id="reallocation-confirm-title" className="text-lg font-semibold text-gray-800 dark:text-white/90">Confirm task reallocation</h3>
+          <p className="mt-3 text-sm leading-6 text-gray-600 dark:text-gray-300">Reassign these {selectedReallocationTasks.length} selected task{selectedReallocationTasks.length === 1 ? "" : "s"} from <strong>{reallocationPreview.from_user.name}</strong>? This includes {selectedReallocationTasks.filter((task) => task.status === "Completed").length} completed and {selectedReallocationTasks.filter((task) => task.status !== "Completed").length} pending tasks. Tasks without a selected recipient will stay assigned as they are. Task creators and recorded completion history remain unchanged.</p>
+          <div className="mt-4 max-h-48 divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200 px-3 dark:divide-gray-800 dark:border-gray-700">{selectedReallocationTasks.map((task) => {
+            const assigneeId = reallocationAssignments[task.id];
+            const assigneeName = reallocationOptions?.active_members.find((person) => person.user_id === assigneeId)?.name ?? "Select a member";
+            return <div key={task.id} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="min-w-0 truncate text-gray-700 dark:text-gray-300">{task.subject}</span><span className="shrink-0 font-medium text-gray-800 dark:text-white/90">{assigneeName}</span></div>;
+          })}</div>
+          <div className="mt-6 flex justify-end gap-3"><button type="button" disabled={reallocationSaving} onClick={() => setShowReallocationConfirm(false)} className="h-10 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 dark:border-gray-700 dark:text-gray-300">Cancel</button><button type="button" disabled={reallocationSaving} onClick={() => void confirmTaskReallocation()} className="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white disabled:opacity-50">{reallocationSaving ? "Reassigning…" : "Confirm reallocation"}</button></div>
+        </section>
+      </div>}
 
       {showForm && (
         <form
@@ -1248,7 +1473,9 @@ export default function Tasks({ embed }: EmbedProps = {}) {
             <div className="space-y-6 overflow-y-auto p-6">
               <section><h4 className="mb-4 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Information</h4><div className="grid gap-4 sm:grid-cols-2">
                 {[["Subject", detailsTask.subject], ["Status", detailsTask.status], ["Priority", detailsTask.priority], ["Due date", `${formatDate(detailsTask.dueDate)}${detailsTask.dueTime ? ` · ${formatTime(detailsTask.dueTime)}` : ""}`], ["Task owner", detailsTask.owner], ["Assigned to", detailsTask.assignedTo || "—"], ["Account", "—"], ["Reminder", detailsTask.reminder ? "Enabled" : "Disabled"], ["Participants", selectionLabel(detailsTask.contactMode, detailsTask.contactIds) || "—"]].map(([label, value]) => <div key={label}><span className="mb-1.5 block text-xs font-medium text-gray-500 dark:text-gray-400">{label}</span><div className="min-h-11 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{value}</div></div>)}
+                <div className="sm:col-span-2"><span className="mb-1.5 block text-xs font-medium text-gray-500 dark:text-gray-400">Completed by</span><div className="min-h-11 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{detailsTask.completedBy}</div></div>
                 <div className="sm:col-span-2"><span className="mb-1.5 block text-xs font-medium text-gray-500 dark:text-gray-400">Calendar date</span><div className="min-h-11 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{formatDate(detailsTask.dueDate)}</div></div>
+                <div className="sm:col-span-2"><span className="mb-1.5 block text-xs font-medium text-gray-500 dark:text-gray-400">Completed by</span><div className="min-h-11 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{detailsTask.completedBy}</div></div>
               </div></section>
               <section><h4 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Description / notes</h4><div className="min-h-20 whitespace-pre-wrap rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm leading-6 text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{detailsTask.description || "—"}</div></section>
               <section><h4 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Replies</h4><div className="min-h-14 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950">{detailsTask.reply ? <article className="text-sm"><p>{detailsTask.reply}</p><p className="mt-2 text-xs text-gray-500">{detailsTask.replyBy || "Workspace member"}{detailsTask.replyAt ? ` · ${new Date(detailsTask.replyAt).toLocaleString()}` : ""}</p></article> : <p className="text-sm text-gray-500">No reply yet.</p>}</div></section>
