@@ -710,13 +710,13 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                       setDraggedTaskId(null);
                       setDragOverStatus(null);
                     }}
-                    className={`min-h-80 min-w-0 rounded-xl border p-3 transition-colors dark:bg-white/2 ${dragOverStatus === status ? "border-dashed border-brand-400 bg-brand-50/70 ring-2 ring-brand-200 dark:bg-brand-500/10" : "border-gray-200 bg-gray-50/70 dark:border-gray-800"}`}
+                    className={`h-[450px] min-w-0 rounded-xl flex flex-col border p-3 transition-colors dark:bg-white/2 ${dragOverStatus === status ? "border-dashed border-brand-400 bg-brand-50/70 ring-2 ring-brand-200 dark:bg-brand-500/10" : "border-gray-200 bg-gray-50/70 dark:border-gray-800"}`}
                   >
                     <header className="mb-3 flex items-center justify-between rounded-lg bg-[#00a6f4]/10 px-3 py-3 text-sm font-semibold text-[#005b87] dark:bg-[#00a6f4]/15 dark:text-[#70ceff]">
                       <span>{status}</span>
                       <span className="rounded-full bg-[#00a6f4]/20 px-2 py-0.5 text-xs text-[#007db8] dark:bg-[#00a6f4]/20 dark:text-[#70ceff]">{columnTasks.length}</span>
                     </header>
-                    <div className="space-y-3">
+                    <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1">
                       {columnTasks.map((task) => {
                         const canEdit = canEditTask(task);
                         const canMove = canEdit || task.assignedToId === user?.id;
