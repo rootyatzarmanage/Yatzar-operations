@@ -3,6 +3,7 @@ import time
 from fastapi import APIRouter, Cookie, Depends, Header, Request, Response
 
 from yo.core.config import settings
+from yo.core.audit import set_audit_actor
 from yo.core.database import DatabaseSession
 from yo.core.security import decode_session_claims, encode_session
 from yo.models.user import User
@@ -71,9 +72,11 @@ async def get_token_from_request(
 async def require_user(
     session: DatabaseSession,
     response: Response,
+    request: Request,
     token: str | None = Depends(get_token_from_request),
 ) -> User:
     user = await _get_session_user(session, token)
+    set_audit_actor(user, session)
     claims = decode_session_claims(token)
     issued_at = int(claims.get("iat", 0)) if claims else 0
     if issued_at and int(time.time()) - issued_at > settings.SESSION_MAX_AGE / 2:

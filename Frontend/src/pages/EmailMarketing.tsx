@@ -49,6 +49,7 @@ import {
 import SummernoteEditor from "@/components/activities/SummernoteEditor";
 import EmailHtmlPreview from "@/components/activities/EmailHtmlPreview";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
+import { useNavigate } from "react-router";
 
 const isContentEmpty = (html: string) =>
   html.replace(/<[^>]*>/g, "").trim().length === 0 && !/<(img|hr|table)/.test(html);
@@ -175,10 +176,12 @@ function EmailListModal({
   tagGroups,
   onClose,
   onToggleContact,
+  onViewContact,
 }: {
   tagGroups: Array<{ id: string; name: string; contacts: Contact[] }>;
   onClose: () => void;
   onToggleContact?: (contact: Contact) => Promise<void>;
+  onViewContact: (contact: Contact) => void;
 }) {
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
@@ -186,6 +189,19 @@ function EmailListModal({
   const [activeTagId, setActiveTagId] = useState(tagGroups[0]?.id ?? "");
   const activeTag = tagGroups.find((tag) => tag.id === activeTagId) ?? tagGroups[0];
   const contacts = activeTag?.contacts ?? [];
+  const mutualContacts = useMemo(() => {
+    const memberships = new Map<string, { contact: Contact; tags: Set<string> }>();
+    for (const tag of tagGroups) {
+      for (const contact of tag.contacts) {
+        const entry = memberships.get(contact.id) ?? { contact, tags: new Set<string>() };
+        entry.tags.add(tag.id);
+        memberships.set(contact.id, entry);
+      }
+    }
+    return [...memberships.values()]
+      .filter((entry) => entry.tags.size > 1)
+      .map((entry) => entry.contact);
+  }, [tagGroups]);
 
   const totalPages = Math.max(
     1,
@@ -213,17 +229,12 @@ function EmailListModal({
       >
         <header className="flex items-center justify-between border-b border-gray-200 px-6 py-5 dark:border-gray-800">
           <div>
-            <h2
-              id="email-list-title"
-              className="text-lg font-semibold text-gray-800 dark:text-white/90"
-            >
+            <h2 id="email-list-title" className="text-lg font-semibold text-gray-800 dark:text-white/90">
               Send E-mail List
             </h2>
 
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              {contacts.length}{" "}
-              {contacts.length === 1 ? "person" : "people"} in{" "}
-              {activeTag?.name}
+              <>{contacts.length} {contacts.length === 1 ? "person" : "people"} in {activeTag?.name}</>
             </p>
           </div>
           
@@ -231,7 +242,7 @@ function EmailListModal({
             type="button"
             onClick={onClose}
             aria-label="Close recipient list"
-            className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5"
+            className="rounded-lg p-2 text-gray-400 transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-500/10 dark:hover:text-red-400"
           >
             <X size={20} />
           </button>
@@ -287,6 +298,10 @@ function EmailListModal({
                   </th>
 
                   <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">
+                    Name
+                  </th>
+
+                  <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">
                     Email
                   </th>
 
@@ -304,7 +319,14 @@ function EmailListModal({
                     </td>
 
                     <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
-                      {contact.email}
+                      <button type="button" onClick={() => onViewContact(contact)} className="text-left font-medium hover:text-brand-600 hover:underline dark:hover:text-brand-400">
+                        {[contact.first_name, contact.last_name].filter(Boolean).join(" ") || "Unnamed contact"}
+                      </button>
+                    </td>
+                    <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
+                      <button type="button" onClick={() => onViewContact(contact)} className="text-left hover:text-brand-600 hover:underline dark:hover:text-brand-400">
+                        {contact.email}
+                      </button>
                     </td>
 
                     {onToggleContact && <td className="px-4 py-3 text-right">
@@ -350,7 +372,7 @@ function EmailListModal({
                 {!visibleContacts.length && (
                   <tr>
                     <td
-                      colSpan={3}
+                      colSpan={onToggleContact ? 3 : 2}
                       className="px-4 py-10 text-center text-sm text-gray-500"
                     >
                       No recipients found for this tag.
@@ -360,6 +382,67 @@ function EmailListModal({
               </tbody>
             </table>
           </div>
+
+          {mutualContacts.length > 0 && (
+            <section className="mt-6" aria-labelledby="mutual-recipients-title">
+              <div className="mb-3">
+                <h3 id="mutual-recipients-title" className="text-sm font-semibold text-gray-800 dark:text-white/90">
+                  {mutualContacts.length} mutual user{mutualContacts.length === 1 ? "" : "s"} identified
+                </h3>
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  These recipients are assigned to more than one selected tag.
+                </p>
+              </div>
+              <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800">
+                <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-800">
+                  <thead className="bg-gray-50 dark:bg-white/[0.03]">
+                    <tr>
+                      <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Name</th>
+                      <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Email</th>
+                      {onToggleContact && <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-gray-500">Action</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                    {mutualContacts.map((contact) => (
+                      <tr key={contact.id}>
+                        <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
+                          <button type="button" onClick={() => onViewContact(contact)} className="text-left font-medium hover:text-brand-600 hover:underline dark:hover:text-brand-400">
+                            {[contact.first_name, contact.last_name].filter(Boolean).join(" ") || "Unnamed contact"}
+                          </button>
+                        </td>
+                        <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300"><button type="button" onClick={() => onViewContact(contact)} className="text-left hover:text-brand-600 hover:underline dark:hover:text-brand-400">{contact.email}</button></td>
+                        {onToggleContact && <td className="px-4 py-3 text-right">
+                          <div role="group" aria-label={`Email delivery status for ${contact.email}`} className="ml-auto inline-flex h-9 items-center rounded-lg border border-[#00a6f4] bg-white p-0.5 dark:bg-transparent">
+                            {(["enabled", "disabled"] as const).map((status) => {
+                              const isEnabled = status === "enabled";
+                              const isSelected = isEnabled !== contact.email_opt_out;
+                              return (
+                                <button
+                                  key={status}
+                                  type="button"
+                                  aria-pressed={isSelected}
+                                  aria-label={`Set email delivery ${status} for ${contact.email}`}
+                                  disabled={updatingId === contact.id || isSelected}
+                                  onClick={() => {
+                                    if (!onToggleContact || isSelected) return;
+                                    setUpdatingId(contact.id);
+                                    void onToggleContact(contact).finally(() => setUpdatingId(null));
+                                  }}
+                                  className={`h-7 rounded-md px-2.5 text-xs font-semibold transition-colors hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#00a6f4] dark:hover:bg-white/[0.08] ${isSelected ? "bg-[#e6f7ff] text-[#00a6f4] dark:bg-[#00a6f4]/15" : "text-gray-600 dark:text-gray-300"}`}
+                                >
+                                  {updatingId === contact.id && isSelected ? "Saving..." : isEnabled ? "Enabled" : "Disabled"}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </td>}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
         </div>
 
         <footer className="flex items-center justify-between border-t border-gray-200 px-6 py-4 dark:border-gray-800">
@@ -1389,6 +1472,7 @@ function EmailCampaignForm({
   onSave: (form: EmailCampaignForm, saveAsDraft?: boolean) => Promise<void>;
   isSaving: boolean;
 }) {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const canUpdateContacts = hasPermission(user, "Contacts", "update");
   const { currentWorkspace } = useWorkspace();
@@ -1827,7 +1911,7 @@ function EmailCampaignForm({
                       <div
                         role="listbox"
                         aria-multiselectable="true"
-                        className="absolute z-30 mt-1 max-h-72 w-full overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-900"
+                        className="absolute z-30 mt-1 flex max-h-72 w-full flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-900"
                       >
                         <div className="border-b border-gray-200 p-2 dark:border-gray-700">
                           <div className="flex items-center gap-2 rounded-md border border-gray-200 px-2.5 dark:border-gray-700">
@@ -1835,7 +1919,7 @@ function EmailCampaignForm({
                             <input autoFocus value={tagSearch} onChange={(event) => setTagSearch(event.target.value)} placeholder="Search tags..." aria-label="Search recipient tags" className="h-9 min-w-0 flex-1 bg-transparent text-sm text-gray-700 outline-none placeholder:text-gray-400 dark:text-gray-200" />
                           </div>
                         </div>
-                        <div className="max-h-52 overflow-y-auto p-2">
+                        <div className="min-h-0 flex-1 overflow-y-auto p-2">
                         {tags.filter((tag) => tag.name.toLowerCase().includes(tagSearch.trim().toLowerCase())).map((tag) => (
                           <label key={tag.id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/[0.05]">
                             <input
@@ -1855,15 +1939,15 @@ function EmailCampaignForm({
                         {tags.length === 0 && <p className="px-2 py-3 text-sm text-gray-500">No recipient tags are available.</p>}
                         {tags.length > 0 && !tags.some((tag) => tag.name.toLowerCase().includes(tagSearch.trim().toLowerCase())) && <p className="px-2 py-3 text-sm text-gray-500">No matching tags.</p>}
                         </div>
-                        {tags.length > 0 && (
+                        <div className="shrink-0 border-t border-gray-200 p-2 dark:border-gray-700">
                           <button
                             type="button"
                             onClick={() => { setIsTagDropdownOpen(false); setTagSearch(""); }}
-                            className="ml-auto mt-1 block w-fit rounded-md px-3 py-2 text-sm font-medium text-[#00a6f4] transition-colors hover:bg-[#e6f7ff] dark:hover:bg-[#00a6f4]/10"
+                            className="ml-auto block rounded-md px-3 py-2 text-sm font-medium text-[#00a6f4] transition-colors hover:bg-[#e6f7ff] dark:hover:bg-[#00a6f4]/10"
                           >
                             Done
                           </button>
-                        )}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -2013,11 +2097,18 @@ function EmailCampaignForm({
           tagGroups={selectedTags.map((tag) => ({
             id: tag.id,
             name: tag.name,
-            contacts: contacts.filter((contact) => contact.tag_id === tag.id),
+            contacts: contacts.filter((contact) =>
+              contact.tag_ids?.includes(tag.id) || contact.tag_id === tag.id,
+            ),
           }))}
           onClose={() =>
             setShowRecipients(false)
           }
+          onViewContact={(contact) => {
+            setShowRecipients(false);
+            const section = contact.stage === "lead" ? "leads" : contact.stage === "customer" ? "customers" : "contacts";
+            navigate(`/workspace/${currentWorkspace?.id}/${section}`, { state: { openContactId: contact.id } });
+          }}
           onToggleContact={
             canUpdateContacts ? toggleEmailOptOut : undefined
           }

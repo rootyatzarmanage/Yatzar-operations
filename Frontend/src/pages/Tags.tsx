@@ -1,6 +1,7 @@
 import { createTag, deleteTag, listTags, updateTag, type Tag } from "@/api/tags";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
+import TagBadge from "@/components/common/TagBadge";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { EditIcon, TrashIcon } from "@/icons";
@@ -78,6 +79,8 @@ function getAvailableTagColor(tags: Tag[], excludeTagId: string | null = null) {
   return defaultTagColor;
 }
 
+const normalizeTagName = (name: string) => name.trim().replace(/\s+/g, "").toLowerCase();
+
 export default function Tags() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -93,6 +96,8 @@ export default function Tags() {
   const colorPickerRef = useRef<HTMLDivElement>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [members, setMembers] = useState<TagMember[]>([]);
   const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
   const [addMemberId, setAddMemberId] = useState("");
@@ -156,6 +161,11 @@ export default function Tags() {
   }, [currentWorkspace?.id]);
 
   useEffect(() => {
+    if (editingId || !tags.some((tag) => tag.color?.toUpperCase() === color.toUpperCase())) return;
+    setColor(getAvailableTagColor(tags));
+  }, [tags, editingId, color]);
+
+  useEffect(() => {
     if (!isColorPickerOpen) return;
     const closeOnOutsideClick = (event: PointerEvent) => {
       if (event.target instanceof Node && !colorPickerRef.current?.contains(event.target)) {
@@ -182,27 +192,64 @@ export default function Tags() {
 
   const save = async () => {
     const name = value.trim();
-    if (!name || !currentWorkspace?.id) return;
-    const normalizedColor = color.toUpperCase();
-    const colorConflict = tags.find((tag) =>
-      tag.id !== editingId && tag.color?.toUpperCase() === normalizedColor,
-    );
-    if (colorConflict) {
-      setError(`That color is already used by "${colorConflict.name}". Choose another color.`);
+    if (!name) return;
+    if (!currentWorkspace?.id) {
+      setError("Select a workspace before adding a tag.");
       return;
     }
+    const duplicateName = tags.find((tag) =>
+      tag.id !== editingId && normalizeTagName(tag.name) === normalizeTagName(name),
+    );
+    if (duplicateName) {
+      setError(`A tag named "${duplicateName.name}" already exists in this workspace.`);
+      return;
+    }
+    const requestedColor = color.toUpperCase();
+    const colorConflict = tags.find((tag) =>
+      tag.id !== editingId && tag.color?.toUpperCase() === requestedColor,
+    );
+    const normalizedColor = colorConflict
+      ? getAvailableTagColor(tags, editingId)
+      : requestedColor;
     try {
+      setIsSaving(true);
       setError("");
-      if (editingId) await updateTag(editingId, { name, color: normalizedColor });
-      else await createTag(name, currentWorkspace.id, normalizedColor);
+      const savedTag = editingId
+        ? await updateTag(editingId, { name, color: normalizedColor })
+        : await createTag(name, currentWorkspace.id, normalizedColor);
+      setTags((current) => [
+        ...current.filter((tag) => tag.id !== savedTag.id),
+        savedTag,
+      ].sort((first, second) => first.name.localeCompare(second.name)));
       setValue("");
-      setColor(defaultTagColor);
+      setColor(getAvailableTagColor([...tags, savedTag]));
       setIsColorPickerOpen(false);
       setEditingId(null);
       setTagPage(1);
-      await refresh();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to save tag.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDeleteTag = async (tag: Tag) => {
+    try {
+      setDeletingId(tag.id);
+      setError("");
+      await deleteTag(tag.id);
+      setTags((current) => current.filter((item) => item.id !== tag.id));
+      if (editingId === tag.id) {
+        setEditingId(null);
+        setValue("");
+        setColor(getAvailableTagColor(tags.filter((item) => item.id !== tag.id)));
+      }
+      if (selectedTagId === tag.id) setSelectedTagId(null);
+      await refresh();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Unable to delete tag.");
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -223,6 +270,9 @@ export default function Tags() {
   const colorConflict = tags.find((tag) =>
     tag.id !== editingId && tag.color?.toUpperCase() === color.toUpperCase(),
   );
+  const nameConflict = value.trim()
+    ? tags.find((tag) => tag.id !== editingId && normalizeTagName(tag.name) === normalizeTagName(value))
+    : undefined;
   const tagTotalPages = Math.max(1, Math.ceil(tags.length / entriesPerPage));
   const currentTagPage = Math.min(tagPage, tagTotalPages);
   const visibleTags = tags.slice((currentTagPage - 1) * entriesPerPage, currentTagPage * entriesPerPage);
@@ -298,7 +348,9 @@ export default function Tags() {
                               className="grid size-5 place-items-center rounded-full border border-black/10 transition enabled:hover:scale-110 enabled:focus-visible:outline-2 enabled:focus-visible:outline-offset-2 enabled:focus-visible:outline-brand-500 disabled:cursor-not-allowed disabled:opacity-30 dark:border-white/20"
                               style={{ backgroundColor: option.color }}
                             >
-                              {selected && <Check size={12} className="text-white drop-shadow" aria-hidden="true" />}
+                              {unavailable
+                                ? <X size={13} className="text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]" aria-hidden="true" />
+                                : selected && <Check size={12} className="text-white drop-shadow" aria-hidden="true" />}
                             </button>
                           );
                         })}
@@ -337,16 +389,21 @@ export default function Tags() {
                 )}
                 <button
                   type="submit"
-                  disabled={!value.trim() || Boolean(colorConflict)}
+                  disabled={!value.trim() || Boolean(nameConflict) || isSaving}
                   className="h-11 shrink-0 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {editingId ? "Update" : "Add"}
+                  {isSaving ? "Saving…" : editingId ? "Update" : "Add"}
                 </button>
               </div>
             </div>
-            {value.trim() && colorConflict && (
+            {nameConflict && (
               <span role="alert" className="text-xs text-error-600 dark:text-error-400">
-                This color is already used by "{colorConflict.name}". Choose another color.
+                A tag named "{nameConflict.name}" already exists in this workspace.
+              </span>
+            )}
+            {value.trim() && colorConflict && !nameConflict && (
+              <span role="alert" className="text-xs text-error-600 dark:text-error-400">
+                This color is already used by "{colorConflict.name}". Saving will choose an available color.
               </span>
             )}
           </form>}
@@ -367,8 +424,7 @@ export default function Tags() {
                 <article key={tag.id} role="listitem" className="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800 dark:bg-[#000]">
                   <div className="min-w-0">
                     <h4 className="flex min-w-0 items-center gap-2 text-sm font-semibold text-gray-800 dark:text-white/90">
-                      <span aria-hidden="true" className="size-3 shrink-0 rounded-full border border-black/10 dark:border-white/20" style={{ backgroundColor: tag.color }} />
-                      <span className="truncate">{tag.name}</span>
+                      <TagBadge name={tag.name} color={tag.color} />
                     </h4>
                     <div className="mt-2">
                       {canUpdate ? (
@@ -381,7 +437,7 @@ export default function Tags() {
                   <div className="flex items-center gap-1 sm:shrink-0">
                     <button type="button" onClick={() => openTagMembers(tag.id)} className="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white/90" aria-label={`View ${tag.name} members`} title="View members"><Eye className="size-4" /></button>
                     {canUpdate && <button type="button" onClick={() => { setValue(tag.name); setColor(tag.color); setEditingId(tag.id); setIsColorPickerOpen(false); setError(""); }} className="rounded-md p-2 text-[#00a6f4] hover:bg-brand-50 dark:hover:bg-brand-500/10" aria-label={`Edit ${tag.name}`} title="Edit"><EditIcon className="size-4" /></button>}
-                    {canDelete && <button type="button" onClick={() => void deleteTag(tag.id).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to delete tag."))} className="rounded-md p-2 text-error-500 hover:bg-error-50 dark:hover:bg-error-500/10" aria-label={`Delete ${tag.name}`} title="Delete"><TrashIcon className="size-4" /></button>}
+                    {canDelete && <button type="button" onClick={() => void handleDeleteTag(tag)} disabled={deletingId === tag.id} className="rounded-md p-2 text-error-500 hover:bg-error-50 disabled:cursor-wait disabled:opacity-50 dark:hover:bg-error-500/10" aria-label={`Delete ${tag.name}`} title={deletingId === tag.id ? "Deleting…" : "Delete"}><TrashIcon className="size-4" /></button>}
                   </div>
                 </article>
               );

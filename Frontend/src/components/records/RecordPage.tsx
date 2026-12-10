@@ -18,7 +18,7 @@ export type FieldDef = {
   label: string;
   type?: "text" | "email" | "tel" | "number" | "date" | "select" | "tag" | "tags" | "textarea" | "checkbox" | "purchased-products";
   required?: boolean;
-  options?: (string | { value: string; label: string })[];
+  options?: (string | { value: string; label: string; color?: string })[];
   placeholder?: string;
   defaultValue?: string;
   unknownValueLabel?: string;
@@ -47,7 +47,7 @@ export type RecordMove<T> = {
   done: (name: string) => string;
   run: (record: T) => Promise<unknown>;
 };
-export type FilterDef<T> = { label: string; get: (record: T) => string; options?: { value: string; label: string }[]; matches?: (record: T, value: string) => boolean };
+export type FilterDef<T> = { label: string; get: (record: T) => string; type?: "tags"; options?: { value: string; label: string; color?: string }[]; matches?: (record: T, value: string) => boolean };
 export type SortDef<T> = { label: string; get: (record: T) => string };
 
 const toneClass = {
@@ -238,7 +238,21 @@ export default function RecordPage<T extends StoredRecord>({
     let list = records.filter(
       (record) =>
         (!query || searchText(record).some((value) => value.toLowerCase().includes(query))) &&
-        filters.every((f, i) => !filterValues[i] || (f.matches ? f.matches(record, filterValues[i]) : f.get(record) === filterValues[i])),
+        filters.every((f, i) => {
+          const selected = filterValues[i];
+          if (!selected) return true;
+          if (f.type === "tags") {
+            let selectedIds: string[] = [];
+            try {
+              const parsed: unknown = JSON.parse(selected);
+              if (Array.isArray(parsed)) selectedIds = parsed.filter((id): id is string => typeof id === "string");
+            } catch {
+              selectedIds = [selected];
+            }
+            return !selectedIds.length || selectedIds.some((value) => f.matches ? f.matches(record, value) : f.get(record) === value);
+          }
+          return f.matches ? f.matches(record, selected) : f.get(record) === selected;
+        }),
     );
     if (sortState && sorts[sortState.i]) {
       const get = sorts[sortState.i].get;
@@ -317,6 +331,17 @@ export default function RecordPage<T extends StoredRecord>({
     setNotice("");
     setViewId(record.id);
   };
+
+  const handledOpenContactId = useRef<string | null>(null);
+  useEffect(() => {
+    const requestedId = (location.state as { openContactId?: unknown } | null)?.openContactId;
+    if (typeof requestedId !== "string" || handledOpenContactId.current === requestedId) return;
+    const record = records.find((item) => item.id === requestedId);
+    if (!record) return;
+    handledOpenContactId.current = requestedId;
+    openView(record);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.pathname, location.state, navigate, records]);
 
   const cleanValues = (source: RecordValues = values): RecordValues =>
     Object.fromEntries(
@@ -435,7 +460,7 @@ export default function RecordPage<T extends StoredRecord>({
       items: section.fields.filter((f) => ![
         "phoneCountryCode", "otherPhoneCountryCode", "homePhoneCountryCode",
         "mobileCountryCode", "faxCountryCode",
-      ].includes(f.key) && (f.key !== "linkedinUrl" || String(record[f.key] ?? "").trim())).map((f) => ({
+        ].includes(f.key)).map((f) => ({
         label: f.key === "linkedinUrl" ? "LinkedIn" : f.label,
         value: f.type === "checkbox"
           ? (record[f.key] ? "Yes" : "No")
@@ -470,7 +495,7 @@ export default function RecordPage<T extends StoredRecord>({
                   String(record[f.key] ?? "").trim(),
                 ].filter(Boolean).join(" ")
               : String(record[f.key] ?? ""),
-        link: f.key === "linkedinUrl",
+        link: f.key === "linkedinUrl" || f.key === "website",
       })),
     }));
 
@@ -615,7 +640,7 @@ export default function RecordPage<T extends StoredRecord>({
       if (field.type === "tags") {
         try { const parsed: unknown = JSON.parse(current || "[]"); if (Array.isArray(parsed)) selected = parsed.filter((item): item is string => typeof item === "string"); } catch { selected = []; }
       }
-      const tagOptions = (field.options ?? []).flatMap((option) => typeof option === "string" ? [] : [{ id: option.value, name: option.label }]);
+      const tagOptions = (field.options ?? []).flatMap((option) => typeof option === "string" ? [] : [{ id: option.value, name: option.label, color: option.color }]);
       return <div key={field.key}><label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">{field.label}</label><SearchableTagPicker options={tagOptions} value={selected} multiple={field.type === "tags"} onChange={(ids) => setField(field.key, field.type === "tag" ? ids[0] ?? "" : JSON.stringify(ids))} /></div>;
     }
     if (field.type === "purchased-products") {
@@ -830,18 +855,36 @@ export default function RecordPage<T extends StoredRecord>({
               {panel === "filter" && (
                 <div role="dialog" aria-label="Record filters" className="absolute end-0 top-12 z-20 w-64 space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">
                   {filters.map((f, i) => {
-                    const options = f.options ?? [...new Set(records.map(f.get).filter(Boolean))].map((value) => ({ value, label: value }));
+                    const options: NonNullable<FilterDef<T>["options"]> = f.options ?? [...new Set(records.map(f.get).filter(Boolean))].map((value) => ({ value, label: value }));
                     return (
                       <div key={f.label}>
                         <label className="mb-1 block text-xs text-gray-500 dark:text-gray-400">{f.label}</label>
-                        <select
-                          value={filterValues[i] ?? ""}
-                          onChange={(e) => { setFilterValues((c) => ({ ...c, [i]: e.target.value })); setPage(1); }}
-                          className="h-9 w-full rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
-                        >
-                          <option value="">All</option>
-                          {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                        </select>
+                        {f.type === "tags" ? (
+                          <SearchableTagPicker
+                            options={options.map((option) => ({ id: option.value, name: option.label, color: option.color }))}
+                            value={(() => {
+                              try {
+                                const parsed: unknown = JSON.parse(filterValues[i] ?? "[]");
+                                return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+                              } catch {
+                                return filterValues[i] ? [filterValues[i]] : [];
+                              }
+                            })()}
+                            onChange={(ids) => { setFilterValues((current) => ({ ...current, [i]: JSON.stringify(ids) })); setPage(1); }}
+                            multiple
+                            showCheckboxes
+                            label={f.label.toLowerCase()}
+                          />
+                        ) : (
+                          <select
+                            value={filterValues[i] ?? ""}
+                            onChange={(e) => { setFilterValues((c) => ({ ...c, [i]: e.target.value })); setPage(1); }}
+                            className="h-9 w-full rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                          >
+                            <option value="">All</option>
+                            {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                          </select>
+                        )}
                       </div>
                     );
                   })}

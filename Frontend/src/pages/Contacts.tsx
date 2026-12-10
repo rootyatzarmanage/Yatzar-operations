@@ -34,6 +34,7 @@ import { getEmployeeWorkspaceIds } from "@/utils/workspaceAccess";
 import { validatePhoneCountryCode, validateLinkedInUrl } from "@/utils/linkedin";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import SearchableTagPicker from "@/components/records/SearchableTagPicker";
+import TagBadge from "@/components/common/TagBadge";
 import { ChevronDown, FileText, Plus, Search, Zap } from "lucide-react";
 import {
   useCallback,
@@ -63,6 +64,7 @@ const emptyForm: ContactFields = {
   company: "",
   email: "",
   linkedinUrl: "",
+  website: "",
   phoneCountryCode: "",
   phone: "",
   otherPhone: "",
@@ -95,6 +97,15 @@ type StringFieldKey = {
 }[keyof ContactFields];
 type FieldErrors = Partial<Record<FieldKey, string>>;
 type ContactGroup = { contact: LocalContact; workspaceIds: string[] };
+const contactTagIds = (contact: LocalContact): string[] => {
+  try {
+    const parsed: unknown = JSON.parse(contact.tagIds || "[]");
+    if (Array.isArray(parsed)) return parsed.filter((id): id is string => typeof id === "string");
+  } catch {
+    // Fall back to the legacy single-tag field below.
+  }
+  return contact.tagId ? [contact.tagId] : [];
+};
 function contactSignature(contact: LocalContact): string {
   const {
     workspace: _workspace,
@@ -123,11 +134,13 @@ const contactFieldLimits: Partial<Record<StringFieldKey, { maxLength?: number; m
 };
 const maxContactPhotoSize = 5 * 1024 * 1024;
 const contactBulkImportFields: SpreadsheetImportField[] = [
+  { key: "contactOwner", label: "Contact owner ID" },
   { key: "firstName", label: "First name" },
   { key: "lastName", label: "Last name" },
   { key: "company", label: "Company" },
   { key: "email", label: "Email", type: "email" },
   { key: "linkedinUrl", label: "LinkedIn URL", validate: validateLinkedInUrl },
+  { key: "website", label: "Website" },
   { key: "secondaryEmail", label: "Secondary email", type: "email" },
   { key: "phoneCountryCode", label: "Country code", validate: validatePhoneCountryCode },
   { key: "phone", label: "Phone" },
@@ -210,6 +223,7 @@ function fromApiContact(contact: Contact): LocalContact {
     company: contact.company ?? "",
     email: contact.email ?? "",
     linkedinUrl: contact.linkedin_url ?? "",
+    website: contact.website ?? "",
     phoneCountryCode: contact.phone_country_code ?? "",
     phone: contact.phone ?? "",
     otherPhone: contact.other_phone ?? "",
@@ -253,7 +267,7 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const [, setLeadSourcesLoading] = useState(true);
   const [, setLeadSourcesError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
-  const [filterValues, setFilterValues] = useState({ leadSource: "", department: "", workspace: "", owner: "", tag: "" });
+  const [filterValues, setFilterValues] = useState<{ leadSource: string; department: string; workspace: string; owner: string; tag: string[] }>({ leadSource: "", department: "", workspace: "", owner: "", tag: [] });
   const [sortState, setSortState] = useState<{ key: ContactSortKey; direction: "asc" | "desc" } | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkTagId, setBulkTagId] = useState("");
@@ -430,7 +444,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       (!filterValues.department || contact.department === filterValues.department) &&
       (!filterValues.workspace || workspaceIds.includes(filterValues.workspace)) &&
       (!filterValues.owner || contact.contactOwner === filterValues.owner) &&
-      (!filterValues.tag || (() => { try { const ids: unknown = JSON.parse(contact.tagIds || "[]"); return Array.isArray(ids) && ids.includes(filterValues.tag); } catch { return contact.tagId === filterValues.tag; } })()),
+      (!filterValues.tag.length || contactTagIds(contact).some((id) => filterValues.tag.includes(id))),
     );
     if (!sortState) return matches;
     const direction = sortState.direction === "asc" ? 1 : -1;
@@ -453,7 +467,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
     { id: "department", label: "Department", value: filterValues.department, options: filterOptions(contacts.map((contact) => contact.department)) },
     { id: "workspace", label: "Workspace", value: filterValues.workspace, options: availableWorkspaces.map((workspace) => ({ value: workspace.id, label: workspace.name })) },
     { id: "owner", label: "Contact owner", value: filterValues.owner, options: workspaceMembers.map((member) => ({ value: member.id, label: member.name })) },
-    { id: "tag", label: "Tag", value: filterValues.tag, options: tags.filter((tag) => tag.status === 1).map((tag) => ({ value: tag.id, label: tag.name })) },
+    { id: "tag", label: "Tag", type: "tags", value: filterValues.tag, options: tags.filter((tag) => tag.status === 1).map((tag) => ({ value: tag.id, label: tag.name, color: tag.color })) },
   ];
   const toggleContactSort = (key: ContactSortKey) => {
     setSortState((current) => ({ key, direction: current?.key === key && current.direction === "asc" ? "desc" : "asc" }));
@@ -593,6 +607,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       company: contact.company ?? "",
       email: contact.email,
       linkedinUrl: contact.linkedinUrl,
+      website: contact.website,
       phoneCountryCode: contact.phoneCountryCode,
       phone: contact.phone,
       otherPhone: contact.otherPhone,
@@ -657,6 +672,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       company: contact.company ?? "",
       email: contact.email,
       linkedinUrl: contact.linkedinUrl,
+      website: contact.website,
       phoneCountryCode: contact.phoneCountryCode,
       phone: contact.phone,
       otherPhone: contact.otherPhone,
@@ -686,6 +702,17 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
     setWorkspaceIds(contact.workspace ? [contact.workspace] : []);
     setViewing(true);
   };
+
+  const handledOpenContactId = useRef<string | null>(null);
+  useEffect(() => {
+    const requestedId = (location.state as { openContactId?: unknown } | null)?.openContactId;
+    if (typeof requestedId !== "string" || handledOpenContactId.current === requestedId) return;
+    const contact = contacts.find((item) => item.id === requestedId);
+    if (!contact) return;
+    handledOpenContactId.current = requestedId;
+    openViewForm(contact);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [contacts, location.pathname, location.state, navigate]);
 
   const closeForm = () => {
     if (returnToPreviousAfterTagEdit.current) {
@@ -1304,7 +1331,7 @@ const handleBulkTag = async () => {
                 setPage(1);
               }}
               onClear={() => {
-                setFilterValues({ leadSource: "", department: "", workspace: "", owner: "", tag: "" });
+                setFilterValues({ leadSource: "", department: "", workspace: "", owner: "", tag: [] });
                 setPage(1);
               }}
             />
@@ -1354,6 +1381,7 @@ const handleBulkTag = async () => {
                     />
                   </th>}
                   <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "name" ? sortState.direction : undefined} onSort={() => toggleContactSort("name")}>Contact Name</SortableTableHeader>
+                  <th className={tableHeaderClass}>Tags</th>
                   <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "email" ? sortState.direction : undefined} onSort={() => toggleContactSort("email")}>Email</SortableTableHeader>
                   <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "phone" ? sortState.direction : undefined} onSort={() => toggleContactSort("phone")}>Phone</SortableTableHeader>
                   <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "workspace" ? sortState.direction : undefined} onSort={() => toggleContactSort("workspace")}>Workspaces</SortableTableHeader>
@@ -1379,6 +1407,15 @@ const handleBulkTag = async () => {
                     <td className="px-3 py-4 text-sm font-medium text-gray-800 sm:px-5 dark:text-white/90">
                       <div className="flex flex-col items-start gap-1">
                         <span>{contactName(contact)}</span>
+                      </div>
+                    </td>
+                    <td className="px-3 py-4 sm:px-5">
+                      <div className="flex max-w-64 flex-wrap gap-1.5">
+                        {contactTagIds(contact).map((id) => {
+                          const tag = tags.find((item) => item.id === id);
+                          return tag ? <TagBadge key={tag.id} name={tag.name} color={tag.color} size="sm" /> : null;
+                        })}
+                        {!contactTagIds(contact).some((id) => tags.some((tag) => tag.id === id)) && <span className="text-sm text-gray-400">—</span>}
                       </div>
                     </td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
@@ -1603,6 +1640,7 @@ const handleBulkTag = async () => {
             { title: "Profile", subtitle: "Your basic contact information.", items: [
               { label: "Contact owner", value: contactOwnerName(formValues.contactOwner) },
               { label: "Workspace", value: workspaceNames.get(formValues.workspace) ?? "" },
+              { label: "Company name", value: formValues.company },
               { label: "Lead source", value: formValues.leadSource },
               { label: "Tag", value: tags.find((tag) => tag.id === formValues.tagId)?.name ?? "" },
               { label: "Date of birth", value: formValues.dateOfBirth },
@@ -1610,6 +1648,7 @@ const handleBulkTag = async () => {
               { label: "Last name", value: formValues.lastName },
               { label: "Email", value: formValues.email },
               ...(formValues.linkedinUrl ? [{ label: "LinkedIn", value: formValues.linkedinUrl, link: true }] : []),
+              { label: "Website", value: formValues.website, link: true },
               { label: "Secondary email", value: formValues.secondaryEmail },
               { label: "Phone", value: [formValues.phoneCountryCode, formValues.phone].filter(Boolean).join(" ") },
               { label: "Other phone", value: [formValues.otherPhoneCountryCode, formValues.otherPhone].filter(Boolean).join(" ") },
@@ -1798,7 +1837,7 @@ const handleBulkTag = async () => {
                       <label htmlFor="contact-tag" className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
                         Tag
                       </label>
-                      <SearchableTagPicker options={tags.filter((tag) => tag.status === 1).map((tag) => ({ id: tag.id, name: tag.name }))} value={(() => { try { const parsed: unknown = JSON.parse(formValues.tagIds || "[]"); return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []; } catch { return formValues.tagId ? [formValues.tagId] : []; } })()} multiple onChange={(ids) => { updateField("tagIds", JSON.stringify(ids)); updateField("tagId", ids[0] ?? ""); }} />
+                      <SearchableTagPicker options={tags.filter((tag) => tag.status === 1).map((tag) => ({ id: tag.id, name: tag.name, color: tag.color }))} value={(() => { try { const parsed: unknown = JSON.parse(formValues.tagIds || "[]"); return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []; } catch { return formValues.tagId ? [formValues.tagId] : []; } })()} multiple onChange={(ids) => { updateField("tagIds", JSON.stringify(ids)); updateField("tagId", ids[0] ?? ""); }} />
                     </div>
                     {renderInput("firstName", "First Name", {
                       placeholder: "Enter first name",
@@ -1815,7 +1854,7 @@ const handleBulkTag = async () => {
                       placeholder: "name@example.com",
                     })}
                     {renderInput("linkedinUrl", "LinkedIn URL", { placeholder: "https://www.linkedin.com/in/username" })}
-                    {renderInput("secondaryEmail", "Secondary email", { type: "email", inputMode: "email", placeholder: "secondary@example.com" })}
+                    {renderInput("website", "Website", { placeholder: "https://" })}
                     {renderInput("phoneCountryCode", "Country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
                     {renderInput("phone", "Phone", {
                       type: "tel",
@@ -1832,6 +1871,7 @@ const handleBulkTag = async () => {
                     {renderInput("homePhone", "Home phone", { type: "tel", inputMode: "tel", placeholder: "Enter home phone" })}
                     {renderInput("mobileCountryCode", "Mobile country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
                     {renderInput("mobile", "Mobile", { type: "tel", inputMode: "tel", placeholder: "Enter mobile number" })}
+                    {renderInput("secondaryEmail", "Secondary email", { type: "email", inputMode: "email", placeholder: "secondary@example.com" })}
                     {renderInput("dateOfBirth", "Date of birth", { type: "date" })}
                     <label className="flex items-center gap-2 self-end pb-2 text-xs text-gray-600 dark:text-gray-300">
                       <input type="checkbox" name="emailOptOut" checked={formValues.emailOptOut} onChange={(event) => updateField("emailOptOut", event.target.checked)} className="size-4 rounded accent-brand-500" />

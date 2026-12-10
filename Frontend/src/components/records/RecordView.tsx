@@ -31,6 +31,17 @@ const initialsOf = (name: string) =>
     .join("")
     .toUpperCase();
 
+const websiteHref = (value: string) => {
+  const candidate = value.trim();
+  if (!candidate) return null;
+  try {
+    const url = new URL(/^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
+};
+
 export default function RecordView({
   singular,
   plural,
@@ -108,9 +119,12 @@ export default function RecordView({
                   <p className="mb-1 text-xs text-gray-500 dark:text-gray-400">{item.label}</p>
                   <p className="text-sm font-medium break-words whitespace-pre-wrap text-gray-800 dark:text-gray-200">
                     {item.link
-                      ? linkedinHref(item.value)
-                        ? <a href={linkedinHref(item.value) ?? undefined} target="_blank" rel="noreferrer" className="text-brand-500 hover:underline">LinkedIn</a>
-                        : "—"
+                      ? (() => {
+                          const href = item.label === "LinkedIn" ? linkedinHref(item.value) : websiteHref(item.value);
+                          return href
+                            ? <a href={href} target="_blank" rel="noreferrer" className="text-brand-500 hover:underline">{item.label === "LinkedIn" ? "LinkedIn" : item.value}</a>
+                            : item.value || "—";
+                        })()
                       : item.value || "—"}
                   </p>
                 </div>

@@ -3,6 +3,8 @@ import { RotateCcw, Trash2 } from "lucide-react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import { listDeletedContactStage, restoreDeletedContacts, type Contact, type ContactStage } from "@/api/contacts";
+import { listTags, type Tag } from "@/api/tags";
+import TagBadge from "@/components/common/TagBadge";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
@@ -24,6 +26,7 @@ export default function Trash() {
   ]), [user]);
   const [stage, setStage] = useState<ContactStage | "all">("all");
   const [records, setRecords] = useState<Contact[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [page, setPage] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(5);
@@ -32,6 +35,10 @@ export default function Trash() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   useAutoDismissMessage(notice, setNotice);
+
+  useEffect(() => {
+    void listTags(true).then(setTags).catch(() => setTags([]));
+  }, [currentWorkspace?.id]);
 
   const loadRecords = useCallback(async () => {
     if (!currentWorkspace?.id) return;
@@ -125,7 +132,7 @@ export default function Trash() {
         <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-800">
           <thead className="bg-gray-50 dark:bg-white/[0.03]"><tr>
             <th className="w-12 px-5 py-3 text-start"><input aria-label="Select all deleted records on this page" type="checkbox" checked={allSelected} onChange={toggleAll} disabled={!visibleRecords.length || loading} className="h-4 w-4 rounded border-gray-300 text-brand-500 focus:ring-brand-500" /></th>
-            {["Type", "Name", "Email", "Company", "Last updated"].map((label) => <th key={label} className="px-5 py-3 text-start text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">{label}</th>)}
+            {["Type", "Name", "Tags", "Company", "Email", "Last updated"].map((label) => <th key={label} className="px-5 py-3 text-start text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">{label}</th>)}
             <th className="px-5 py-3 text-end text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">Action</th>
           </tr></thead>
           <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
@@ -133,13 +140,14 @@ export default function Trash() {
               <td className="px-5 py-3"><input aria-label={`Select ${record.first_name ?? "deleted record"}`} type="checkbox" checked={selectedIds.includes(record.id)} onChange={() => toggle(record.id)} className="h-4 w-4 rounded border-gray-300 text-brand-500 focus:ring-brand-500" /></td>
               <td className="px-5 py-3 text-sm text-gray-600 dark:text-gray-300">{stageLabels[record.stage]}</td>
               <td className="px-5 py-3 text-sm font-medium text-gray-800 dark:text-white/90">{[record.first_name, record.last_name].filter(Boolean).join(" ") || "—"}</td>
-              <td className="px-5 py-3 text-sm text-gray-600 dark:text-gray-300">{record.email || "—"}</td>
+              <td className="px-5 py-3"><div className="flex max-w-64 flex-wrap gap-1.5">{record.tag_ids?.map((id) => tags.find((tag) => tag.id === id)).filter((tag): tag is Tag => Boolean(tag)).map((tag) => <TagBadge key={tag.id} name={tag.name} color={tag.color} size="sm" />)}{!record.tag_ids?.some((id) => tags.some((tag) => tag.id === id)) && <span className="text-sm text-gray-400">—</span>}</div></td>
               <td className="px-5 py-3 text-sm text-gray-600 dark:text-gray-300">{record.company || "—"}</td>
+              <td className="px-5 py-3 text-sm text-gray-600 dark:text-gray-300">{record.email || "—"}</td>
               <td className="px-5 py-3 text-sm text-gray-600 dark:text-gray-300">{record.updated_at ? new Date(record.updated_at).toLocaleString() : "—"}</td>
               <td className="px-5 py-3 text-end"><button type="button" disabled={busy} onClick={() => void restore([record.id])} className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"><RotateCcw size={15} /> Restore</button></td>
             </tr>)}
-            {!loading && records.length === 0 && <tr><td colSpan={7} className="px-5 py-12 text-center text-sm text-gray-500 dark:text-gray-400"><Trash2 className="mx-auto mb-2 text-gray-400" size={22} />No deleted records found.</td></tr>}
-            {loading && <tr><td colSpan={7} className="px-5 py-12 text-center text-sm text-gray-500 dark:text-gray-400">Loading deleted records…</td></tr>}
+            {!loading && records.length === 0 && <tr><td colSpan={8} className="px-5 py-12 text-center text-sm text-gray-500 dark:text-gray-400"><Trash2 className="mx-auto mb-2 text-gray-400" size={22} />No deleted records found.</td></tr>}
+            {loading && <tr><td colSpan={8} className="px-5 py-12 text-center text-sm text-gray-500 dark:text-gray-400">Loading deleted records…</td></tr>}
           </tbody>
         </table>
       </div>

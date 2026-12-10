@@ -16,6 +16,7 @@ export type ContactFields = {
   company: string;
   email: string;
   linkedinUrl: string;
+  website: string;
   phoneCountryCode: string;
   phone: string;
   otherPhone: string;
@@ -130,6 +131,7 @@ const nullable = (value: string | null | undefined): string | null => value?.tri
 
 export function toContactPayload(fields: ContactFields): ContactPayload {
   return {
+    owner_id: nullable(fields.contactOwner),
     secondary_email: nullable(fields.secondaryEmail),
     home_phone: nullable(fields.homePhone),
     home_phone_country_code: nullable(fields.homePhoneCountryCode),
@@ -143,6 +145,7 @@ export function toContactPayload(fields: ContactFields): ContactPayload {
     company: nullable(fields.company),
     email: nullable(fields.email),
     linkedin_url: nullable(fields.linkedinUrl),
+    website: nullable(fields.website),
     phone_country_code: nullable(fields.phoneCountryCode),
     phone: fields.phone.trim(),
     other_phone: nullable(fields.otherPhone),

@@ -18,6 +18,19 @@ export type LeadRecord = StoredRecord & {
   lastName: string;
   email: string;
   linkedinUrl: string;
+  homePhone: string;
+  homePhoneCountryCode: string;
+  otherPhone: string;
+  otherPhoneCountryCode: string;
+  mobile: string;
+  dateOfBirth: string;
+  emailOptOut: boolean;
+  otherAddressLine1: string;
+  otherAddressLine2: string;
+  otherCity: string;
+  otherState: string;
+  otherCountry: string;
+  otherPincode: string;
   phoneCountryCode: string;
   faxCountryCode: string;
   mobileCountryCode: string;
@@ -41,6 +54,7 @@ const nullable = (values: RecordValues, key: string) => text(values, key) || nul
 
 function toPayload(values: RecordValues): ContactPayload {
   return {
+    workspace_id: nullable(values, "workspaceId"),
     first_name: text(values, "firstName"),
     owner_id: nullable(values, "leadOwner"),
     last_name: nullable(values, "lastName"),
@@ -49,13 +63,14 @@ function toPayload(values: RecordValues): ContactPayload {
     linkedin_url: nullable(values, "linkedinUrl"),
     phone_country_code: nullable(values, "phoneCountryCode"),
     other_phone_country_code: nullable(values, "faxCountryCode"),
-    home_phone_country_code: null,
+    home_phone_country_code: nullable(values, "homePhoneCountryCode"),
+    home_phone: nullable(values, "homePhone"),
     mobile_country_code: nullable(values, "mobileCountryCode"),
     phone: nullable(values, "phone"),
     mobile: nullable(values, "mobile"),
-    other_phone: nullable(values, "fax"),
+    other_phone: nullable(values, "fax") ?? nullable(values, "otherPhone"),
     secondary_email: nullable(values, "secondaryEmail"),
-    department: nullable(values, "title"),
+    department: nullable(values, "title") ?? nullable(values, "department"),
     lead_source: nullable(values, "leadSource"),
     lead_priority: (nullable(values, "leadPriority") as "Cold" | "Warm" | "Hot" | null),
     lead_status: nullable(values, "leadStatus"),
@@ -78,14 +93,13 @@ function toPayload(values: RecordValues): ContactPayload {
     mailing_city: nullable(values, "city"),
     mailing_state: nullable(values, "state"),
     mailing_zip: nullable(values, "zip"),
-    other_country: null,
-    other_state: null,
-    other_city: null,
-    other_zip: null,
-    other_building: null,
-    other_street: null,
-    home_phone: null,
-    date_of_birth: null,
+    other_country: nullable(values, "otherCountry"),
+    other_state: nullable(values, "otherState"),
+    other_city: nullable(values, "otherCity"),
+    other_zip: nullable(values, "otherPincode"),
+    other_building: nullable(values, "otherAddressLine1"),
+    other_street: nullable(values, "otherAddressLine2"),
+    date_of_birth: nullable(values, "dateOfBirth"),
   };
 }
 
@@ -115,6 +129,11 @@ function fromContact(contact: Contact): LeadRecord {
     skypeId: contact.skype_id ?? "",
     twitter: contact.twitter ?? "",
     phone: contact.phone ?? "",
+    homePhone: contact.home_phone ?? "",
+    homePhoneCountryCode: contact.home_phone_country_code ?? "",
+    otherPhone: contact.other_phone ?? "",
+    otherPhoneCountryCode: contact.other_phone_country_code ?? "",
+    dateOfBirth: contact.date_of_birth ?? "",
     mobile: contact.mobile ?? "",
     fax: contact.other_phone ?? "",
     title: contact.department ?? "",
@@ -127,6 +146,12 @@ function fromContact(contact: Contact): LeadRecord {
     city: contact.mailing_city ?? "",
     state: contact.mailing_state ?? "",
     zip: contact.mailing_zip ?? "",
+    otherAddressLine1: contact.other_building ?? "",
+    otherAddressLine2: contact.other_street ?? "",
+    otherCity: contact.other_city ?? "",
+    otherState: contact.other_state ?? "",
+    otherCountry: contact.other_country ?? "",
+    otherPincode: contact.other_zip ?? "",
     description: contact.description ?? "",
     leadStatus: contact.lead_status ?? "Not contacted",
     latitude: contact.latitude == null ? "" : String(contact.latitude),
@@ -143,6 +168,8 @@ const leadUpdateFields = [
   "twitter", "description", "tag_id", "tag_ids", "email_opt_out",
   "mailing_country", "mailing_building", "mailing_street", "mailing_city",
   "mailing_state", "mailing_zip",
+  "home_phone", "home_phone_country_code", "date_of_birth",
+  "other_country", "other_state", "other_city", "other_zip", "other_building", "other_street",
 ] as const satisfies readonly (keyof ContactPayload)[];
 
 function toLeadUpdatePayload(values: RecordValues): Partial<ContactPayload> {

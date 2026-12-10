@@ -1,5 +1,6 @@
-import { listOptions } from "@/api/options";
 import { listTags, type Tag } from "@/api/tags";
+import TagBadge from "@/components/common/TagBadge";
+import { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
 import { updateContact } from "@/api/contacts";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import {
@@ -17,8 +18,8 @@ import RecordPage, {
 import { useEffect, useMemo, useState } from "react";
 import type { EmbedProps } from "@/components/records/embed";
 import { validateLinkedInUrl, validatePhoneCountryCode } from "@/utils/linkedin";
+import type { RecordValues } from "@/storage/localStore";
 
-const fallbackSources = ["Website", "Referral", "Social media", "Cold call", "Event"];
 const text = (value: string | boolean | undefined) => String(value ?? "");
 const customerName = (c: CustomerRecord) => `${text(c.firstName)} ${text(c.lastName)}`.trim();
 const customerTagIds = (customer: CustomerRecord): string[] => { try { const parsed: unknown = JSON.parse(customer.tagIds || "[]"); return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []; } catch { return customer.tagId ? [customer.tagId] : []; } };
@@ -34,17 +35,20 @@ const purchasedProducts = (value: string | boolean | undefined) => {
   }
 };
 
-const customerColumns = (): Column<CustomerRecord>[] => [
+const customerColumns = (tags: Tag[]): Column<CustomerRecord>[] => [
   { header: "Customer ID", render: (r) => text(r.customerId) || "—" },
   { header: "Customer Name", render: (r) => {
     return <span className="flex flex-col items-start gap-1 font-medium text-gray-800 dark:text-white/90">
       <span>{customerName(r)}</span>
     </span>;
   } },
+  { header: "Tags", render: (r) => {
+    const assigned = customerTagIds(r).map((id) => tags.find((tag) => tag.id === id)).filter((tag): tag is Tag => Boolean(tag));
+    return assigned.length ? <span className="flex max-w-64 flex-wrap gap-1.5">{assigned.map((tag) => <TagBadge key={tag.id} name={tag.name} color={tag.color} size="sm" />)}</span> : "—";
+  } },
   { header: "Email", render: (r) => text(r.email) || "—" },
   { header: "Phone", render: (r) => [text(r.phoneCountryCode), text(r.phone)].filter(Boolean).join(" ") || "—" },
   { header: "Department", render: (r) => text(r.department) || "—" },
-  { header: "Lead Source", render: (r) => text(r.leadSource) || "—" },
   { header: "Purchased Products", render: (r) => {
     const products = purchasedProducts(r.purchasedProducts);
     return products.length
@@ -54,16 +58,34 @@ const customerColumns = (): Column<CustomerRecord>[] => [
 ];
 
 const bulkImportFields = [
+  { key: "contactOwner", label: "Contact owner ID" },
   { key: "firstName", label: "First name", required: true },
   { key: "lastName", label: "Last name" },
+  { key: "company", label: "Company" },
   { key: "email", label: "Email", type: "email" as const },
   { key: "linkedinUrl", label: "LinkedIn URL", validate: validateLinkedInUrl },
+  { key: "website", label: "Website" },
   { key: "phoneCountryCode", label: "Country code", validate: validatePhoneCountryCode },
   { key: "phone", label: "Phone", required: true },
   { key: "otherPhoneCountryCode", label: "Other phone country code", validate: validatePhoneCountryCode },
   { key: "otherPhone", label: "Other phone" },
+  { key: "homePhoneCountryCode", label: "Home phone country code", validate: validatePhoneCountryCode },
+  { key: "homePhone", label: "Home phone" },
+  { key: "mobileCountryCode", label: "Mobile country code", validate: validatePhoneCountryCode },
+  { key: "mobile", label: "Mobile" },
+  { key: "secondaryEmail", label: "Secondary email", type: "email" as const },
+  { key: "dateOfBirth", label: "Date of birth", type: "date" as const },
   { key: "department", label: "Department" },
-  { key: "leadSource", label: "Lead source" },
+  { key: "industry", label: "Industry" },
+  { key: "employeeCount", label: "No. of employees" },
+  { key: "annualRevenue", label: "Annual revenue" },
+  { key: "skypeId", label: "Skype ID" },
+  { key: "twitter", label: "Twitter" },
+  { key: "leadStatus", label: "Lead status" },
+  { key: "latitude", label: "Latitude" },
+  { key: "longitude", label: "Longitude" },
+  { key: "emailOptOut", label: "Email opt out", type: "checkbox" as const },
+  { key: "description", label: "Description" },
   { key: "tagName", label: "Tag names (comma separated)" },
   { key: "addressLine1", label: "Flat / House no. / Building" },
   { key: "addressLine2", label: "Street address" },
@@ -94,9 +116,9 @@ const addressFields = (prefix: "" | "other"): FieldDef[] => {
 
 export default function Customers({ embed }: EmbedProps = {}) {
   const { currentWorkspace } = useWorkspace();
-  const [sources, setSources] = useState<string[]>(fallbackSources);
+  const workspaceMembers = useWorkspaceMembers();
   const [tags, setTags] = useState<Tag[]>([]);
-  const columns = useMemo(() => customerColumns(), []);
+  const columns = useMemo(() => customerColumns(tags), [tags]);
 
   const store = useMemo(
     () => ({
@@ -109,25 +131,12 @@ export default function Customers({ embed }: EmbedProps = {}) {
           (customer) => customer.workspaceId === currentWorkspace.id,
         );
       },
-      create: createCustomer,
+      create: (values: RecordValues) => createCustomer({ ...values, workspaceId: currentWorkspace?.id ?? "" }),
       update: updateCustomer,
       remove: deleteCustomer,
     }),
     [currentWorkspace],
   )
-
-  useEffect(() => {
-    let active = true;
-    void listOptions("lead_source")
-      .then((options) => {
-        const configured = [...new Set(options.map((o) => o.value.trim()))].filter(Boolean);
-        if (active && configured.length) setSources(configured);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => { void listTags().then(setTags).catch(() => setTags([])); }, []);
 
@@ -136,17 +145,35 @@ export default function Customers({ embed }: EmbedProps = {}) {
       {
         title: "Customer Information",
         fields: [
+          { key: "contactOwner", label: "Contact owner", type: "select", options: workspaceMembers.map((member) => ({ value: member.id, label: member.name })), placeholder: "Select owner", defaultValue: "" },
           { key: "firstName", label: "First name", required: true, placeholder: "Enter first name" },
           { key: "lastName", label: "Last name", placeholder: "Enter last name" },
+          { key: "company", label: "Company" },
           { key: "email", label: "Email", type: "email", placeholder: "name@example.com" },
           { key: "linkedinUrl", label: "LinkedIn URL", placeholder: "https://www.linkedin.com/in/username", validate: validateLinkedInUrl },
-          { key: "tagIds", label: "Tags", type: "tags", options: tags.map((tag) => ({ value: tag.id, label: tag.name })) },
+          { key: "website", label: "Website", placeholder: "https://" },
+          { key: "tagIds", label: "Tags", type: "tags", options: tags.map((tag) => ({ value: tag.id, label: tag.name, color: tag.color })) },
           { key: "phoneCountryCode", label: "Country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
           { key: "phone", label: "Phone", type: "tel", required: true },
           { key: "otherPhoneCountryCode", label: "Other phone country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
           { key: "otherPhone", label: "Other phone", type: "tel" },
+          { key: "homePhoneCountryCode", label: "Home phone country code", type: "tel", validate: validatePhoneCountryCode },
+          { key: "homePhone", label: "Home phone", type: "tel" },
+          { key: "mobileCountryCode", label: "Mobile country code", type: "tel", validate: validatePhoneCountryCode },
+          { key: "mobile", label: "Mobile", type: "tel" },
+          { key: "secondaryEmail", label: "Secondary email", type: "email" },
+          { key: "dateOfBirth", label: "Date of birth", type: "date" },
           { key: "department", label: "Department" },
-          { key: "leadSource", label: "Lead source", type: "select", options: sources, placeholder: "Select lead source" },
+          { key: "industry", label: "Industry" },
+          { key: "employeeCount", label: "No. of employees", type: "number" },
+          { key: "annualRevenue", label: "Annual revenue", type: "number" },
+          { key: "skypeId", label: "Skype ID" },
+          { key: "twitter", label: "Twitter" },
+          { key: "leadStatus", label: "Lead status", type: "select", options: ["Not contacted", "Attempted", "Contacted", "Qualified", "Lost"] },
+          { key: "latitude", label: "Latitude", type: "number" },
+          { key: "longitude", label: "Longitude", type: "number" },
+          { key: "emailOptOut", label: "Email opt out", type: "checkbox" },
+          { key: "description", label: "Description", type: "textarea" },
         ],
       },
       { title: "Address", subtitle: "Mailing address", fields: addressFields("") },
@@ -157,7 +184,7 @@ export default function Customers({ embed }: EmbedProps = {}) {
         fields: [{ key: "purchasedProducts", label: "Products", type: "purchased-products" }],
       },
     ],
-    [sources, tags],
+    [tags, workspaceMembers],
   );
 
   return (
@@ -174,13 +201,12 @@ export default function Customers({ embed }: EmbedProps = {}) {
       searchPlaceholder="Search customers"
       sections={sections}
       columns={columns}
-      searchText={(r) => [text(r.customerId), customerName(r), text(r.email), text(r.phone), text(r.department), text(r.leadSource), ...purchasedProducts(r.purchasedProducts).map((product) => product.name)]}
+      searchText={(r) => [text(r.customerId), customerName(r), text(r.company), text(r.email), text(r.phone), text(r.department), ...purchasedProducts(r.purchasedProducts).map((product) => product.name)]}
       recordName={customerName}
       store={store}
       filters={[
         { label: "Department", get: (record) => text(record.department) },
-        { label: "Lead Source", get: (record) => text(record.leadSource) },
-        { label: "Tag", options: tags.map((tag) => ({ value: tag.id, label: tag.name })), get: (record) => customerTagIds(record).join(","), matches: (record, value) => customerTagIds(record).includes(value) },
+        { label: "Tag", type: "tags", options: tags.map((tag) => ({ value: tag.id, label: tag.name, color: tag.color })), get: (record) => customerTagIds(record).join(","), matches: (record, value) => customerTagIds(record).includes(value) },
       ]}
       sorts={[
         { label: "Customer ID", get: (record) => text(record.customerId) },
@@ -188,7 +214,6 @@ export default function Customers({ embed }: EmbedProps = {}) {
         { label: "Email", get: (record) => text(record.email) },
         { label: "Phone", get: (record) => [text(record.phoneCountryCode), text(record.phone)].filter(Boolean).join(" ") },
         { label: "Department", get: (record) => text(record.department) },
-        { label: "Lead Source", get: (record) => text(record.leadSource) },
         { label: "Purchased Products", get: (record) => purchasedProducts(record.purchasedProducts).map((product) => product.name).join(", ") },
       ]}
       bulkImportFields={bulkImportFields}
