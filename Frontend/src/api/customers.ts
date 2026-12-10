@@ -20,6 +20,7 @@ export type CustomerRecord = StoredRecord & {
   phoneCountryCode: string;
   otherPhoneCountryCode: string;
   tagId: string;
+  tagIds: string;
   phone: string;
   department: string;
   leadSource: string;
@@ -82,6 +83,7 @@ function toPayload(values: RecordValues): ContactPayload {
     date_of_birth: null,
     description: null,
     tag_id: nullable(values, "tagId"),
+    tag_ids: text(values, "tagName") ? undefined : (() => { try { const parsed: unknown = JSON.parse(text(values, "tagIds") || "[]"); return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []; } catch { return []; } })(),
     tag_name: nullable(values, "tagName"),
     email_opt_out: false,
     purchased_products: purchasedProducts(values),
@@ -102,6 +104,7 @@ function fromContact(contact: Contact): CustomerRecord {
     phoneCountryCode: contact.phone_country_code ?? "",
     otherPhoneCountryCode: contact.other_phone_country_code ?? "",
     tagId: contact.tag_id ?? "",
+    tagIds: JSON.stringify(contact.tag_ids?.length ? contact.tag_ids : contact.tag_id ? [contact.tag_id] : []),
     phone: contact.phone ?? "",
     otherPhone: contact.other_phone ?? "",
     department: contact.department ?? "",

@@ -12,6 +12,7 @@ import type { RecordValues, StoredRecord } from "@/storage/localStore";
 export type LeadRecord = StoredRecord & {
   workspaceId: string;
   leadOwner: string;
+  ownerName: string;
   company: string;
   firstName: string;
   lastName: string;
@@ -21,6 +22,13 @@ export type LeadRecord = StoredRecord & {
   faxCountryCode: string;
   mobileCountryCode: string;
   tagId: string;
+  tagIds: string;
+  website: string;
+  industry: string;
+  employeeCount: string;
+  annualRevenue: string;
+  skypeId: string;
+  twitter: string;
   leadPriority: "Cold" | "Warm" | "Hot" | "";
   phone: string;
 };
@@ -31,6 +39,7 @@ const nullable = (values: RecordValues, key: string) => text(values, key) || nul
 function toPayload(values: RecordValues): ContactPayload {
   return {
     first_name: text(values, "firstName"),
+    owner_id: nullable(values, "leadOwner"),
     last_name: nullable(values, "lastName"),
     company: nullable(values, "company"),
     email: nullable(values, "email"),
@@ -46,8 +55,16 @@ function toPayload(values: RecordValues): ContactPayload {
     department: nullable(values, "title"),
     lead_source: nullable(values, "leadSource"),
     lead_priority: (nullable(values, "leadPriority") as "Cold" | "Warm" | "Hot" | null),
+    lead_status: nullable(values, "leadStatus"),
+    website: nullable(values, "website"),
+    industry: nullable(values, "industry"),
+    employee_count: text(values, "employeeCount") ? Number(text(values, "employeeCount")) : null,
+    annual_revenue: nullable(values, "annualRevenue"),
+    skype_id: nullable(values, "skypeId"),
+    twitter: nullable(values, "twitter"),
     description: nullable(values, "description"),
     tag_id: nullable(values, "tagId"),
+    tag_ids: text(values, "tagName") ? undefined : (() => { try { const parsed: unknown = JSON.parse(text(values, "tagIds") || "[]"); return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []; } catch { return []; } })(),
     tag_name: nullable(values, "tagName"),
     email_opt_out: Boolean(values.emailOptOut),
     mailing_country: nullable(values, "country"),
@@ -74,6 +91,7 @@ function fromContact(contact: Contact): LeadRecord {
     createdAt: contact.created_at,
     updatedAt: contact.updated_at ?? contact.created_at,
     leadOwner: contact.owner_id ?? "",
+    ownerName: "",
     company: contact.company ?? "",
     firstName: contact.first_name ?? "",
     lastName: contact.last_name ?? "",
@@ -83,6 +101,13 @@ function fromContact(contact: Contact): LeadRecord {
     faxCountryCode: contact.other_phone_country_code ?? "",
     mobileCountryCode: contact.mobile_country_code ?? "",
     tagId: contact.tag_id ?? "",
+    tagIds: JSON.stringify(contact.tag_ids?.length ? contact.tag_ids : contact.tag_id ? [contact.tag_id] : []),
+    website: contact.website ?? "",
+    industry: contact.industry ?? "",
+    employeeCount: contact.employee_count == null ? "" : String(contact.employee_count),
+    annualRevenue: contact.annual_revenue ?? "",
+    skypeId: contact.skype_id ?? "",
+    twitter: contact.twitter ?? "",
     phone: contact.phone ?? "",
     mobile: contact.mobile ?? "",
     fax: contact.other_phone ?? "",
@@ -97,7 +122,7 @@ function fromContact(contact: Contact): LeadRecord {
     state: contact.mailing_state ?? "",
     zip: contact.mailing_zip ?? "",
     description: contact.description ?? "",
-    leadStatus: "Not contacted",
+    leadStatus: contact.lead_status ?? "Not contacted",
   };
 }
 

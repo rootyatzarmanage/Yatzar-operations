@@ -9,7 +9,9 @@ from yo.core.exceptions import (
 )
 from yo.core.storage import STORAGE_DIR, read_image
 from yo.models.contact import Contact
+from yo.models.contact import ContactTag
 from yo.models.tag import Tag
+from yo.models.user import User
 from yo.repositories.contact import ContactRepository
 from yo.repositories.workspace import WorkspaceRepository
 from yo.schemas.requests.contact import ContactCreateRequest,ContactUpdateRequest
@@ -37,6 +39,24 @@ class ContactService:
         ))
         if tag is None:
             raise AppException("Select an active tag from this workspace.", 400)
+
+    async def _ensure_owner_workspace(self, owner_id: UUID | None, workspace_id: UUID | None) -> None:
+        if owner_id is None:
+            return
+        owner = await self.repository.session.scalar(select(User).where(
+            User.id == owner_id, User.is_active.is_(True), User.deleted_at.is_(None),
+        ))
+        if owner is None or workspace_id is None or not await WorkspaceRepository(self.repository.session).user_has_workspace(owner_id, workspace_id):
+            raise AppException("Select an active owner from this workspace.", 400)
+
+    async def _tag_ids_from_names(self, names: str | None, workspace_id: UUID | None) -> list[UUID]:
+        ids = []
+        for name in (names or "").replace(";", ",").split(","):
+            if name.strip():
+                tag_id = await self._tag_id_from_name(name, workspace_id)
+                if tag_id and tag_id not in ids:
+                    ids.append(tag_id)
+        return ids
 
     async def _normalize_and_check_email(
         self, email: str | None, workspace_id: UUID | None, exclude_id: UUID | None = None
@@ -86,16 +106,25 @@ class ContactService:
  
     async def create(self,request: ContactCreateRequest,user_id: UUID,) -> Contact:
         await self._ensure_workspace_access(request.workspace_id, user_id)
-        tag_id = await self._tag_id_from_name(request.tag_name, request.workspace_id) if request.tag_name is not None else request.tag_id
-        await self._ensure_tag_workspace(tag_id, request.workspace_id)
-        values = request.model_dump(exclude={"tag_name"})
+        if request.tag_ids is not None:
+            tag_ids = list(dict.fromkeys(request.tag_ids))
+        elif request.tag_name is not None:
+            tag_ids = await self._tag_ids_from_names(request.tag_name, request.workspace_id)
+        else:
+            tag_ids = [request.tag_id] if request.tag_id else []
+        for tag_id in tag_ids:
+            await self._ensure_tag_workspace(tag_id, request.workspace_id)
+        owner_id = request.owner_id or user_id
+        await self._ensure_owner_workspace(owner_id, request.workspace_id)
+        values = request.model_dump(exclude={"tag_name", "tag_ids", "owner_id"})
         values["email"] = await self._normalize_and_check_email(values.get("email"), request.workspace_id)
-        values["tag_id"] = tag_id
-        values["owner_id"] = user_id
+        values["tag_id"] = tag_ids[0] if tag_ids else None
+        values["owner_id"] = owner_id
         values["email_opt_out"] = bool(values.get("email_opt_out", False))
         contact = await self.repository.create(
             Contact(
                 **values,
+                tag_links=[ContactTag(tag_id=tag_id) for tag_id in tag_ids],
                 stage="contact",
                 created_by=user_id,
             )
@@ -143,9 +172,11 @@ class ContactService:
         await self.get_by_id(contact_id, user_id, workspace_id)
         values = request.model_dump(exclude_unset=True)
         tag_name = values.pop("tag_name", None)
+        requested_tag_ids = values.pop("tag_ids", None)
         if values.get("purchased_products") is None:
             values.pop("purchased_products", None)
-        values.pop("owner_id", None)
+        if "owner_id" in values:
+            await self._ensure_owner_workspace(values["owner_id"], values.get("workspace_id", workspace_id))
         if "workspace_id" in values:
             # A workspace-scoped edit must not move a contact outside the
             # workspace whose permission was used to open the record.
@@ -162,9 +193,15 @@ class ContactService:
                 target_workspace,
                 contact_id,
             )
-        if tag_name is not None:
-            values["tag_id"] = await self._tag_id_from_name(tag_name, target_workspace)
-        await self._ensure_tag_workspace(values.get("tag_id", None), target_workspace)
+        if requested_tag_ids is None and tag_name is not None:
+            requested_tag_ids = await self._tag_ids_from_names(tag_name, target_workspace)
+        elif requested_tag_ids is None and "tag_id" in values:
+            requested_tag_ids = [values["tag_id"]] if values["tag_id"] else []
+        if requested_tag_ids is not None:
+            requested_tag_ids = list(dict.fromkeys(requested_tag_ids))
+            for tag_id in requested_tag_ids:
+                await self._ensure_tag_workspace(tag_id, target_workspace)
+            values["tag_id"] = requested_tag_ids[0] if requested_tag_ids else None
         if (
             "email_opt_out" in values
             and values["email_opt_out"] is None
@@ -173,11 +210,15 @@ class ContactService:
  
         values["updated_by"] = user_id
         await self.repository.update_by_id(contact_id,values)
-        return await self.get_by_id(
+        contact = await self.get_by_id(
             contact_id,
             user_id,
             values.get("workspace_id", workspace_id),
         )
+        if requested_tag_ids is not None:
+            contact.tag_links = [ContactTag(tag_id=tag_id) for tag_id in requested_tag_ids]
+            await self.repository.session.flush()
+        return contact
  
     async def move_to(
         self,

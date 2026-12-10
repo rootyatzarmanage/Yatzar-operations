@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yo.repositories.workspace import WorkspaceRepository
 
 from yo.models.contact import Contact
+from yo.models.contact import ContactTag
 from yo.models.tag import Tag
 from yo.repositories.contact import ContactRepository
 from yo.models.email_marketing import EmailMarketing, EmailMarketingRecipient
@@ -141,8 +142,8 @@ class EmailMarketingRepository:
         selected_contact_ids: list[UUID],
         *, user_id: UUID,
     ) -> list[dict]:
-        query = select(Contact.id, Contact.email).join(Tag, Tag.id == Contact.tag_id).where(
-            Contact.tag_id.in_(tag_ids),
+        query = select(Contact.id, Contact.email, Contact.created_at).join(ContactTag, ContactTag.contact_id == Contact.id).join(Tag, Tag.id == ContactTag.tag_id).where(
+            ContactTag.tag_id.in_(tag_ids),
             Tag.deleted_at.is_(None), Tag.status == 1,
             Tag.workspace_id == self.workspace_id,
             Contact.workspace_id == self.workspace_id,
@@ -152,13 +153,13 @@ class EmailMarketingRepository:
             Contact.email_opt_out.is_(False),
             func.length(func.trim(Contact.email)) > 0,
         )
-        query = query.order_by(Contact.created_at, Contact.id)
+        query = query.distinct().order_by(Contact.created_at, Contact.id)
         result = await self.session.execute(query)
         enabled_ids = set(selected_contact_ids)
         return [
             {"user_id": contact_id, "email": email.strip().lower(),
              "is_enabled": selection_mode == "all" or contact_id in enabled_ids}
-            for contact_id, email in result.all()
+            for contact_id, email, _created_at in result.all()
         ]
 
     async def get_recipient(

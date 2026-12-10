@@ -1434,6 +1434,7 @@ function EmailCampaignForm({
     initialCampaign?.tagIds ?? [],
   );
   const [isTagDropdownOpen, setIsTagDropdownOpen] = useState(false);
+  const [tagSearch, setTagSearch] = useState("");
   const [selectedUserIds, setSelectedUserIds] = useState<string[] | null>(null);
 
   const [subject, setSubject] = useState(
@@ -1498,7 +1499,7 @@ function EmailCampaignForm({
     () =>
       contacts.filter(
         (contact) =>
-          contact.tag_id !== null && tagIds.includes(contact.tag_id),
+          (contact.tag_ids?.length ? contact.tag_ids.some((tagId) => tagIds.includes(tagId)) : Boolean(contact.tag_id && tagIds.includes(contact.tag_id))),
       ),
     [contacts, tagIds],
   );
@@ -1826,11 +1827,16 @@ function EmailCampaignForm({
                       <div
                         role="listbox"
                         aria-multiselectable="true"
-                        className="absolute z-30 mt-1 max-h-60 w-full overflow-y-auto rounded-lg border border-gray-200 bg-white p-2 shadow-lg dark:border-gray-700 dark:bg-gray-900"
+                        className="absolute z-30 mt-1 max-h-72 w-full overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-900"
                       >
-                        {tags.length === 0 ? (
-                          <p className="px-2 py-3 text-sm text-gray-500">No recipient tags are available.</p>
-                        ) : tags.map((tag) => (
+                        <div className="border-b border-gray-200 p-2 dark:border-gray-700">
+                          <div className="flex items-center gap-2 rounded-md border border-gray-200 px-2.5 dark:border-gray-700">
+                            <Search size={15} className="shrink-0 text-gray-400" />
+                            <input autoFocus value={tagSearch} onChange={(event) => setTagSearch(event.target.value)} placeholder="Search tags..." aria-label="Search recipient tags" className="h-9 min-w-0 flex-1 bg-transparent text-sm text-gray-700 outline-none placeholder:text-gray-400 dark:text-gray-200" />
+                          </div>
+                        </div>
+                        <div className="max-h-52 overflow-y-auto p-2">
+                        {tags.filter((tag) => tag.name.toLowerCase().includes(tagSearch.trim().toLowerCase())).map((tag) => (
                           <label key={tag.id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/[0.05]">
                             <input
                               type="checkbox"
@@ -1846,10 +1852,13 @@ function EmailCampaignForm({
                             {tag.name}
                           </label>
                         ))}
+                        {tags.length === 0 && <p className="px-2 py-3 text-sm text-gray-500">No recipient tags are available.</p>}
+                        {tags.length > 0 && !tags.some((tag) => tag.name.toLowerCase().includes(tagSearch.trim().toLowerCase())) && <p className="px-2 py-3 text-sm text-gray-500">No matching tags.</p>}
+                        </div>
                         {tags.length > 0 && (
                           <button
                             type="button"
-                            onClick={() => setIsTagDropdownOpen(false)}
+                            onClick={() => { setIsTagDropdownOpen(false); setTagSearch(""); }}
                             className="ml-auto mt-1 block w-fit rounded-md px-3 py-2 text-sm font-medium text-[#00a6f4] transition-colors hover:bg-[#e6f7ff] dark:hover:bg-[#00a6f4]/10"
                           >
                             Done

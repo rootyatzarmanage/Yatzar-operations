@@ -23,6 +23,7 @@ export type ContactFields = {
   department: string;
   leadSource: string;
   tagId: string;
+  tagIds: string;
   addressLine1: string;
   addressLine2: string;
   city: string;
@@ -66,7 +67,16 @@ export type ContactPayload = {
   department: string | null;
   lead_source: string | null;
   lead_priority?: "Cold" | "Warm" | "Hot" | null;
+  lead_status?: string | null;
+  owner_id?: string | null;
+  website?: string | null;
+  industry?: string | null;
+  employee_count?: number | null;
+  annual_revenue?: string | null;
+  skype_id?: string | null;
+  twitter?: string | null;
   tag_id: string | null;
+  tag_ids?: string[];
   tag_name?: string | null;
   mailing_country: string | null;
   mailing_state: string | null;
@@ -102,6 +112,7 @@ export type Contact = Omit<ContactPayload, "first_name" | "email" | "phone"> & {
   updated_by: string | null;
   created_at: string;
   updated_at: string | null;
+  tag_ids: string[];
   purchased_products: PurchasedProduct[];
 };
 
@@ -137,6 +148,7 @@ export function toContactPayload(fields: ContactFields): ContactPayload {
     department: nullable(fields.department),
     lead_source: nullable(fields.leadSource),
     tag_id: nullable(fields.tagId),
+    tag_ids: (() => { try { const parsed: unknown = JSON.parse(fields.tagIds || "[]"); return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []; } catch { return fields.tagId ? [fields.tagId] : []; } })(),
     mailing_country: nullable(fields.country),
     mailing_state: nullable(fields.state),
     mailing_city: nullable(fields.city),

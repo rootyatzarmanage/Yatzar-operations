@@ -67,7 +67,7 @@ class TaskService:
                     400, "One or more selected contacts do not exist or are deleted."
                 )
 
-            if any(contact.tag_id != tag_id for contact in contacts):
+            if any(tag_id not in contact.tag_ids for contact in contacts):
                 raise HTTPException(
                     400, "All selected contacts must belong to the selected tag."
                 )

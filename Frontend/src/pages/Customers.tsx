@@ -21,6 +21,7 @@ import { validateLinkedInUrl, validatePhoneCountryCode } from "@/utils/linkedin"
 const fallbackSources = ["Website", "Referral", "Social media", "Cold call", "Event"];
 const text = (value: string | boolean | undefined) => String(value ?? "");
 const customerName = (c: CustomerRecord) => `${text(c.firstName)} ${text(c.lastName)}`.trim();
+const customerTagIds = (customer: CustomerRecord): string[] => { try { const parsed: unknown = JSON.parse(customer.tagIds || "[]"); return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []; } catch { return customer.tagId ? [customer.tagId] : []; } };
 const purchasedProducts = (value: string | boolean | undefined) => {
   try {
     const parsed: unknown = JSON.parse(text(value) || "[]");
@@ -59,7 +60,7 @@ const bulkImportFields = [
   { key: "otherPhone", label: "Other phone" },
   { key: "department", label: "Department" },
   { key: "leadSource", label: "Lead source" },
-  { key: "tagName", label: "Tag name" },
+  { key: "tagName", label: "Tag names (comma separated)" },
   { key: "addressLine1", label: "Flat / House no. / Building" },
   { key: "addressLine2", label: "Street address" },
   { key: "city", label: "City" },
@@ -134,7 +135,7 @@ export default function Customers({ embed }: EmbedProps = {}) {
           { key: "lastName", label: "Last name", placeholder: "Enter last name" },
           { key: "email", label: "Email", type: "email", placeholder: "name@example.com" },
           { key: "linkedinUrl", label: "LinkedIn URL", placeholder: "https://www.linkedin.com/in/username", validate: validateLinkedInUrl },
-          { key: "tagId", label: "Tag", type: "select", options: tags.map((tag) => ({ value: tag.id, label: tag.name })), placeholder: "Select tag" },
+          { key: "tagIds", label: "Tags", type: "tags", options: tags.map((tag) => ({ value: tag.id, label: tag.name })) },
           { key: "phoneCountryCode", label: "Country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
           { key: "phone", label: "Phone", type: "tel", required: true },
           { key: "otherPhoneCountryCode", label: "Other phone country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
@@ -174,6 +175,7 @@ export default function Customers({ embed }: EmbedProps = {}) {
       filters={[
         { label: "Department", get: (record) => text(record.department) },
         { label: "Lead Source", get: (record) => text(record.leadSource) },
+        { label: "Tag", options: tags.map((tag) => ({ value: tag.id, label: tag.name })), get: (record) => customerTagIds(record).join(","), matches: (record, value) => customerTagIds(record).includes(value) },
       ]}
       sorts={[
         { label: "Customer ID", get: (record) => text(record.customerId) },
@@ -186,7 +188,7 @@ export default function Customers({ embed }: EmbedProps = {}) {
       ]}
       bulkImportFields={bulkImportFields}
       bulkTagOptions={tags}
-      onBulkTag={async (ids, tagId) => { await Promise.all(ids.map((id) => updateContact(id, { tag_id: tagId }))); }}
+      onBulkTag={async (ids, tagId) => { const customers = await listCustomers(); await Promise.all(ids.map((id) => { const customer = customers.find((item) => item.id === id); const existing = customer ? customerTagIds(customer) : []; return updateContact(id, { tag_ids: [...new Set([...existing, tagId])], tag_id: existing[0] ?? tagId }); })); }}
       showExport={false}
       viewBadge={() => currentWorkspace?.name ?? ""}
     />

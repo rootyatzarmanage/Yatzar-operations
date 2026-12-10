@@ -55,6 +55,17 @@ class ActivityMailSettingsResponse(BaseModel):
     tasks: TaskMailSettingResponse
 
 
+class ActivityRecipientListsResponse(BaseModel):
+    to_emails: list[str]
+    cc_emails: list[str]
+
+
+class ActivityNotificationRecipientsResponse(BaseModel):
+    calls: ActivityRecipientListsResponse
+    meetings: ActivityRecipientListsResponse
+    tasks: ActivityRecipientListsResponse
+
+
 class CalendarOverviewItem(BaseModel):
     date: str
     workspace_id: UUID

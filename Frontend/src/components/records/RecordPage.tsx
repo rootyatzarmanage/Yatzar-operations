@@ -11,15 +11,17 @@ import SpreadsheetBulkImport, { type SpreadsheetImportField } from "@/components
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import { SortableTableHeader } from "@/components/common/DataTableControls";
 import { ArrowRightLeft } from "lucide-react";
+import SearchableTagPicker from "@/components/records/SearchableTagPicker";
 
 export type FieldDef = {
   key: string;
   label: string;
-  type?: "text" | "email" | "tel" | "number" | "date" | "select" | "textarea" | "checkbox" | "purchased-products";
+  type?: "text" | "email" | "tel" | "number" | "date" | "select" | "tag" | "tags" | "textarea" | "checkbox" | "purchased-products";
   required?: boolean;
   options?: (string | { value: string; label: string })[];
   placeholder?: string;
   defaultValue?: string;
+  unknownValueLabel?: string;
   validate?: (value: string) => string | undefined;
 };
 
@@ -45,7 +47,7 @@ export type RecordMove<T> = {
   done: (name: string) => string;
   run: (record: T) => Promise<unknown>;
 };
-export type FilterDef<T> = { label: string; get: (record: T) => string };
+export type FilterDef<T> = { label: string; get: (record: T) => string; options?: { value: string; label: string }[]; matches?: (record: T, value: string) => boolean };
 export type SortDef<T> = { label: string; get: (record: T) => string };
 
 const toneClass = {
@@ -234,7 +236,7 @@ export default function RecordPage<T extends StoredRecord>({
     let list = records.filter(
       (record) =>
         (!query || searchText(record).some((value) => value.toLowerCase().includes(query))) &&
-        filters.every((f, i) => !filterValues[i] || f.get(record) === filterValues[i]),
+        filters.every((f, i) => !filterValues[i] || (f.matches ? f.matches(record, filterValues[i]) : f.get(record) === filterValues[i])),
     );
     if (sortState && sorts[sortState.i]) {
       const get = sorts[sortState.i].get;
@@ -289,7 +291,7 @@ export default function RecordPage<T extends StoredRecord>({
       Object.fromEntries(
         allFields.map((field) => [
           field.key,
-          record[field.key] ?? defaults[field.key],
+          Array.isArray(record[field.key]) ? JSON.stringify(record[field.key]) : record[field.key] ?? defaults[field.key],
         ]),
       ),
     );
@@ -557,6 +559,14 @@ export default function RecordPage<T extends StoredRecord>({
     }
 
     const current = String(values[field.key] ?? "");
+    if (field.type === "tag" || field.type === "tags") {
+      let selected: string[] = field.type === "tag" ? (current ? [current] : []) : [];
+      if (field.type === "tags") {
+        try { const parsed: unknown = JSON.parse(current || "[]"); if (Array.isArray(parsed)) selected = parsed.filter((item): item is string => typeof item === "string"); } catch { selected = []; }
+      }
+      const tagOptions = (field.options ?? []).flatMap((option) => typeof option === "string" ? [] : [{ id: option.value, name: option.label }]);
+      return <div key={field.key}><label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">{field.label}</label><SearchableTagPicker options={tagOptions} value={selected} multiple={field.type === "tags"} onChange={(ids) => setField(field.key, field.type === "tag" ? ids[0] ?? "" : JSON.stringify(ids))} /></div>;
+    }
     if (field.type === "purchased-products") {
       const products = readPurchasedProducts(current);
       const updateProducts = (next: PurchasedProductValue[]) =>
@@ -617,7 +627,7 @@ export default function RecordPage<T extends StoredRecord>({
     let control: ReactNode;
     if (field.type === "select") {
       const options = [...(field.options ?? []).map((option) => typeof option === "string" ? { value: option, label: option } : option)];
-      if (current && !options.some((option) => option.value === current)) options.push({ value: current, label: current });
+      if (current && !options.some((option) => option.value === current)) options.push({ value: current, label: field.unknownValueLabel ?? current });
       control = (
         <select
           id={id}
@@ -766,7 +776,7 @@ export default function RecordPage<T extends StoredRecord>({
               {panel === "filter" && (
                 <div role="dialog" aria-label="Record filters" className="absolute end-0 top-12 z-20 w-64 space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">
                   {filters.map((f, i) => {
-                    const options = [...new Set(records.map(f.get).filter(Boolean))];
+                    const options = f.options ?? [...new Set(records.map(f.get).filter(Boolean))].map((value) => ({ value, label: value }));
                     return (
                       <div key={f.label}>
                         <label className="mb-1 block text-xs text-gray-500 dark:text-gray-400">{f.label}</label>
@@ -776,7 +786,7 @@ export default function RecordPage<T extends StoredRecord>({
                           className="h-9 w-full rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
                         >
                           <option value="">All</option>
-                          {options.map((o) => <option key={o} value={o}>{o}</option>)}
+                          {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                         </select>
                       </div>
                     );
@@ -795,7 +805,7 @@ export default function RecordPage<T extends StoredRecord>({
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 bg-blue-50 px-5 py-3 text-sm dark:border-gray-800 dark:bg-white/5">
               <span><b>{selectedCount}</b> selected</span>
               <div className="flex gap-2">
-                {canUpdate && onBulkTag && bulkTagOptions && <><select value={bulkTagId} onChange={(event) => setBulkTagId(event.target.value)} className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm dark:border-gray-700 dark:bg-gray-dark"><option value="">Select tag</option>{bulkTagOptions.filter((tag) => tag.id).map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select><button type="button" disabled={!bulkTagId} onClick={() => void bulkAssignTag()} className="h-10 rounded-lg bg-brand-500 px-3 text-sm font-medium text-white disabled:opacity-50">Assign tag</button></>}
+                {canUpdate && onBulkTag && bulkTagOptions && <><div className="w-48"><SearchableTagPicker options={bulkTagOptions.filter((tag) => tag.id)} value={bulkTagId ? [bulkTagId] : []} onChange={(ids) => setBulkTagId(ids[0] ?? "")} /></div><button type="button" disabled={!bulkTagId} onClick={() => void bulkAssignTag()} className="h-10 rounded-lg bg-brand-500 px-3 text-sm font-medium text-white disabled:opacity-50">Assign tag</button></>}
                 <button type="button" onClick={() => setSelectedIds([])} className={toolBtn}>Clear selection</button>
                 {canDelete && <button type="button" onClick={bulkDelete} className="inline-flex h-10 items-center rounded-lg bg-red-600 px-3 text-sm font-medium text-white hover:bg-red-500">Delete {selectedCount}</button>}
               </div>

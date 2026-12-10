@@ -33,6 +33,7 @@ import { FilterMenu, SortableTableHeader, type FilterField, type FilterOption } 
 import { getEmployeeWorkspaceIds } from "@/utils/workspaceAccess";
 import { validatePhoneCountryCode, validateLinkedInUrl } from "@/utils/linkedin";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
+import SearchableTagPicker from "@/components/records/SearchableTagPicker";
 import { ChevronDown, FileText, Plus, Search, Zap } from "lucide-react";
 import {
   useCallback,
@@ -69,6 +70,7 @@ const emptyForm: ContactFields = {
   department: "",
   leadSource: "",
   tagId: "",
+  tagIds: "[]",
   addressLine1: "",
   addressLine2: "",
   city: "",
@@ -121,7 +123,7 @@ const contactFieldLimits: Partial<Record<StringFieldKey, { maxLength?: number; m
 };
 const maxContactPhotoSize = 5 * 1024 * 1024;
 const contactBulkImportFields: SpreadsheetImportField[] = [
-  { key: "firstName", label: "First name", required: true },
+  { key: "firstName", label: "First name" },
   { key: "lastName", label: "Last name" },
   { key: "company", label: "Company" },
   { key: "email", label: "Email", type: "email" },
@@ -138,7 +140,7 @@ const contactBulkImportFields: SpreadsheetImportField[] = [
   { key: "dateOfBirth", label: "Date of birth", type: "date" },
   { key: "department", label: "Department" },
   { key: "leadSource", label: "Lead source" },
-  { key: "tagName", label: "Tag name" },
+  { key: "tagName", label: "Tag names (comma separated)" },
   { key: "emailOptOut", label: "Email opt out", type: "checkbox" },
   { key: "addressLine1", label: "Mailing building" },
   { key: "addressLine2", label: "Mailing street" },
@@ -215,6 +217,7 @@ function fromApiContact(contact: Contact): LocalContact {
     department: contact.department ?? "",
     leadSource: contact.lead_source ?? "",
     tagId: contact.tag_id ?? "",
+    tagIds: JSON.stringify(contact.tag_ids?.length ? contact.tag_ids : contact.tag_id ? [contact.tag_id] : []),
     addressLine1: contact.mailing_building ?? "",
     addressLine2: contact.mailing_street ?? "",
     city: contact.mailing_city ?? "",
@@ -250,7 +253,7 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const [, setLeadSourcesLoading] = useState(true);
   const [, setLeadSourcesError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
-  const [filterValues, setFilterValues] = useState({ leadSource: "", department: "", workspace: "", owner: "" });
+  const [filterValues, setFilterValues] = useState({ leadSource: "", department: "", workspace: "", owner: "", tag: "" });
   const [sortState, setSortState] = useState<{ key: ContactSortKey; direction: "asc" | "desc" } | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkTagId, setBulkTagId] = useState("");
@@ -426,7 +429,8 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       (!filterValues.leadSource || contact.leadSource === filterValues.leadSource) &&
       (!filterValues.department || contact.department === filterValues.department) &&
       (!filterValues.workspace || workspaceIds.includes(filterValues.workspace)) &&
-      (!filterValues.owner || contact.contactOwner === filterValues.owner),
+      (!filterValues.owner || contact.contactOwner === filterValues.owner) &&
+      (!filterValues.tag || (() => { try { const ids: unknown = JSON.parse(contact.tagIds || "[]"); return Array.isArray(ids) && ids.includes(filterValues.tag); } catch { return contact.tagId === filterValues.tag; } })()),
     );
     if (!sortState) return matches;
     const direction = sortState.direction === "asc" ? 1 : -1;
@@ -449,6 +453,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
     { id: "department", label: "Department", value: filterValues.department, options: filterOptions(contacts.map((contact) => contact.department)) },
     { id: "workspace", label: "Workspace", value: filterValues.workspace, options: availableWorkspaces.map((workspace) => ({ value: workspace.id, label: workspace.name })) },
     { id: "owner", label: "Contact owner", value: filterValues.owner, options: workspaceMembers.map((member) => ({ value: member.id, label: member.name })) },
+    { id: "tag", label: "Tag", value: filterValues.tag, options: tags.filter((tag) => tag.status === 1).map((tag) => ({ value: tag.id, label: tag.name })) },
   ];
   const toggleContactSort = (key: ContactSortKey) => {
     setSortState((current) => ({ key, direction: current?.key === key && current.direction === "asc" ? "desc" : "asc" }));
@@ -545,6 +550,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
           firstName: row.firstName,
           email: row.email,
           tagId: row.tagId,
+          tagIds: JSON.stringify(row.tagId ? [row.tagId] : []),
           workspace: currentWorkspace.id,
         }));
         createdContacts.push(fromApiContact(created));
@@ -594,6 +600,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       department: contact.department,
       leadSource: contact.leadSource,
       tagId: contact.tagId,
+      tagIds: contact.tagIds,
       addressLine1: contact.addressLine1,
       addressLine2: contact.addressLine2,
       city: contact.city,
@@ -657,6 +664,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       department: contact.department,
       leadSource: contact.leadSource,
       tagId: contact.tagId,
+      tagIds: contact.tagIds,
       addressLine1: contact.addressLine1,
       addressLine2: contact.addressLine2,
       city: contact.city,
@@ -1112,7 +1120,12 @@ const handleBulkTag = async () => {
   setIsSaving(true);
   setPageError("");
   try {
-    await Promise.all(ids.map((id) => updateContact(id, { tag_id: bulkTagId })));
+    await Promise.all(ids.map((id) => {
+      const contact = contacts.find((item) => item.id === id);
+      let tagIds: string[] = [];
+      try { const parsed: unknown = JSON.parse(contact?.tagIds || "[]"); if (Array.isArray(parsed)) tagIds = parsed.filter((tagId): tagId is string => typeof tagId === "string"); } catch { if (contact?.tagId) tagIds = [contact.tagId]; }
+      return updateContact(id, { tag_ids: [...new Set([...tagIds, bulkTagId])], tag_id: tagIds[0] ?? bulkTagId });
+    }));
     const refreshed = (await listContacts()).map(fromApiContact).filter((contact) => !currentWorkspace || contact.workspace === currentWorkspace.id);
     setContacts(refreshed);
     setSelectedIds([]);
@@ -1265,7 +1278,7 @@ const handleBulkTag = async () => {
                 setPage(1);
               }}
               onClear={() => {
-                setFilterValues({ leadSource: "", department: "", workspace: "", owner: "" });
+                setFilterValues({ leadSource: "", department: "", workspace: "", owner: "", tag: "" });
                 setPage(1);
               }}
             />
@@ -1279,7 +1292,7 @@ const handleBulkTag = async () => {
     </span>
 
     <div className="flex items-center gap-2">
-      {canUpdate && <><select value={bulkTagId} onChange={(event) => setBulkTagId(event.target.value)} className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm dark:border-gray-700 dark:bg-gray-dark"><option value="">Select tag</option>{tags.filter((tag) => tag.status === 1).map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select><button type="button" disabled={isSaving || !bulkTagId} onClick={() => void handleBulkTag()} className="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white disabled:opacity-50">Assign tag</button></>}
+      {canUpdate && <><div className="w-48"><SearchableTagPicker options={tags.filter((tag) => tag.status === 1).map((tag) => ({ id: tag.id, name: tag.name }))} value={bulkTagId ? [bulkTagId] : []} onChange={(ids) => setBulkTagId(ids[0] ?? "")} /></div><button type="button" disabled={isSaving || !bulkTagId} onClick={() => void handleBulkTag()} className="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white disabled:opacity-50">Assign tag</button></>}
       {canDelete && <button
         type="button"
         onClick={clearSelection}
@@ -1756,10 +1769,7 @@ const handleBulkTag = async () => {
                       <label htmlFor="contact-tag" className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
                         Tag
                       </label>
-                      <select id="contact-tag" value={formValues.tagId} onChange={(event) => updateField("tagId", event.target.value)} className={inputClass}>
-                        <option value="">-None-</option>
-                        {tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
-                      </select>
+                      <SearchableTagPicker options={tags.filter((tag) => tag.status === 1).map((tag) => ({ id: tag.id, name: tag.name }))} value={(() => { try { const parsed: unknown = JSON.parse(formValues.tagIds || "[]"); return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []; } catch { return formValues.tagId ? [formValues.tagId] : []; } })()} multiple onChange={(ids) => { updateField("tagIds", JSON.stringify(ids)); updateField("tagId", ids[0] ?? ""); }} />
                     </div>
                     {renderInput("firstName", "First Name", {
                       placeholder: "Enter first name",

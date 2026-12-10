@@ -12,7 +12,8 @@ import { listContacts, updateContact } from "@/api/contacts";
 import { listLeads } from "@/api/leads";
 import { listCustomers } from "@/api/customers";
 
-type TagMember = { id: string; name: string; email: string; stage: "Contact" | "Lead" | "Customer"; tagId: string | null };
+type TagMember = { id: string; name: string; email: string; stage: "Contact" | "Lead" | "Customer"; tagIds: string[] };
+const parseIds = (value: string, fallback = ""): string[] => { try { const parsed: unknown = JSON.parse(value || "[]"); return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []; } catch { return fallback ? [fallback] : []; } };
 type MemberStageFilter = "all" | TagMember["stage"];
 const memberRoute: Record<TagMember["stage"], { path: string; permission: "Contacts" | "Leads" | "Customers" }> = {
   Contact: { path: "contacts", permission: "Contacts" },
@@ -78,9 +79,9 @@ export default function Tags() {
       setTags(await listTags(true));
       const [contacts, leads, customers] = await Promise.all([listContacts(), listLeads(), listCustomers()]);
       setMembers([
-        ...contacts.map((item): TagMember => ({ id: item.id, name: `${item.first_name ?? ""} ${item.last_name ?? ""}`.trim() || item.email || "Unnamed", email: item.email ?? "", stage: "Contact", tagId: item.tag_id })),
-        ...leads.map((item): TagMember => ({ id: item.id, name: `${item.firstName} ${item.lastName}`.trim() || item.email || "Unnamed", email: item.email, stage: "Lead", tagId: item.tagId || null })),
-        ...customers.map((item): TagMember => ({ id: item.id, name: `${item.firstName} ${item.lastName}`.trim() || item.email || "Unnamed", email: item.email, stage: "Customer", tagId: item.tagId || null })),
+        ...contacts.map((item): TagMember => ({ id: item.id, name: `${item.first_name ?? ""} ${item.last_name ?? ""}`.trim() || item.email || "Unnamed", email: item.email ?? "", stage: "Contact", tagIds: item.tag_ids?.length ? item.tag_ids : item.tag_id ? [item.tag_id] : [] })),
+        ...leads.map((item): TagMember => ({ id: item.id, name: `${item.firstName} ${item.lastName}`.trim() || item.email || "Unnamed", email: item.email, stage: "Lead", tagIds: parseIds(item.tagIds, item.tagId) })),
+        ...customers.map((item): TagMember => ({ id: item.id, name: `${item.firstName} ${item.lastName}`.trim() || item.email || "Unnamed", email: item.email, stage: "Customer", tagIds: parseIds(item.tagIds, item.tagId) })),
       ]);
       setError("");
     } catch (requestError) {
@@ -115,8 +116,8 @@ export default function Tags() {
   };
 
   const selectedTag = tags.find((tag) => tag.id === selectedTagId);
-  const assignedMembers = members.filter((member) => member.tagId === selectedTagId);
-  const untaggedMembers = members.filter((member) => !member.tagId);
+  const assignedMembers = members.filter((member) => selectedTagId && member.tagIds.includes(selectedTagId));
+  const untaggedMembers = members.filter((member) => !selectedTagId || !member.tagIds.includes(selectedTagId));
   const normalizedMemberSearch = memberSearch.trim().toLowerCase();
   const filteredAssignedMembers = assignedMembers.filter((member) =>
     (memberStageFilter === "all" || member.stage === memberStageFilter) &&
@@ -138,7 +139,10 @@ export default function Tags() {
   const memberPageNumbers = getVisiblePageNumbers(currentMemberPage, memberTotalPages);
   const updateMemberTag = async (memberId: string, tagId: string | null) => {
     try {
-      await updateContact(memberId, { tag_id: tagId });
+      const member = members.find((item) => item.id === memberId);
+      const current = member?.tagIds ?? [];
+      const next = tagId ? [...new Set([...current, tagId])] : current.filter((id) => id !== selectedTagId);
+      await updateContact(memberId, { tag_ids: next, tag_id: next[0] ?? null });
       await refresh();
       setAddMemberId("");
       setIsMemberPickerOpen(false);
@@ -265,7 +269,7 @@ export default function Tags() {
 
           <section className="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-gray-800">
             <div className="flex items-start justify-between gap-3">
-              <div><h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">Add untagged members</h4><p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Search by name or email and select someone to add.</p></div>
+              <div><h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">Add members</h4><p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Search by name or email. Members can belong to multiple tags.</p></div>
               <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600 dark:bg-white/5 dark:text-gray-300">{untaggedMembers.length}</span>
             </div>
             <div className="relative mt-4">
@@ -283,12 +287,12 @@ export default function Tags() {
                 <select id="untagged-member-stage" value={untaggedStageFilter} onChange={(event) => setUntaggedStageFilter(event.target.value as MemberStageFilter)} className="mt-2 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 dark:border-gray-700 dark:bg-[#000] dark:text-gray-300">
                   {memberStageFilters.map((filter) => <option key={filter.value} value={filter.value}>{filter.label}</option>)}
                 </select>
-                <div role="listbox" aria-label="Untagged members" className="custom-scrollbar mt-2 max-h-60 overflow-y-auto overscroll-contain rounded-lg border border-gray-100 dark:border-gray-800">
+                <div role="listbox" aria-label="Available members" className="custom-scrollbar mt-2 max-h-60 overflow-y-auto overscroll-contain rounded-lg border border-gray-100 dark:border-gray-800">
                   {filteredUntaggedMembers.map((member) => <button key={member.id} type="button" role="option" aria-selected={addMemberId === member.id} onClick={() => { setAddMemberId(member.id); setIsMemberPickerOpen(false); }} className={`block w-full border-b border-gray-100 px-3 py-2.5 text-left last:border-b-0 hover:bg-brand-50 dark:border-gray-800 dark:hover:bg-white/5 ${addMemberId === member.id ? "bg-brand-50 dark:bg-brand-500/10" : ""}`}>
                     <span className="block truncate text-sm font-medium text-gray-800 dark:text-white/90">{member.name}</span>
                     <span className="mt-0.5 block truncate text-xs text-gray-500 dark:text-gray-400">{member.stage} · {member.email || "No email"}</span>
                   </button>)}
-                  {filteredUntaggedMembers.length === 0 && <p className="px-3 py-7 text-center text-sm text-gray-500 dark:text-gray-400">{untaggedMembers.length ? "No untagged members match these filters." : "Everyone already has a tag."}</p>}
+                  {filteredUntaggedMembers.length === 0 && <p className="px-3 py-7 text-center text-sm text-gray-500 dark:text-gray-400">{untaggedMembers.length ? "No available members match these filters." : "Everyone already has this tag."}</p>}
                 </div>
               </div>}
             </div>

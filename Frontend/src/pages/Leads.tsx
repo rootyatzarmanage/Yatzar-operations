@@ -26,6 +26,7 @@ const fallbackSources = ["Website", "Referral", "Social media", "Cold call", "Ev
 const text = (value: string | boolean | undefined) => String(value ?? "");
 const leadName = (lead: LeadRecord) =>
   `${text(lead.firstName)} ${text(lead.lastName)}`.trim() || text(lead.company);
+const leadTagIds = (lead: LeadRecord): string[] => { try { const parsed: unknown = JSON.parse(lead.tagIds || "[]"); return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []; } catch { return lead.tagId ? [lead.tagId] : []; } };
 const leadPriorityStyles = {
   Cold: "bg-[#E0FBF5] text-[#6A928B] dark:bg-[#21423B] dark:text-[#B1F4E7]",
   Warm: "bg-[#FFDB99] text-[#996300] dark:bg-[#4A3510] dark:text-[#FFDB99]",
@@ -39,7 +40,7 @@ const columns: Column<LeadRecord>[] = [
   { header: "Phone", render: (r) => [text(r.phoneCountryCode), text(r.phone)].filter(Boolean).join(" ") || "—" },
   { header: "Lead Source", render: (r) => text(r.leadSource) || "—" },
   { header: "Lead Status", render: (r) => text(r.leadStatus) || "—" },
-  { header: "Lead Owner", render: (r) => text(r.leadOwner) || "—" },
+  { header: "Lead Owner", render: (r) => text(r.ownerName) || (r.leadOwner ? "Former user" : "—") },
 ];
 
 const bulkImportFields = [
@@ -57,7 +58,8 @@ const bulkImportFields = [
   { key: "mobile", label: "Mobile" },
   { key: "leadSource", label: "Lead source" },
   { key: "leadPriority", label: "Lead priority" },
-  { key: "tagName", label: "Tag name" },
+  { key: "leadStatus", label: "Lead status" },
+  { key: "tagName", label: "Tag names (comma separated)" },
   { key: "secondaryEmail", label: "Secondary email", type: "email" as const },
   { key: "emailOptOut", label: "Email opt out", type: "checkbox" as const },
   { key: "country", label: "Country / Region" },
@@ -76,6 +78,11 @@ export default function Leads({ embed }: EmbedProps = {}) {
   const workspaceMembers = useWorkspaceMembers();
   const [sources, setSources] = useState<string[]>(fallbackSources);
   const [tags, setTags] = useState<{ id: string; name: string }[]>([]);
+  const decorate = (lead: LeadRecord): LeadRecord => ({
+    ...lead,
+    ownerName: workspaceMembers.find((member) => member.id === lead.leadOwner)?.name ??
+      (lead.leadOwner === user?.id ? currentUserName : ""),
+  });
 
   const store = useMemo(
     () => ({
@@ -84,16 +91,10 @@ export default function Leads({ embed }: EmbedProps = {}) {
 
         const leads = await listLeads();
 
-        return leads
-          .filter((lead) => lead.workspaceId === currentWorkspace.id)
-          .map((lead) => ({
-            ...lead,
-            leadOwner: workspaceMembers.find((member) => member.id === lead.leadOwner)?.name ??
-              (lead.leadOwner === user?.id ? currentUserName : lead.leadOwner ? "Unknown user" : ""),
-          }));
+        return leads.filter((lead) => lead.workspaceId === currentWorkspace.id).map(decorate);
       },
-      create: createLead,
-      update: updateLead,
+      create: async (values: Record<string, string | boolean>) => decorate(await createLead(values)),
+      update: async (id: string, values: Record<string, string | boolean>) => decorate(await updateLead(id, values)),
       remove: deleteLead,
     }),
     [currentWorkspace, user?.id, currentUserName, workspaceMembers],
@@ -119,14 +120,14 @@ export default function Leads({ embed }: EmbedProps = {}) {
       {
         title: "Lead Information",
         fields: [
-          { key: "leadOwner", label: "Lead owner", type: "select", options: ["superadmin"], placeholder: "Select owner", defaultValue: "superadmin" },
+          { key: "leadOwner", label: "Lead owner", type: "select", options: workspaceMembers.map((member) => ({ value: member.id, label: member.name })), placeholder: "Select owner", defaultValue: user?.id ?? "", unknownValueLabel: "Former user" },
           { key: "company", label: "Company", required: true, placeholder: "Enter company" },
           { key: "firstName", label: "First name", required: true, placeholder: "Enter first name" },
           { key: "lastName", label: "Last name", placeholder: "Enter last name" },
           { key: "title", label: "Title", placeholder: "Enter title" },
           { key: "email", label: "Email", type: "email", placeholder: "name@example.com" },
           { key: "linkedinUrl", label: "LinkedIn URL", placeholder: "https://www.linkedin.com/in/username", validate: validateLinkedInUrl },
-          { key: "tagId", label: "Tag", type: "select", options: tags.map((tag) => ({ value: tag.id, label: tag.name })), placeholder: "Select tag" },
+          { key: "tagIds", label: "Tags", type: "tags", options: tags.map((tag) => ({ value: tag.id, label: tag.name })) },
           { key: "phoneCountryCode", label: "Country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
           { key: "phone", label: "Phone", type: "tel", placeholder: "Enter phone number" },
           { key: "faxCountryCode", label: "Fax country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
@@ -138,9 +139,8 @@ export default function Leads({ embed }: EmbedProps = {}) {
           { key: "leadPriority", label: "Lead priority", type: "select", options: ["Cold", "Warm", "Hot"], defaultValue: "Cold" },
           { key: "leadStatus", label: "Lead status", type: "select", options: ["Not contacted", "Attempted", "Contacted", "Qualified", "Lost"], defaultValue: "Not contacted" },
           { key: "industry", label: "Industry", type: "select", options: ["Technology", "Finance", "Manufacturing", "Retail", "Healthcare", "Education"] },
-          { key: "employees", label: "No. of employees", type: "number", placeholder: "0" },
+          { key: "employeeCount", label: "No. of employees", type: "number", placeholder: "0" },
           { key: "annualRevenue", label: "Annual revenue", type: "number", placeholder: "Rs." },
-          { key: "rating", label: "Rating", type: "select", options: ["Hot", "Warm", "Cold"] },
           { key: "skypeId", label: "Skype ID", placeholder: "live:your-skype-id" },
           { key: "secondaryEmail", label: "Secondary email", type: "email", placeholder: "name@example.com" },
           { key: "twitter", label: "Twitter", placeholder: "@" },
@@ -165,7 +165,7 @@ export default function Leads({ embed }: EmbedProps = {}) {
         fields: [{ key: "description", label: "Description", type: "textarea", placeholder: "Add notes about this lead" }],
       },
     ],
-    [sources, tags],
+    [sources, tags, workspaceMembers, user?.id],
   );
 
   return (
@@ -189,8 +189,8 @@ export default function Leads({ embed }: EmbedProps = {}) {
         { label: "Lead Source", get: (record) => text(record.leadSource) },
         { label: "Lead Priority", get: (record) => text(record.leadPriority) },
         { label: "Lead Status", get: (record) => text(record.leadStatus) },
-        { label: "Lead Owner", get: (record) => text(record.leadOwner) },
-        { label: "Tag", get: (record) => tags.find((tag) => tag.id === record.tagId)?.name ?? "" },
+        { label: "Lead Owner", get: (record) => text(record.ownerName) },
+        { label: "Tag", options: tags.map((tag) => ({ value: tag.id, label: tag.name })), get: (record) => leadTagIds(record).join(","), matches: (record, value) => leadTagIds(record).includes(value) },
       ]}
       sorts={[
         { label: "Lead Name", get: leadName },
@@ -200,11 +200,11 @@ export default function Leads({ embed }: EmbedProps = {}) {
         { label: "Lead Source", get: (record) => text(record.leadSource) },
         { label: "Lead Priority", get: (record) => text(record.leadPriority) },
         { label: "Lead Status", get: (record) => text(record.leadStatus) },
-        { label: "Lead Owner", get: (record) => text(record.leadOwner) },
+        { label: "Lead Owner", get: (record) => text(record.ownerName) },
       ]}
       bulkImportFields={bulkImportFields}
       bulkTagOptions={tags}
-      onBulkTag={async (ids, tagId) => { await Promise.all(ids.map((id) => updateContact(id, { tag_id: tagId }))); }}
+      onBulkTag={async (ids, tagId) => { const leads = await listLeads(); await Promise.all(ids.map((id) => { const lead = leads.find((item) => item.id === id); const existing = lead ? leadTagIds(lead) : []; return updateContact(id, { tag_ids: [...new Set([...existing, tagId])], tag_id: existing[0] ?? tagId }); })); }}
       showExport={false}
       viewBadge={() => currentWorkspace?.name ?? ""}
       moves={[

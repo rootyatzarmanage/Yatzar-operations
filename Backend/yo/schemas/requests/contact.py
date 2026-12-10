@@ -16,6 +16,7 @@ class PurchasedProductRequest(BaseModel):
 
 class ContactCreateRequest(BaseModel):
     workspace_id: UUID | None = None
+    owner_id: UUID | None = None
     first_name: str | None = Field(default=None, max_length=100)
     last_name: str | None = Field(default=None, max_length=100)
     company: str | None = Field(default=None, max_length=255)
@@ -33,9 +34,17 @@ class ContactCreateRequest(BaseModel):
     date_of_birth: date | None = None
     lead_source: str | None = Field(default=None, max_length=100)
     lead_priority: str | None = Field(default=None, pattern="^(Cold|Warm|Hot)$")
+    lead_status: str | None = Field(default=None, pattern="^(Not contacted|Attempted|Contacted|Qualified|Lost)$")
+    website: str | None = Field(default=None, max_length=500)
+    industry: str | None = Field(default=None, max_length=100)
+    employee_count: int | None = Field(default=None, ge=0)
+    annual_revenue: str | None = Field(default=None, max_length=40)
+    skype_id: str | None = Field(default=None, max_length=100)
+    twitter: str | None = Field(default=None, max_length=100)
     department: str | None = Field(default=None, max_length=150)
     tag_id: UUID | None = None
-    tag_name: str | None = Field(default=None, max_length=100)
+    tag_ids: list[UUID] | None = None
+    tag_name: str | None = Field(default=None, max_length=2000)
     mailing_country: str | None = None
     mailing_state: str | None = None
     mailing_city: str | None = None
@@ -74,9 +83,17 @@ class ContactUpdateRequest(BaseModel):
     date_of_birth: date | None = None
     lead_source: str | None = Field(default=None, max_length=100)
     lead_priority: str | None = Field(default=None, pattern="^(Cold|Warm|Hot)$")
+    lead_status: str | None = Field(default=None, pattern="^(Not contacted|Attempted|Contacted|Qualified|Lost)$")
+    website: str | None = Field(default=None, max_length=500)
+    industry: str | None = Field(default=None, max_length=100)
+    employee_count: int | None = Field(default=None, ge=0)
+    annual_revenue: str | None = Field(default=None, max_length=40)
+    skype_id: str | None = Field(default=None, max_length=100)
+    twitter: str | None = Field(default=None, max_length=100)
     department: str | None = Field(default=None, max_length=150)
     tag_id: UUID | None = None
-    tag_name: str | None = Field(default=None, max_length=100)
+    tag_ids: list[UUID] | None = None
+    tag_name: str | None = Field(default=None, max_length=2000)
     mailing_country: str | None = None
     mailing_state: str | None = None
     mailing_city: str | None = None

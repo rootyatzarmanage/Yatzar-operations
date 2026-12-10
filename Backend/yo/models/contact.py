@@ -7,12 +7,12 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column
-from sqlalchemy import ForeignKey
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from yo.core.database.base import Base
 
 
@@ -39,8 +39,15 @@ class Contact(Base):
     mobile: Mapped[str | None] = mapped_column(String(30), nullable=True)
     date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
     tag_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tags.id"),nullable=True,index=True)
+    website: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    industry: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    employee_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    annual_revenue: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    skype_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    twitter: Mapped[str | None] = mapped_column(String(100), nullable=True)
     lead_source: Mapped[str | None] = mapped_column(String(100), nullable=True)
     lead_priority: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    lead_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
     department: Mapped[str | None] = mapped_column(String(150), nullable=True)
     mailing_country: Mapped[str | None] = mapped_column(String(100), nullable=True)
     mailing_state: Mapped[str | None] = mapped_column(String(100), nullable=True)
@@ -64,3 +71,17 @@ class Contact(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),default=lambda: datetime.now().astimezone(),nullable=False)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True),nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True),nullable=True,index=True)
+    tag_links: Mapped[list["ContactTag"]] = relationship(back_populates="contact", cascade="all, delete-orphan", lazy="selectin")
+
+    @property
+    def tag_ids(self) -> list[uuid.UUID]:
+        return [link.tag_id for link in self.tag_links]
+
+
+class ContactTag(Base):
+    __tablename__ = "contact_tags"
+
+    contact_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("contacts.id", ondelete="CASCADE"), primary_key=True)
+    tag_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now().astimezone(), nullable=False)
+    contact: Mapped[Contact] = relationship(back_populates="tag_links")

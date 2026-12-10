@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Bell, Mail, Plus, X } from "lucide-react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
-import { getActivityMailSettings, getEmailNotificationSettings, saveActivityMailSettings, saveEmailNotificationSettings, type ActivityMailSettings } from "@/api/controlPanel";
+import { getActivityMailSettings, getActivityNotificationRecipients, getEmailNotificationSettings, saveActivityMailSettings, saveActivityNotificationRecipients, saveEmailNotificationSettings, type ActivityMailSettings, type ActivityNotificationRecipients } from "@/api/controlPanel";
 import SummernoteEditor from "@/components/activities/SummernoteEditor";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 
@@ -39,6 +39,9 @@ function AddressGroup({ title, description, value, onChange }: AddressGroupProps
 export default function ControlPanel() {
   const [toEmails, setToEmails] = useState<string[]>([]);
   const [ccEmails, setCcEmails] = useState<string[]>([]);
+  const [activityRecipients, setActivityRecipients] = useState<ActivityNotificationRecipients>({
+    calls: { to_emails: [], cc_emails: [] }, meetings: { to_emails: [], cc_emails: [] }, tasks: { to_emails: [], cc_emails: [] },
+  });
   const [summarySubject, setSummarySubject] = useState("Email delivery summary: {campaign_name}");
   const [summaryTemplate, setSummaryTemplate] = useState(
     "<h2>Email marketing delivery summary</h2><p><strong>Campaign:</strong> {campaign_name}</p><p><strong>Subject:</strong> {campaign_subject}</p><p><strong>Sent on:</strong> {sent_on}</p><p>{successful_count} successful email(s) sent; {failed_count} unsuccessful.</p><p><strong>Successful:</strong> {successful_count}</p><p><strong>Unsuccessful recipients:</strong></p><ul>{failed_recipients}</ul>",
@@ -52,12 +55,13 @@ export default function ControlPanel() {
   useAutoDismissMessage(success, setSuccess);
 
   useEffect(() => {
-    Promise.all([getEmailNotificationSettings(), getActivityMailSettings()]).then(([settings, activity]) => {
+    Promise.all([getEmailNotificationSettings(), getActivityMailSettings(), getActivityNotificationRecipients()]).then(([settings, activity, recipients]) => {
       setToEmails(settings.to_emails);
       setCcEmails(settings.cc_emails);
       setSummarySubject(settings.summary_subject);
       setSummaryTemplate(settings.summary_template);
       setActivitySettings(activity);
+      setActivityRecipients(recipients);
     }).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Unable to load settings.")).finally(() => setLoading(false));
   }, []);
 
@@ -67,6 +71,7 @@ export default function ControlPanel() {
       if (activeSection === "recipients") {
         const settings = await saveEmailNotificationSettings({ to_emails: toEmails, cc_emails: ccEmails, summary_subject: summarySubject, summary_template: summaryTemplate });
         setToEmails(settings.to_emails); setCcEmails(settings.cc_emails);
+        setActivityRecipients(await saveActivityNotificationRecipients(activityRecipients));
       } else {
         const settings = await saveEmailNotificationSettings({ to_emails: toEmails, cc_emails: ccEmails, summary_subject: summarySubject, summary_template: summaryTemplate });
         setSummarySubject(settings.summary_subject); setSummaryTemplate(settings.summary_template);
@@ -91,8 +96,14 @@ export default function ControlPanel() {
             {([["recipients", "Notification Recipients"], ["summary", "Mail Editor"]] as const).map(([section, label]) => <button key={section} type="button" role="tab" aria-selected={activeSection === section} onClick={() => setActiveSection(section)} className="app-tab">{section === "recipients" ? <Bell size={16} aria-hidden="true" /> : <Mail size={16} aria-hidden="true" />}{label}</button>)}
           </div>
           {activeSection === "recipients" ? <>
-            <AddressGroup title="To" description="Add one or more administrators who receive campaign summaries." value={toEmails} onChange={setToEmails} />
-            <AddressGroup title="Cc" description="Optionally copy additional recipients on each campaign summary." value={ccEmails} onChange={setCcEmails} />
+            <section className="space-y-5 rounded-xl border border-gray-200 p-5 dark:border-gray-800">
+              <div><h3 className="text-base font-semibold text-gray-800 dark:text-white/90">Email marketing summary notification recipients</h3><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Recipients for email campaign delivery summaries.</p></div>
+              <div className="grid gap-5 xl:grid-cols-2"><AddressGroup title="To" description="Required recipients for campaign summaries." value={toEmails} onChange={setToEmails} /><AddressGroup title="Cc" description="Optional copied recipients for campaign summaries." value={ccEmails} onChange={setCcEmails} /></div>
+            </section>
+            {([ ["calls", "Calls reminder summary notification recipients"], ["meetings", "Meetings reminder summary notification recipients"], ["tasks", "Task reminder email notification recipients"] ] as const).map(([kind, title]) => <section key={kind} className="space-y-5 rounded-xl border border-gray-200 p-5 dark:border-gray-800">
+              <div><h3 className="text-base font-semibold text-gray-800 dark:text-white/90">{title}</h3><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{kind === "tasks" ? "These addresses receive task reminder email delivery reports. In-app task popups go to the task owner and assignee." : `Recipients for ${kind} reminder delivery summaries.`}</p></div>
+              <div className="grid gap-5 xl:grid-cols-2"><AddressGroup title="To" description="Required recipients for this activity summary." value={activityRecipients[kind].to_emails} onChange={(value) => setActivityRecipients({ ...activityRecipients, [kind]: { ...activityRecipients[kind], to_emails: value } })} /><AddressGroup title="Cc" description="Optional copied recipients for this activity summary." value={activityRecipients[kind].cc_emails} onChange={(value) => setActivityRecipients({ ...activityRecipients, [kind]: { ...activityRecipients[kind], cc_emails: value } })} /></div>
+            </section>)}
           </> : <>
             <div className="grid gap-5 xl:grid-cols-2">
               <section className="space-y-4 rounded-xl border border-gray-200 p-5 dark:border-gray-800"><h3 className="text-base font-semibold">Email marketing summary</h3><div><label htmlFor="summary-subject" className="mb-2 block text-sm font-medium">Email subject</label><input id="summary-subject" value={summarySubject} onChange={(event) => setSummarySubject(event.target.value)} maxLength={500} className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm" /></div><div><label className="mb-2 block text-sm font-medium">Email body</label><SummernoteEditor value={summaryTemplate} onChange={setSummaryTemplate} /></div><p className="text-xs text-gray-500">Placeholders: {"{campaign_name}"}, {"{campaign_subject}"}, {"{sent_on}"}, {"{successful_count}"}, {"{failed_count}"}, {"{failed_recipients}"}.</p></section>
