@@ -35,6 +35,8 @@ class ContactResponse(BaseModel):
     lead_source: str | None = None
     lead_priority: str | None = None
     lead_status: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
     department: str | None = None
     tag_id: UUID | None = None
     tag_ids: list[UUID] = Field(default_factory=list)

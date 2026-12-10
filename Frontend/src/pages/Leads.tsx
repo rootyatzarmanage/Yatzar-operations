@@ -1,5 +1,5 @@
 import { listOptions } from "@/api/options";
-import { listTags } from "@/api/tags";
+import { listTags, type Tag } from "@/api/tags";
 import { updateContact } from "@/api/contacts";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { useAuth } from "../context/AuthContext";
@@ -33,8 +33,13 @@ const leadPriorityStyles = {
   Hot: "bg-[#FF9999] text-[#990000] dark:bg-[#4A2020] dark:text-[#FF9999]",
 } as const;
 
-const columns: Column<LeadRecord>[] = [
-  { header: "Lead Name", render: (r) => <span className="flex flex-col items-start gap-1 font-medium text-gray-800 dark:text-white/90">{r.leadPriority && <span className={`rounded px-2 py-0.5 text-[10px] font-normal ${leadPriorityStyles[r.leadPriority]}`}>{r.leadPriority}</span>}{leadName(r)}</span> },
+const leadColumns = (): Column<LeadRecord>[] => [
+  { header: "Lead Name", render: (r) => {
+    return <span className="flex flex-col items-start gap-1 font-medium text-gray-800 dark:text-white/90">
+      {r.leadPriority && <span className={`rounded px-2 py-0.5 text-[10px] font-normal ${leadPriorityStyles[r.leadPriority]}`}>{r.leadPriority}</span>}
+      <span>{leadName(r)}</span>
+    </span>;
+  } },
   { header: "Company", render: (r) => text(r.company) || "—" },
   { header: "Email", render: (r) => text(r.email) || "—" },
   { header: "Phone", render: (r) => [text(r.phoneCountryCode), text(r.phone)].filter(Boolean).join(" ") || "—" },
@@ -77,12 +82,13 @@ export default function Leads({ embed }: EmbedProps = {}) {
   const currentUserName = user?.display_name || user?.employee_name || user?.username || "";
   const workspaceMembers = useWorkspaceMembers();
   const [sources, setSources] = useState<string[]>(fallbackSources);
-  const [tags, setTags] = useState<{ id: string; name: string }[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
   const decorate = (lead: LeadRecord): LeadRecord => ({
     ...lead,
     ownerName: workspaceMembers.find((member) => member.id === lead.leadOwner)?.name ??
       (lead.leadOwner === user?.id ? currentUserName : ""),
   });
+  const columns = useMemo(() => leadColumns(), []);
 
   const store = useMemo(
     () => ({
@@ -207,6 +213,10 @@ export default function Leads({ embed }: EmbedProps = {}) {
       onBulkTag={async (ids, tagId) => { const leads = await listLeads(); await Promise.all(ids.map((id) => { const lead = leads.find((item) => item.id === id); const existing = lead ? leadTagIds(lead) : []; return updateContact(id, { tag_ids: [...new Set([...existing, tagId])], tag_id: existing[0] ?? tagId }); })); }}
       showExport={false}
       viewBadge={() => currentWorkspace?.name ?? ""}
+      viewTagBadge={(record) => {
+        const tag = tags.find((item) => item.id === record.tagId);
+        return tag ? { name: tag.name, color: tag.color } : undefined;
+      }}
       moves={[
         {
           label: "Move to customer",

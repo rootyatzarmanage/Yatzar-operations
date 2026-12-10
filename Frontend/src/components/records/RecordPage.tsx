@@ -87,6 +87,7 @@ type Props<T extends StoredRecord> = {
   filters?: FilterDef<T>[];
   sorts?: SortDef<T>[];
   viewBadge?: (record: T) => string;
+  viewTagBadge?: (record: T) => { name: string; color: string } | undefined;
   embed?: EmbedConfig;
   pageTitle: string;
   parent?: {
@@ -162,6 +163,7 @@ export default function RecordPage<T extends StoredRecord>({
   filters = [],
   sorts = [],
   viewBadge,
+  viewTagBadge,
   embed,
 }: Props<T>) {
   const { currentWorkspace } = useWorkspace();
@@ -316,13 +318,33 @@ export default function RecordPage<T extends StoredRecord>({
     setViewId(record.id);
   };
 
-  const cleanValues = (): RecordValues =>
+  const cleanValues = (source: RecordValues = values): RecordValues =>
     Object.fromEntries(
-      Object.entries(values).map(([key, value]) => [
+      Object.entries(source).map(([key, value]) => [
         key,
         typeof value === "string" ? value.trim() : value,
       ]),
     );
+
+  const readFormValues = (): RecordValues => {
+    const form = document.getElementById("record-form");
+    if (!(form instanceof HTMLFormElement)) return values;
+
+    const submittedValues = { ...values };
+    for (const field of allFields) {
+      const control = form.elements.namedItem(field.key);
+      if (control instanceof HTMLInputElement && field.type === "checkbox") {
+        submittedValues[field.key] = control.checked;
+      } else if (
+        control instanceof HTMLInputElement ||
+        control instanceof HTMLSelectElement ||
+        control instanceof HTMLTextAreaElement
+      ) {
+        submittedValues[field.key] = control.value;
+      }
+    }
+    return submittedValues;
+  };
 
   const runMove = async (record: T, move: RecordMove<T>) => {
     if (!canUpdate) return;
@@ -344,13 +366,15 @@ export default function RecordPage<T extends StoredRecord>({
 
   const saveAndMove = async (move: RecordMove<T>) => {
     if (editingId ? !canUpdate : !canCreate) return;
-    const found = validate();
+    const submittedValues = readFormValues();
+    setValues(submittedValues);
+    const found = validate(submittedValues);
     setErrors(found);
     setFormError("");
     if (Object.values(found).some(Boolean)) return;
     setBusy(true);
     try {
-      const cleaned = cleanValues();
+      const cleaned = cleanValues(submittedValues);
       const saved = editingId ? await store.update(editingId, cleaned) : await store.create(cleaned);
       await move.run(saved as T);
       setRecords((current) => current.filter((r) => r.id !== saved.id));
@@ -415,10 +439,31 @@ export default function RecordPage<T extends StoredRecord>({
         label: f.key === "linkedinUrl" ? "LinkedIn" : f.label,
         value: f.type === "checkbox"
           ? (record[f.key] ? "Yes" : "No")
+          : f.type === "tags" || f.type === "tag"
+            ? (() => {
+                const raw = String(record[f.key] ?? "");
+                let ids: string[] = [];
+                try {
+                  const parsed: unknown = JSON.parse(raw);
+                  if (Array.isArray(parsed)) ids = parsed.filter((item): item is string => typeof item === "string");
+                } catch {
+                  if (raw) ids = [raw];
+                }
+                return ids.map((id) => {
+                  const option = f.options?.find((item) => typeof item === "string" ? item === id : item.value === id);
+                  return typeof option === "string" ? option : option?.label ?? f.unknownValueLabel ?? "Unknown tag";
+                }).join(", ");
+              })()
           : f.type === "purchased-products"
             ? readPurchasedProducts(String(record[f.key] ?? "[]"))
                 .map((product) => `${product.name || "Unnamed product"} × ${product.quantity}${product.purchased_on ? ` (${product.purchased_on})` : ""}`)
                 .join(", ")
+            : f.type === "select"
+              ? (() => {
+                  const value = String(record[f.key] ?? "");
+                  const option = f.options?.find((item) => typeof item === "string" ? item === value : item.value === value);
+                  return typeof option === "string" ? option : option?.label ?? (value ? f.unknownValueLabel ?? "" : "");
+                })()
             : ["phone", "otherPhone", "homePhone", "mobile", "fax"].includes(f.key)
               ? [
                   String(record[phoneCountryCodeFieldByNumber[f.key]] ?? "").trim(),
@@ -458,11 +503,11 @@ export default function RecordPage<T extends StoredRecord>({
     setErrors((current) => ({ ...current, [key]: undefined }));
   };
 
-  const validate = () => {
+  const validate = (source: RecordValues = values) => {
     const found: Record<string, string | undefined> = {};
     for (const field of allFields) {
       if (field.type === "checkbox") continue;
-      const value = String(values[field.key] ?? "").trim();
+      const value = String(source[field.key] ?? "").trim();
       if (field.required && !value) {
         found[field.key] = `${field.label} is required.`;
       } else if (value && field.type === "email" && !emailPattern.test(value)) {
@@ -476,18 +521,21 @@ export default function RecordPage<T extends StoredRecord>({
 
   const handleSave = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!canSave) return;
-    const found = validate();
+    if (!canSave || busy) return;
+    const submittedValues = readFormValues();
+    setValues(submittedValues);
+    const found = validate(submittedValues);
     setErrors(found);
     setFormError("");
     if (Object.values(found).some(Boolean)) return;
 
     const cleaned: RecordValues = Object.fromEntries(
-      Object.entries(values).map(([key, value]) => [
+      Object.entries(submittedValues).map(([key, value]) => [
         key,
         typeof value === "string" ? value.trim() : value,
       ]),
     );
+    setBusy(true);
     try {
       if (editingId) {
         const updated = await store.update(editingId, cleaned);
@@ -508,6 +556,8 @@ export default function RecordPage<T extends StoredRecord>({
       setFormError(
         error instanceof Error ? error.message : `Unable to save this ${singular.toLowerCase()}.`,
       );
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -549,6 +599,7 @@ export default function RecordPage<T extends StoredRecord>({
         <label key={field.key} className="flex items-center gap-2 self-end pb-2 text-xs text-gray-600 dark:text-gray-300">
           <input
             type="checkbox"
+            name={field.key}
             checked={Boolean(values[field.key])}
             onChange={(event) => setField(field.key, event.target.checked)}
             className="size-4 rounded accent-brand-500"
@@ -631,6 +682,7 @@ export default function RecordPage<T extends StoredRecord>({
       control = (
         <select
           id={id}
+          name={field.key}
           value={current}
           onChange={(event) => setField(field.key, event.target.value)}
           aria-invalid={Boolean(error)}
@@ -648,6 +700,7 @@ export default function RecordPage<T extends StoredRecord>({
       control = (
         <textarea
           id={id}
+          name={field.key}
           rows={4}
           value={current}
           placeholder={field.placeholder}
@@ -659,6 +712,7 @@ export default function RecordPage<T extends StoredRecord>({
       control = (
         <input
           id={id}
+          name={field.key}
           type={field.type ?? "text"}
           min={field.type === "number" ? 0 : undefined}
           value={current}
@@ -936,6 +990,7 @@ export default function RecordPage<T extends StoredRecord>({
           name={recordName(viewRecord)}
           subtitle={`${String(viewRecord.email || "—")}  |  ${String(viewRecord.phone || "—")}`}
           badge={viewBadge?.(viewRecord)}
+          tagBadge={viewTagBadge?.(viewRecord)}
           blocks={viewBlocks(viewRecord)}
           actions={moveButtons(viewRecord)}
           onBack={() => setViewId(null)}
@@ -949,7 +1004,7 @@ export default function RecordPage<T extends StoredRecord>({
       {showForm && (
         <div className="mx-auto w-full max-w-6xl">
           <div className="flex w-full flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
-            <div className="flex flex-col gap-4 border-b border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 dark:border-gray-800">
+            <div className="sticky top-16 z-30 flex flex-col gap-4 border-b border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 xl:top-[76px] dark:border-gray-800 dark:bg-gray-dark">
               <div>
                 <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">
                   {viewing ? `View ${singular}` : editingId ? `Edit ${singular}` : addLabel}
@@ -957,6 +1012,7 @@ export default function RecordPage<T extends StoredRecord>({
                 <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
                   {singular} details are stored.
                 </p>
+                {formError && <p role="alert" className="mt-2 text-sm text-red-600">{formError}</p>}
               </div>
               <div className="flex items-center gap-2">
                 <button type="button" onClick={closeForm} className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-dark">
@@ -968,8 +1024,8 @@ export default function RecordPage<T extends StoredRecord>({
                   </button>
                 ))}
                 {!viewing && canSave && (
-                  <button type="submit" form="record-form" className="rounded-lg bg-brand-500 px-3 py-2 text-xs font-medium text-white hover:bg-brand-600">
-                    Save {singular.toLowerCase()}
+                  <button type="submit" form="record-form" disabled={busy} className="rounded-lg bg-brand-500 px-3 py-2 text-xs font-medium text-white hover:bg-brand-600 disabled:cursor-wait disabled:opacity-60">
+                    {busy ? "Saving…" : `Save ${singular.toLowerCase()}`}
                   </button>
                 )}
               </div>
@@ -987,7 +1043,6 @@ export default function RecordPage<T extends StoredRecord>({
                     <div className="mt-4 grid gap-4 md:grid-cols-2">{section.fields.map(renderField)}</div>
                   </section>
                 ))}
-                {formError && <p role="alert" className="text-sm text-red-600">{formError}</p>}
               </div>
               </fieldset>
             </form>

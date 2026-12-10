@@ -68,6 +68,8 @@ export type ContactPayload = {
   lead_source: string | null;
   lead_priority?: "Cold" | "Warm" | "Hot" | null;
   lead_status?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   owner_id?: string | null;
   website?: string | null;
   industry?: string | null;

@@ -125,6 +125,22 @@ function fromContact(contact: Contact): CustomerRecord {
   };
 }
 
+const customerUpdateFields = [
+  "first_name", "last_name", "email", "linkedin_url", "phone_country_code",
+  "other_phone_country_code", "phone", "other_phone", "department",
+  "lead_source", "mailing_building", "mailing_street", "mailing_city",
+  "mailing_state", "mailing_country", "mailing_zip", "other_building",
+  "other_street", "other_city", "other_state", "other_country", "other_zip",
+  "tag_id", "tag_ids", "purchased_products",
+] as const satisfies readonly (keyof ContactPayload)[];
+
+function toCustomerUpdatePayload(values: RecordValues): Partial<ContactPayload> {
+  const payload = toPayload(values);
+  return Object.fromEntries(
+    customerUpdateFields.map((field) => [field, payload[field]]),
+  ) as Partial<ContactPayload>;
+}
+
 export const listCustomers = async () => {
   const customers = (await listContactStage("customer")).map(fromContact);
   const year = new Date().getFullYear();
@@ -147,7 +163,7 @@ export const createCustomer = async (values: RecordValues) => {
 };
 
 export const updateCustomer = async (id: string, values: RecordValues) => {
-  const customer = fromContact(await updateContact(id, toPayload(values)));
+  const customer = fromContact(await updateContact(id, toCustomerUpdatePayload(values)));
   return getCustomerWithDisplayId(customer);
 };
 

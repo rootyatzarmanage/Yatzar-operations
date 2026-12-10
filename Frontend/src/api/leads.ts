@@ -23,12 +23,15 @@ export type LeadRecord = StoredRecord & {
   mobileCountryCode: string;
   tagId: string;
   tagIds: string;
+  secondaryEmail: string;
   website: string;
   industry: string;
   employeeCount: string;
   annualRevenue: string;
   skypeId: string;
   twitter: string;
+  latitude: string;
+  longitude: string;
   leadPriority: "Cold" | "Warm" | "Hot" | "";
   phone: string;
 };
@@ -56,6 +59,8 @@ function toPayload(values: RecordValues): ContactPayload {
     lead_source: nullable(values, "leadSource"),
     lead_priority: (nullable(values, "leadPriority") as "Cold" | "Warm" | "Hot" | null),
     lead_status: nullable(values, "leadStatus"),
+    latitude: text(values, "latitude") ? Number(text(values, "latitude")) : null,
+    longitude: text(values, "longitude") ? Number(text(values, "longitude")) : null,
     website: nullable(values, "website"),
     industry: nullable(values, "industry"),
     employee_count: text(values, "employeeCount") ? Number(text(values, "employeeCount")) : null,
@@ -102,6 +107,7 @@ function fromContact(contact: Contact): LeadRecord {
     mobileCountryCode: contact.mobile_country_code ?? "",
     tagId: contact.tag_id ?? "",
     tagIds: JSON.stringify(contact.tag_ids?.length ? contact.tag_ids : contact.tag_id ? [contact.tag_id] : []),
+    secondaryEmail: contact.secondary_email ?? "",
     website: contact.website ?? "",
     industry: contact.industry ?? "",
     employeeCount: contact.employee_count == null ? "" : String(contact.employee_count),
@@ -123,7 +129,27 @@ function fromContact(contact: Contact): LeadRecord {
     zip: contact.mailing_zip ?? "",
     description: contact.description ?? "",
     leadStatus: contact.lead_status ?? "Not contacted",
+    latitude: contact.latitude == null ? "" : String(contact.latitude),
+    longitude: contact.longitude == null ? "" : String(contact.longitude),
   };
+}
+
+const leadUpdateFields = [
+  "first_name", "owner_id", "last_name", "company", "email", "linkedin_url",
+  "phone_country_code", "other_phone_country_code", "mobile_country_code",
+  "phone", "mobile", "other_phone", "secondary_email", "department",
+  "lead_source", "lead_priority", "lead_status", "latitude", "longitude",
+  "website", "industry", "employee_count", "annual_revenue", "skype_id",
+  "twitter", "description", "tag_id", "tag_ids", "email_opt_out",
+  "mailing_country", "mailing_building", "mailing_street", "mailing_city",
+  "mailing_state", "mailing_zip",
+] as const satisfies readonly (keyof ContactPayload)[];
+
+function toLeadUpdatePayload(values: RecordValues): Partial<ContactPayload> {
+  const payload = toPayload(values);
+  return Object.fromEntries(
+    leadUpdateFields.map((field) => [field, payload[field]]),
+  ) as Partial<ContactPayload>;
 }
 
 export const listLeads = async () =>
@@ -133,7 +159,7 @@ export const createLead = async (values: RecordValues) =>
   fromContact(await moveContact((await createContact(toPayload(values))).id, "lead"));
 
 export const updateLead = async (id: string, values: RecordValues) =>
-  fromContact(await updateContact(id, toPayload(values)));
+  fromContact(await updateContact(id, toLeadUpdatePayload(values)));
 
 export const deleteLead = async (id: string) => {
   await deleteContact(id);

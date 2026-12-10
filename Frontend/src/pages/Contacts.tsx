@@ -734,10 +734,33 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
     setFormError("");
   };
 
-  const saveContact = async (): Promise<LocalContact | null> => {
+  const readContactFormValues = (): ContactFields => {
+    const form = document.getElementById("contact-form");
+    if (!(form instanceof HTMLFormElement)) return formValues;
+
+    const submittedValues = { ...formValues };
+    for (const key of Object.keys(emptyForm) as FieldKey[]) {
+      const control = form.elements.namedItem(key);
+      if (control instanceof HTMLInputElement && key === "emailOptOut") {
+        submittedValues.emailOptOut = control.checked;
+      } else if (
+        control instanceof HTMLInputElement ||
+        control instanceof HTMLSelectElement ||
+        control instanceof HTMLTextAreaElement
+      ) {
+        Object.assign(submittedValues, { [key]: control.value });
+      }
+    }
+    return submittedValues;
+  };
+
+  const saveContact = async (
+    values: ContactFields = readContactFormValues(),
+  ): Promise<LocalContact | null> => {
+    setFormValues(values);
     const lengthErrors: FieldErrors = {};
     for (const field of Object.keys(contactFieldLimits) as StringFieldKey[]) {
-      const error = contactFieldError(field, formValues[field]);
+      const error = contactFieldError(field, values[field]);
       if (error) lengthErrors[field] = error;
     }
     setFormErrors(lengthErrors);
@@ -749,13 +772,13 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       if (editingId) {
   const targets = currentWorkspace ? [currentWorkspace.id] : workspaceIds;
   // keep the contact's own workspace if still selected, else use the first selected
-  const primary = targets.includes(formValues.workspace)
-    ? formValues.workspace
+  const primary = targets.includes(values.workspace)
+    ? values.workspace
     : (targets[0] ?? "");
 
   const response = await updateContact(
     editingId,
-    toContactPayload({ ...formValues, workspace: primary }),
+    toContactPayload({ ...values, workspace: primary }),
   );
   const updated = fromApiContact(response);
   saved = updated;
@@ -764,7 +787,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const extras: LocalContact[] = [];
   for (const wsId of targets.filter((id) => id !== primary)) {
     const copy = await createContact(
-      toContactPayload({ ...formValues, workspace: wsId }),
+      toContactPayload({ ...values, workspace: wsId }),
     );
     extras.push(fromApiContact(copy));
   }
@@ -781,12 +804,12 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   );
       } else {
         const targets = currentWorkspace ? [currentWorkspace.id] : workspaceIds;
-        const primary = targets.includes(formValues.workspace)
-          ? formValues.workspace
+        const primary = targets.includes(values.workspace)
+          ? values.workspace
           : (targets[0] ?? "");
         const created = fromApiContact(
           await createContact(
-            toContactPayload({ ...formValues, workspace: primary }),
+            toContactPayload({ ...values, workspace: primary }),
           ),
         );
         saved = created;
@@ -794,7 +817,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
         const extras: LocalContact[] = [];
         for (const workspaceId of targets.filter((id) => id !== primary)) {
           const copy = await createContact(
-            toContactPayload({ ...formValues, workspace: workspaceId }),
+            toContactPayload({ ...values, workspace: workspaceId }),
           );
           extras.push(fromApiContact(copy));
         }
@@ -1006,6 +1029,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       </label>
       <input
         id={`contact-${field}`}
+        name={field}
         type={options.type ?? "text"}
         inputMode={options.inputMode}
         placeholder={options.placeholder}
@@ -1039,7 +1063,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const renderAddressFields = (otherAddress = false) => {
     const prefix = otherAddress ? "other" : "";
     const field = (name: string) =>
-      `${prefix}${name}` as StringFieldKey;
+      `${prefix}${prefix ? name : name[0].toLowerCase() + name.slice(1)}` as StringFieldKey;
     return (
       <div className="grid gap-5 md:grid-cols-2">
         {renderInput(field("AddressLine1"), "Flat / House no. / Building", {
@@ -1142,6 +1166,8 @@ const handleBulkTag = async () => {
     embedInit.current = true;
     if (canCreate) openAddForm();
   }, [embed, canCreate]);
+
+  const assignedTag = tags.find((tag) => tag.id === formValues.tagId);
 
   return (
     <>
@@ -1338,11 +1364,9 @@ const handleBulkTag = async () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                {paginatedContacts.map(({ contact, workspaceIds }) => (
-                  <tr
-                    key={contact.id}
-                    className="transition hover:bg-gray-50 dark:hover:bg-white/2"
-                  >
+                {paginatedContacts.map(({ contact, workspaceIds }) => {
+                  return (
+                  <tr key={contact.id} className="transition hover:bg-gray-50 dark:hover:bg-white/2">
                     {(canDelete || canUpdate) && <td className="px-5 py-4">
                       <input
                         type="checkbox"
@@ -1353,7 +1377,9 @@ const handleBulkTag = async () => {
                       />
                     </td>}
                     <td className="px-3 py-4 text-sm font-medium text-gray-800 sm:px-5 dark:text-white/90">
-                      {contactName(contact)}
+                      <div className="flex flex-col items-start gap-1">
+                        <span>{contactName(contact)}</span>
+                      </div>
                     </td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
                       {contact.email || "—"}
@@ -1459,7 +1485,8 @@ const handleBulkTag = async () => {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
           </table>
         </div>
@@ -1560,6 +1587,7 @@ const handleBulkTag = async () => {
           name={`${formValues.firstName} ${formValues.lastName}`.trim()}
           subtitle={`${formValues.email || "—"}  |  ${[formValues.phoneCountryCode, formValues.phone].filter(Boolean).join(" ") || "—"}`}
           badge={workspaceNames.get(formValues.workspace) ?? ""}
+          tagBadge={assignedTag ? { name: assignedTag.name, color: assignedTag.color } : undefined}
           imageUrl={photoPreview || undefined}
           onBack={closeForm}
           onEdit={canUpdate ? () => setViewing(false) : undefined}
@@ -1618,7 +1646,7 @@ const handleBulkTag = async () => {
             aria-labelledby="contact-form-title"
             className="flex w-full flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark"
           >
-            <div className="flex flex-col gap-4 border-b border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 dark:border-gray-800">
+            <div className="sticky top-16 z-30 flex flex-col gap-4 border-b border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 xl:top-[76px] dark:border-gray-800 dark:bg-gray-dark">
               <div>
                 <h3
                   id="contact-form-title"
@@ -1629,6 +1657,7 @@ const handleBulkTag = async () => {
                 <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
                   Contact details are managed by the backend.
                 </p>
+                {formError && <p role="alert" className="mt-2 text-sm text-red-600">{formError}</p>}
               </div>
               <div className="flex items-center gap-2">
                 <button type="button" onClick={closeForm} disabled={isSaving} className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5">
@@ -1759,7 +1788,7 @@ const handleBulkTag = async () => {
                       <label htmlFor="contact-leadSource" className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
                         Lead source
                       </label>
-                      <select id="contact-leadSource" value={formValues.leadSource} onChange={(event) => updateField("leadSource", event.target.value)} className={inputClass}>
+                      <select id="contact-leadSource" name="leadSource" value={formValues.leadSource} onChange={(event) => updateField("leadSource", event.target.value)} className={inputClass}>
                         <option value="">-None-</option>
                         {[...new Set([...leadSources, formValues.leadSource])].filter(Boolean).map((source) => <option key={source} value={source}>{source}</option>)}
                       </select>
@@ -1805,7 +1834,7 @@ const handleBulkTag = async () => {
                     {renderInput("mobile", "Mobile", { type: "tel", inputMode: "tel", placeholder: "Enter mobile number" })}
                     {renderInput("dateOfBirth", "Date of birth", { type: "date" })}
                     <label className="flex items-center gap-2 self-end pb-2 text-xs text-gray-600 dark:text-gray-300">
-                      <input type="checkbox" checked={formValues.emailOptOut} onChange={(event) => updateField("emailOptOut", event.target.checked)} className="size-4 rounded accent-brand-500" />
+                      <input type="checkbox" name="emailOptOut" checked={formValues.emailOptOut} onChange={(event) => updateField("emailOptOut", event.target.checked)} className="size-4 rounded accent-brand-500" />
                       Email opt out
                     </label>
                   </div>
@@ -1846,17 +1875,12 @@ const handleBulkTag = async () => {
                   {renderSectionTitle("Description")}
                   <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">Notes about this contact.</p>
                   <label htmlFor="contact-description" className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Description</label>
-                  <textarea id="contact-description" value={formValues.description} onChange={(event) => updateField("description", event.target.value)} placeholder="Add notes about this contact" rows={4} className={inputClass} />
+                  <textarea id="contact-description" name="description" value={formValues.description} onChange={(event) => updateField("description", event.target.value)} placeholder="Add notes about this contact" rows={4} className={inputClass} />
                 </section>
 
-                {formError && (
-                  <p role="alert" className="text-sm text-red-600">
-                    {formError}
-                  </p>
-                )}
               </div>
 
-              <div className="hidden flex-col-reverse gap-2 border-t border-gray-200 p-4 sm:flex-row sm:justify-end sm:p-5 dark:border-gray-800">
+              <div className="flex flex-col-reverse gap-2 border-t border-gray-200 bg-white p-4 sm:flex-row sm:justify-end sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
                 <button
                   type="button"
                   onClick={closeForm}

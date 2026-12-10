@@ -6,6 +6,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Float,
     Index,
     Integer,
     String,
@@ -48,6 +49,8 @@ class Contact(Base):
     lead_source: Mapped[str | None] = mapped_column(String(100), nullable=True)
     lead_priority: Mapped[str | None] = mapped_column(String(10), nullable=True)
     lead_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     department: Mapped[str | None] = mapped_column(String(150), nullable=True)
     mailing_country: Mapped[str | None] = mapped_column(String(100), nullable=True)
     mailing_state: Mapped[str | None] = mapped_column(String(100), nullable=True)
