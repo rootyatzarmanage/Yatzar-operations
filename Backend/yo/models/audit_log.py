@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime, timezone
+from typing import Any
 
 from sqlalchemy import DateTime, ForeignKey, Index, JSON, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
@@ -32,6 +33,7 @@ class AuditLog(Base):
     request_method: Mapped[str | None] = mapped_column(String(10), nullable=True)
     request_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     changed_fields: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    changed_values: Mapped[dict[str, dict[str, Any]]] = mapped_column(JSON, nullable=False, default=dict)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     event_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc),

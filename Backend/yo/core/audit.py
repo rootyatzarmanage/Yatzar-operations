@@ -1,14 +1,17 @@
 """Transactional audit capture for authenticated API writes.
 
-Only event metadata and changed field names are recorded. Request bodies and
-field values are deliberately never copied into the audit table.
+Event metadata, changed field names, and non-sensitive field values are recorded.
+Credential and secret values are deliberately omitted.
 """
 
 from __future__ import annotations
 
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from enum import Enum
+import json
 from typing import Any
 from uuid import UUID
 
@@ -33,6 +36,7 @@ class AuditRequest:
     workspace_id: UUID | None
     workspace_name: str | None
     target_id: str | None
+    payload: dict[str, Any]
 
 
 _actor: ContextVar[AuditActor | None] = ContextVar("audit_actor", default=None)
@@ -87,7 +91,7 @@ def _menu_for_path(path: str, params: dict[str, Any] | None = None) -> str:
     return _MENU_BY_PREFIX.get(name, name.replace("-", " ").title())
 
 
-def begin_audit_request(request: Request) -> tuple[Any, Any, Any]:
+async def begin_audit_request(request: Request) -> tuple[Any, Any, Any]:
     params: dict[str, Any] = dict(request.path_params)
     params.update(request.query_params)
     workspace_value = params.get("workspace_id")
@@ -101,6 +105,17 @@ def begin_audit_request(request: Request) -> tuple[Any, Any, Any]:
             "meeting_id", "call_id", "tag_id", "campaign_id", "event_id", "id",
         ) if params.get(key) is not None
     ), None)
+    payload: dict[str, Any] = {}
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"} and content_type == "application/json":
+        try:
+            raw_body = await request.body()
+            if len(raw_body) <= 262_144:
+                decoded_body = json.loads(raw_body)
+                if isinstance(decoded_body, dict):
+                    payload = decoded_body
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            pass
     context = AuditRequest(
         method=request.method.upper(),
         path=request.url.path[:500],
@@ -108,6 +123,7 @@ def begin_audit_request(request: Request) -> tuple[Any, Any, Any]:
         workspace_id=workspace_id,
         workspace_name=None,
         target_id=str(target_value)[:100] if target_value is not None else None,
+        payload=payload,
     )
     return _request.set(context), _actor.set(None), _captured.set(False)
 
@@ -176,20 +192,56 @@ def _entity_action(entity: Any, operation: str, state: Any) -> str:
 
 
 def _changed_fields(state: Any, is_new: bool) -> list[str]:
-    keys: set[str] = set()
-    if is_new:
-        keys.update(attribute.key for attribute in state.mapper.column_attrs)
-    else:
-        keys.update(
-            attribute.key
-            for attribute in state.attrs
-            if attribute.history.has_changes()
-        )
+    keys = {
+        attribute.key
+        for attribute in state.mapper.column_attrs
+        if is_new or state.attrs[attribute.key].history.has_changes()
+    }
     return sorted(
         key for key in keys
         if not any(sensitive in key.lower() for sensitive in _SENSITIVE_FIELD_NAMES)
-        and key not in {"updated_at", "created_at", "updated_by", "created_by"}
     )
+
+
+def _json_safe(value: Any) -> Any:
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, UUID):
+        return str(value)
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, Enum):
+        return _json_safe(value.value)
+    if isinstance(value, dict):
+        return {
+            str(key): _json_safe(item)
+            for key, item in value.items()
+            if not any(sensitive in str(key).lower() for sensitive in _SENSITIVE_FIELD_NAMES)
+        }
+    if isinstance(value, (list, tuple, set)):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return "[binary omitted]"
+    return str(value)
+
+
+def _changed_values(state: Any, is_new: bool, is_deleted: bool = False) -> dict[str, dict[str, Any]]:
+    changes: dict[str, dict[str, Any]] = {}
+    entity = state.object
+    for field in _changed_fields(state, is_new):
+        current_value = getattr(entity, field, None)
+        if is_new:
+            changes[field] = {"old": None, "new": _json_safe(current_value)}
+        elif is_deleted:
+            changes[field] = {"old": _json_safe(current_value), "new": None}
+        else:
+            history = state.attrs[field].history
+            old_value = history.deleted[0] if history.deleted else None
+            new_value = history.added[0] if history.added else current_value
+            changes[field] = {"old": _json_safe(old_value), "new": _json_safe(new_value)}
+    return changes
 
 
 def _entity_type(entity: Any) -> str:
@@ -231,7 +283,8 @@ def _request_entity_type(request: AuditRequest) -> str:
     return request.menu_name.removesuffix("s")
 
 
-def add_fallback_audit(session: Any) -> None:
+async def add_fallback_audit(async_session: Any) -> None:
+    session = async_session.sync_session
     request = session.info.get(_AUDIT_REQUEST_KEY) or _request.get()
     actor = session.info.get(_AUDIT_ACTOR_KEY) or _actor.get()
     if request is None or actor is None or request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
@@ -245,10 +298,18 @@ def add_fallback_audit(session: Any) -> None:
     if request.workspace_id is not None and workspace_name is None:
         from yo.models.workspace import Workspace
 
-        workspace_name = session.execute(
+        workspace_name = await async_session.scalar(
             select(Workspace.name).where(Workspace.id == request.workspace_id)
-        ).scalar_one_or_none()
+        )
     event_at = datetime.now(timezone.utc)
+    payload_fields = [
+        field for field in request.payload
+        if not any(sensitive in field.lower() for sensitive in _SENSITIVE_FIELD_NAMES)
+    ]
+    payload_changes = {
+        field: {"new": _json_safe(request.payload[field])}
+        for field in payload_fields
+    }
     session.info.setdefault("_pending_audit_logs", []).append({
         "workspace_id": request.workspace_id,
         "workspace_name": workspace_name,
@@ -261,7 +322,8 @@ def add_fallback_audit(session: Any) -> None:
         "outcome": "success",
         "request_method": request.method,
         "request_path": request.path,
-        "changed_fields": [],
+        "changed_fields": payload_fields,
+        "changed_values": payload_changes,
         "summary": f"{action.capitalize()} {entity_type.lower()} using {request.menu_name}.",
         "event_at": event_at,
         "deleted_at": event_at if action == "deleted" else None,
@@ -283,20 +345,20 @@ def capture_orm_changes(session: Session, _flush_context: Any, _instances: Any) 
     if request is None or actor is None:
         return
 
-    pending: list[tuple[Any, str, list[str]]] = []
+    pending: list[tuple[Any, str, list[str], dict[str, dict[str, Any]]]] = []
     for entity in tuple(session.new):
         if getattr(entity, "__tablename__", "") not in _SKIP_TABLES:
             state = inspect(entity)
-            pending.append((entity, "created", _changed_fields(state, True)))
+            pending.append((entity, "created", _changed_fields(state, True), _changed_values(state, True)))
     for entity in tuple(session.dirty):
         if getattr(entity, "__tablename__", "") in _SKIP_TABLES or not session.is_modified(entity, include_collections=True):
             continue
         state = inspect(entity)
-        pending.append((entity, _entity_action(entity, "updated", state), _changed_fields(state, False)))
+        pending.append((entity, _entity_action(entity, "updated", state), _changed_fields(state, False), _changed_values(state, False)))
     for entity in tuple(session.deleted):
         if getattr(entity, "__tablename__", "") not in _SKIP_TABLES:
             state = inspect(entity)
-            pending.append((entity, _entity_action(entity, "deleted", state), _changed_fields(state, False)))
+            pending.append((entity, _entity_action(entity, "deleted", state), _changed_fields(state, False), _changed_values(state, False, is_deleted=True)))
 
     if not pending:
         return
@@ -304,13 +366,13 @@ def capture_orm_changes(session: Session, _flush_context: Any, _instances: Any) 
     from yo.models.workspace import Workspace
 
     workspace_ids = {
-        value for entity, _action, _fields in pending
+        value for entity, _action, _fields, _values in pending
         if isinstance((value := _workspace_id(entity, request)), UUID)
     }
     if request.workspace_id is not None:
         workspace_ids.add(request.workspace_id)
     workspace_names: dict[UUID, str] = {}
-    for entity, _action, _fields in pending:
+    for entity, _action, _fields, _values in pending:
         if getattr(entity, "__tablename__", "") == "workspaces" and isinstance(getattr(entity, "id", None), UUID):
             workspace_names[entity.id] = str(getattr(entity, "name", ""))
     missing_ids = workspace_ids - workspace_names.keys()
@@ -318,7 +380,7 @@ def capture_orm_changes(session: Session, _flush_context: Any, _instances: Any) 
         rows = session.execute(select(Workspace.id, Workspace.name).where(Workspace.id.in_(missing_ids))).all()
         workspace_names.update({workspace_id: name for workspace_id, name in rows})
 
-    for entity, action, fields in pending:
+    for entity, action, fields, values in pending:
         workspace_id = _workspace_id(entity, request)
         event_at = datetime.now(timezone.utc)
         deleted_at = getattr(entity, "deleted_at", None)
@@ -343,6 +405,7 @@ def capture_orm_changes(session: Session, _flush_context: Any, _instances: Any) 
             "request_method": request.method,
             "request_path": request.path,
             "changed_fields": fields,
+            "changed_values": values,
             "summary": f"{_action_for_entity(action, request).capitalize()} {entity_type.lower()} record.",
             "event_at": event_at,
             "deleted_at": deleted_at,

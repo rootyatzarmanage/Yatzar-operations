@@ -10,6 +10,7 @@ import { hasPermission, useAuth } from "@/context/AuthContext";
 import SpreadsheetBulkImport, { type SpreadsheetImportField } from "@/components/records/SpreadsheetBulkImport";
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import { SortableTableHeader } from "@/components/common/DataTableControls";
+import ManageColumns, { usePersistentVisibleColumns } from "@/components/common/ManageColumns";
 import { ArrowRightLeft } from "lucide-react";
 import SearchableTagPicker from "@/components/records/SearchableTagPicker";
 
@@ -211,6 +212,10 @@ export default function RecordPage<T extends StoredRecord>({
   const [panel, setPanel] = useState<"filter" | null>(null);
   const [filterValues, setFilterValues] = useState<Record<number, string>>({});
   const [sortState, setSortState] = useState<{ i: number; dir: "asc" | "desc" } | null>(null);
+  const columnOptions = useMemo(() => columns.map((column) => ({ id: column.header, label: column.header })), [columns]);
+  const columnStorageKey = `yatzar:visible-columns:${permissionMenu.toLowerCase()}:${currentWorkspace?.id ?? "all"}`;
+  const { visibleColumns, saveVisibleColumns } = usePersistentVisibleColumns(columnStorageKey, columnOptions);
+  const displayedColumns = columns.filter((column) => visibleColumns.includes(column.header));
   const canSave = editingId ? canUpdate : canCreate;
 
   useEffect(() => {
@@ -852,6 +857,7 @@ export default function RecordPage<T extends StoredRecord>({
               {showExport && (
                 <button type="button" onClick={exportCsv} className={toolBtn}>Export CSV</button>
               )}
+              <ManageColumns columns={columnOptions} visibleColumns={visibleColumns} onSave={saveVisibleColumns} />
               {panel === "filter" && (
                 <div role="dialog" aria-label="Record filters" className="absolute end-0 top-12 z-20 w-64 space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">
                   {filters.map((f, i) => {
@@ -915,7 +921,7 @@ export default function RecordPage<T extends StoredRecord>({
                   {canSelectRows && <th className="w-12 px-5 py-3">
                     <input type="checkbox" checked={allPageSelected} onChange={toggleSelectAll} className="size-4 rounded accent-brand-500" aria-label={`Select all ${plural} on this page`} />
                   </th>}
-                  {columns.map((column) => {
+                  {displayedColumns.map((column) => {
                     const sortIndex = sorts.findIndex((sort) => sort.label === column.header);
                     if (sortIndex < 0) return <th key={column.header} className={headerClass}>{column.header}</th>;
                     return (
@@ -950,7 +956,7 @@ export default function RecordPage<T extends StoredRecord>({
                         aria-label={`Select ${recordName(record)}`}
                       />
                     </td>}
-                    {columns.map((column) => (
+                    {displayedColumns.map((column) => (
                       <td key={column.header} className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
                         {column.render(record)}
                       </td>
