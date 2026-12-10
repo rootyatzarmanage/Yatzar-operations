@@ -1,5 +1,6 @@
 import { listOptions } from "@/api/options";
 import { listTags, type Tag } from "@/api/tags";
+import TagBadge from "@/components/common/TagBadge";
 import { updateContact } from "@/api/contacts";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { useAuth } from "../context/AuthContext";
@@ -33,12 +34,16 @@ const leadPriorityStyles = {
   Hot: "bg-[#FF9999] text-[#990000] dark:bg-[#4A2020] dark:text-[#FF9999]",
 } as const;
 
-const leadColumns = (): Column<LeadRecord>[] => [
+const leadColumns = (tags: Tag[]): Column<LeadRecord>[] => [
   { header: "Lead Name", render: (r) => {
     return <span className="flex flex-col items-start gap-1 font-medium text-gray-800 dark:text-white/90">
       {r.leadPriority && <span className={`rounded px-2 py-0.5 text-[10px] font-normal ${leadPriorityStyles[r.leadPriority]}`}>{r.leadPriority}</span>}
       <span>{leadName(r)}</span>
     </span>;
+  } },
+  { header: "Tags", render: (r) => {
+    const assigned = leadTagIds(r).map((id) => tags.find((tag) => tag.id === id)).filter((tag): tag is Tag => Boolean(tag));
+    return assigned.length ? <span className="flex max-w-64 flex-wrap gap-1.5">{assigned.map((tag) => <TagBadge key={tag.id} name={tag.name} color={tag.color} size="sm" />)}</span> : "—";
   } },
   { header: "Company", render: (r) => text(r.company) || "—" },
   { header: "Email", render: (r) => text(r.email) || "—" },
@@ -49,12 +54,14 @@ const leadColumns = (): Column<LeadRecord>[] => [
 ];
 
 const bulkImportFields = [
+  { key: "leadOwner", label: "Lead owner ID" },
   { key: "company", label: "Company", required: true },
   { key: "firstName", label: "First name", required: true },
   { key: "lastName", label: "Last name" },
-  { key: "title", label: "Title" },
+  { key: "title", label: "Department" },
   { key: "email", label: "Email", type: "email" as const },
   { key: "linkedinUrl", label: "LinkedIn URL", validate: validateLinkedInUrl },
+  { key: "website", label: "Website" },
   { key: "phoneCountryCode", label: "Country code", validate: validatePhoneCountryCode },
   { key: "phone", label: "Phone" },
   { key: "faxCountryCode", label: "Fax country code", validate: validatePhoneCountryCode },
@@ -64,15 +71,31 @@ const bulkImportFields = [
   { key: "leadSource", label: "Lead source" },
   { key: "leadPriority", label: "Lead priority" },
   { key: "leadStatus", label: "Lead status" },
+  { key: "industry", label: "Industry" },
+  { key: "employeeCount", label: "No. of employees" },
+  { key: "annualRevenue", label: "Annual revenue" },
+  { key: "skypeId", label: "Skype ID" },
+  { key: "twitter", label: "Twitter" },
   { key: "tagName", label: "Tag names (comma separated)" },
   { key: "secondaryEmail", label: "Secondary email", type: "email" as const },
+  { key: "homePhoneCountryCode", label: "Home phone country code", validate: validatePhoneCountryCode },
+  { key: "homePhone", label: "Home phone" },
   { key: "emailOptOut", label: "Email opt out", type: "checkbox" as const },
+  { key: "dateOfBirth", label: "Date of birth", type: "date" as const },
   { key: "country", label: "Country / Region" },
   { key: "flat", label: "Flat / House no. / Building" },
   { key: "street", label: "Street address" },
   { key: "city", label: "City" },
   { key: "state", label: "State / Province" },
   { key: "zip", label: "Zip / Postal code" },
+  { key: "latitude", label: "Latitude" },
+  { key: "longitude", label: "Longitude" },
+  { key: "otherAddressLine1", label: "Other address building" },
+  { key: "otherAddressLine2", label: "Other street address" },
+  { key: "otherCity", label: "Other city" },
+  { key: "otherState", label: "Other state" },
+  { key: "otherCountry", label: "Other country" },
+  { key: "otherPincode", label: "Other postal code" },
   { key: "description", label: "Description" },
 ];
 
@@ -88,7 +111,7 @@ export default function Leads({ embed }: EmbedProps = {}) {
     ownerName: workspaceMembers.find((member) => member.id === lead.leadOwner)?.name ??
       (lead.leadOwner === user?.id ? currentUserName : ""),
   });
-  const columns = useMemo(() => leadColumns(), []);
+  const columns = useMemo(() => leadColumns(tags), [tags]);
 
   const store = useMemo(
     () => ({
@@ -99,7 +122,7 @@ export default function Leads({ embed }: EmbedProps = {}) {
 
         return leads.filter((lead) => lead.workspaceId === currentWorkspace.id).map(decorate);
       },
-      create: async (values: Record<string, string | boolean>) => decorate(await createLead(values)),
+      create: async (values: Record<string, string | boolean>) => decorate(await createLead({ ...values, workspaceId: currentWorkspace?.id ?? "" })),
       update: async (id: string, values: Record<string, string | boolean>) => decorate(await updateLead(id, values)),
       remove: deleteLead,
     }),
@@ -130,17 +153,19 @@ export default function Leads({ embed }: EmbedProps = {}) {
           { key: "company", label: "Company", required: true, placeholder: "Enter company" },
           { key: "firstName", label: "First name", required: true, placeholder: "Enter first name" },
           { key: "lastName", label: "Last name", placeholder: "Enter last name" },
-          { key: "title", label: "Title", placeholder: "Enter title" },
+          { key: "title", label: "Department", placeholder: "Enter department" },
           { key: "email", label: "Email", type: "email", placeholder: "name@example.com" },
           { key: "linkedinUrl", label: "LinkedIn URL", placeholder: "https://www.linkedin.com/in/username", validate: validateLinkedInUrl },
-          { key: "tagIds", label: "Tags", type: "tags", options: tags.map((tag) => ({ value: tag.id, label: tag.name })) },
+          { key: "website", label: "Website", placeholder: "https://" },
           { key: "phoneCountryCode", label: "Country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
           { key: "phone", label: "Phone", type: "tel", placeholder: "Enter phone number" },
           { key: "faxCountryCode", label: "Fax country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
           { key: "fax", label: "Fax", placeholder: "Enter fax number"},
           { key: "mobileCountryCode", label: "Mobile country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
           { key: "mobile", label: "Mobile", type: "tel", placeholder: "Enter mobile number" },
-          { key: "website", label: "Website", placeholder: "https://" },
+          { key: "homePhoneCountryCode", label: "Home phone country code", type: "tel", validate: validatePhoneCountryCode },
+          { key: "homePhone", label: "Home phone", type: "tel" },
+          { key: "tagIds", label: "Tags", type: "tags", options: tags.map((tag) => ({ value: tag.id, label: tag.name, color: tag.color })) },
           { key: "leadSource", label: "Lead source", type: "select", options: sources },
           { key: "leadPriority", label: "Lead priority", type: "select", options: ["Cold", "Warm", "Hot"], defaultValue: "Cold" },
           { key: "leadStatus", label: "Lead status", type: "select", options: ["Not contacted", "Attempted", "Contacted", "Qualified", "Lost"], defaultValue: "Not contacted" },
@@ -149,6 +174,7 @@ export default function Leads({ embed }: EmbedProps = {}) {
           { key: "annualRevenue", label: "Annual revenue", type: "number", placeholder: "Rs." },
           { key: "skypeId", label: "Skype ID", placeholder: "live:your-skype-id" },
           { key: "secondaryEmail", label: "Secondary email", type: "email", placeholder: "name@example.com" },
+          { key: "dateOfBirth", label: "Date of birth", type: "date" },
           { key: "twitter", label: "Twitter", placeholder: "@" },
           { key: "emailOptOut", label: "Email opt out", type: "checkbox" },
         ],
@@ -162,6 +188,12 @@ export default function Leads({ embed }: EmbedProps = {}) {
           { key: "city", label: "City" },
           { key: "state", label: "State / Province" },
           { key: "zip", label: "Zip / Postal code" },
+          { key: "otherAddressLine1", label: "Other address building" },
+          { key: "otherAddressLine2", label: "Other street address" },
+          { key: "otherCity", label: "Other city" },
+          { key: "otherState", label: "Other state" },
+          { key: "otherCountry", label: "Other country" },
+          { key: "otherPincode", label: "Other postal code" },
           { key: "latitude", label: "Latitude", validate: validateCoordinate(-90, 90, "Latitude") },
           { key: "longitude", label: "Longitude", validate: validateCoordinate(-180, 180, "Longitude") },
         ],
@@ -196,7 +228,7 @@ export default function Leads({ embed }: EmbedProps = {}) {
         { label: "Lead Priority", get: (record) => text(record.leadPriority) },
         { label: "Lead Status", get: (record) => text(record.leadStatus) },
         { label: "Lead Owner", get: (record) => text(record.ownerName) },
-        { label: "Tag", options: tags.map((tag) => ({ value: tag.id, label: tag.name })), get: (record) => leadTagIds(record).join(","), matches: (record, value) => leadTagIds(record).includes(value) },
+        { label: "Tag", type: "tags", options: tags.map((tag) => ({ value: tag.id, label: tag.name, color: tag.color })), get: (record) => leadTagIds(record).join(","), matches: (record, value) => leadTagIds(record).includes(value) },
       ]}
       sorts={[
         { label: "Lead Name", get: leadName },

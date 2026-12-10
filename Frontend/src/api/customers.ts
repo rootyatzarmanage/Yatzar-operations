@@ -12,6 +12,7 @@ import type { RecordValues, StoredRecord } from "@/storage/localStore";
 
 export type CustomerRecord = StoredRecord & {
   workspaceId: string;
+  contactOwner: string;
   customerId: string;
   firstName: string;
   lastName: string;
@@ -24,6 +25,23 @@ export type CustomerRecord = StoredRecord & {
   phone: string;
   department: string;
   leadSource: string;
+  website: string;
+  industry: string;
+  employeeCount: string;
+  annualRevenue: string;
+  skypeId: string;
+  twitter: string;
+  leadStatus: string;
+  latitude: string;
+  longitude: string;
+  secondaryEmail: string;
+  homePhone: string;
+  homePhoneCountryCode: string;
+  mobile: string;
+  mobileCountryCode: string;
+  dateOfBirth: string;
+  emailOptOut: boolean;
+  description: string;
 };
 
 const text = (values: RecordValues, key: string) => String(values[key] ?? "").trim();
@@ -52,19 +70,30 @@ function purchasedProducts(values: RecordValues): PurchasedProduct[] {
 
 function toPayload(values: RecordValues): ContactPayload {
   return {
+    workspace_id: nullable(values, "workspaceId"),
+    owner_id: nullable(values, "contactOwner"),
     first_name: text(values, "firstName"),
     last_name: nullable(values, "lastName"),
-    company: null,
+    company: nullable(values, "company"),
     email: nullable(values, "email"),
     linkedin_url: nullable(values, "linkedinUrl"),
+    website: nullable(values, "website"),
+    industry: nullable(values, "industry"),
+    employee_count: text(values, "employeeCount") ? Number(text(values, "employeeCount")) : null,
+    annual_revenue: nullable(values, "annualRevenue"),
+    skype_id: nullable(values, "skypeId"),
+    twitter: nullable(values, "twitter"),
+    lead_status: nullable(values, "leadStatus"),
+    latitude: text(values, "latitude") ? Number(text(values, "latitude")) : null,
+    longitude: text(values, "longitude") ? Number(text(values, "longitude")) : null,
     phone_country_code: nullable(values, "phoneCountryCode"),
     other_phone_country_code: nullable(values, "otherPhoneCountryCode"),
-    home_phone_country_code: null,
-    mobile_country_code: null,
+    home_phone_country_code: nullable(values, "homePhoneCountryCode"),
+    mobile_country_code: nullable(values, "mobileCountryCode"),
     phone: nullable(values, "phone"),
     other_phone: nullable(values, "otherPhone"),
     department: nullable(values, "department"),
-    lead_source: nullable(values, "leadSource"),
+    lead_source: null,
     mailing_building: nullable(values, "addressLine1"),
     mailing_street: nullable(values, "addressLine2"),
     mailing_city: nullable(values, "city"),
@@ -77,15 +106,15 @@ function toPayload(values: RecordValues): ContactPayload {
     other_state: nullable(values, "otherState"),
     other_country: nullable(values, "otherCountry"),
     other_zip: nullable(values, "otherPincode"),
-    secondary_email: null,
-    home_phone: null,
-    mobile: null,
-    date_of_birth: null,
-    description: null,
+    secondary_email: nullable(values, "secondaryEmail"),
+    home_phone: nullable(values, "homePhone"),
+    mobile: nullable(values, "mobile"),
+    date_of_birth: nullable(values, "dateOfBirth"),
+    description: nullable(values, "description"),
     tag_id: nullable(values, "tagId"),
     tag_ids: text(values, "tagName") ? undefined : (() => { try { const parsed: unknown = JSON.parse(text(values, "tagIds") || "[]"); return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []; } catch { return []; } })(),
     tag_name: nullable(values, "tagName"),
-    email_opt_out: false,
+    email_opt_out: Boolean(values.emailOptOut),
     purchased_products: purchasedProducts(values),
   };
 }
@@ -97,6 +126,8 @@ function fromContact(contact: Contact): CustomerRecord {
     updatedAt: contact.updated_at ?? contact.created_at,
     customerId: contact.id,
     workspaceId: contact.workspace_id ?? "",
+    contactOwner: contact.owner_id ?? "",
+    company: contact.company ?? "",
     firstName: contact.first_name ?? "",
     lastName: contact.last_name ?? "",
     email: contact.email ?? "",
@@ -108,7 +139,24 @@ function fromContact(contact: Contact): CustomerRecord {
     phone: contact.phone ?? "",
     otherPhone: contact.other_phone ?? "",
     department: contact.department ?? "",
-    leadSource: contact.lead_source ?? "",
+    leadSource: "",
+    website: contact.website ?? "",
+    industry: contact.industry ?? "",
+    employeeCount: contact.employee_count == null ? "" : String(contact.employee_count),
+    annualRevenue: contact.annual_revenue ?? "",
+    skypeId: contact.skype_id ?? "",
+    twitter: contact.twitter ?? "",
+    leadStatus: contact.lead_status ?? "",
+    latitude: contact.latitude == null ? "" : String(contact.latitude),
+    longitude: contact.longitude == null ? "" : String(contact.longitude),
+    secondaryEmail: contact.secondary_email ?? "",
+    homePhone: contact.home_phone ?? "",
+    homePhoneCountryCode: contact.home_phone_country_code ?? "",
+    mobile: contact.mobile ?? "",
+    mobileCountryCode: contact.mobile_country_code ?? "",
+    dateOfBirth: contact.date_of_birth ?? "",
+    emailOptOut: contact.email_opt_out,
+    description: contact.description ?? "",
     addressLine1: contact.mailing_building ?? "",
     addressLine2: contact.mailing_street ?? "",
     city: contact.mailing_city ?? "",
@@ -126,9 +174,12 @@ function fromContact(contact: Contact): CustomerRecord {
 }
 
 const customerUpdateFields = [
-  "first_name", "last_name", "email", "linkedin_url", "phone_country_code",
+  "first_name", "last_name", "company", "email", "linkedin_url", "phone_country_code",
   "other_phone_country_code", "phone", "other_phone", "department",
-  "lead_source", "mailing_building", "mailing_street", "mailing_city",
+  "website", "industry", "employee_count", "annual_revenue", "skype_id", "twitter",
+  "lead_status", "latitude", "longitude", "owner_id", "secondary_email", "home_phone",
+  "home_phone_country_code", "mobile", "mobile_country_code", "date_of_birth", "description", "email_opt_out",
+  "mailing_building", "mailing_street", "mailing_city",
   "mailing_state", "mailing_country", "mailing_zip", "other_building",
   "other_street", "other_city", "other_state", "other_country", "other_zip",
   "tag_id", "tag_ids", "purchased_products",

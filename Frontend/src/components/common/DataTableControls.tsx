@@ -1,31 +1,33 @@
 import { useId, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Filter } from "lucide-react";
+import SearchableTagPicker from "@/components/records/SearchableTagPicker";
 
 export type FilterOption = {
   value: string;
   label: string;
+  color?: string;
 };
 
 export type FilterField = {
   id: string;
   label: string;
-  value: string;
+  value: string | string[];
   options?: FilterOption[];
-  type?: "date" | "select";
+  type?: "date" | "select" | "tags";
   min?: string;
   max?: string;
 };
 
 type FilterMenuProps = {
   fields: FilterField[];
-  onChange: (id: string, value: string) => void;
+  onChange: (id: string, value: string | string[]) => void;
   onClear: () => void;
 };
 
 export function FilterMenu({ fields, onChange, onClear }: FilterMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
   const dialogId = useId();
-  const activeCount = fields.filter((field) => field.value !== "").length;
+  const activeCount = fields.filter((field) => Array.isArray(field.value) ? field.value.length > 0 : field.value !== "").length;
 
   if (!fields.length) return null;
 
@@ -47,7 +49,16 @@ export function FilterMenu({ fields, onChange, onClear }: FilterMenuProps) {
           {fields.map((field) => (
             <div key={field.id}>
               <label htmlFor={`${dialogId}-filter-${field.id}`} className="mb-1 block text-xs text-gray-500 dark:text-gray-400">{field.label}</label>
-              {field.type === "date" ? (
+              {field.type === "tags" ? (
+                <SearchableTagPicker
+                  options={(field.options ?? []).map((option) => ({ id: option.value, name: option.label, color: option.color }))}
+                  value={Array.isArray(field.value) ? field.value : field.value ? [field.value] : []}
+                  onChange={(value) => onChange(field.id, value)}
+                  multiple
+                  showCheckboxes
+                  label={field.label.toLowerCase()}
+                />
+              ) : field.type === "date" ? (
                 <input
                   id={`${dialogId}-filter-${field.id}`}
                   type="date"

@@ -36,10 +36,14 @@ async def create_tag(payload: TagCreateRequest,session: DatabaseSession,current_
     service = TagService(TagRepository(session, payload.workspace_id))
     try:
         tag = await service.create_tag(payload, current_user.id)
+        tag_response = TagResponse.model_validate(tag)
+        # Commit before returning 201 so the client cannot display a successful
+        # tag that is later rolled back during request-scoped session cleanup.
+        await session.commit()
         return SuccessResponse(
             success=True,
             message="Tag created successfully",
-            data=TagResponse.model_validate(tag),
+            data=tag_response,
         )
     except AppException:
         raise
@@ -122,6 +126,8 @@ async def delete_tag(tag_id: UUID,session: DatabaseSession,current_user: Current
     service = TagService(TagRepository(session, workspace_id))
     try:
         await service.delete_tag(tag_id, current_user.id)
+        # Persist the soft delete before reporting success to the UI.
+        await session.commit()
         return SuccessResponse(
             success=True,
             message="Tag deleted successfully",
