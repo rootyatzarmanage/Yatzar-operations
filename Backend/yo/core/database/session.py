@@ -25,7 +25,7 @@ async def get_database_session(
         persist_pending_audit,
     )
 
-    audit_tokens = begin_audit_request(request)
+    audit_tokens = await begin_audit_request(request)
     async with AsyncSessionLocal() as database_session:
         bind_audit_session(database_session)
         try:
@@ -36,7 +36,7 @@ async def get_database_session(
             status_code = response.status_code if response.status_code is not None else 200
             request_succeeded = status_code < 400
             if request_succeeded:
-                add_fallback_audit(database_session.sync_session)
+                await add_fallback_audit(database_session)
             persist_pending_audit(database_session, request_succeeded)
             await database_session.commit()
         except Exception:

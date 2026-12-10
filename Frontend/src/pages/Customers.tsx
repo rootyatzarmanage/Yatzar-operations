@@ -42,6 +42,7 @@ const customerColumns = (tags: Tag[]): Column<CustomerRecord>[] => [
       <span>{customerName(r)}</span>
     </span>;
   } },
+  { header: "Company", render: (r) => text(r.company) || "—" },
   { header: "Tags", render: (r) => {
     const assigned = customerTagIds(r).map((id) => tags.find((tag) => tag.id === id)).filter((tag): tag is Tag => Boolean(tag));
     return assigned.length ? <span className="flex max-w-64 flex-wrap gap-1.5">{assigned.map((tag) => <TagBadge key={tag.id} name={tag.name} color={tag.color} size="sm" />)}</span> : "—";
@@ -211,6 +212,7 @@ export default function Customers({ embed }: EmbedProps = {}) {
       sorts={[
         { label: "Customer ID", get: (record) => text(record.customerId) },
         { label: "Customer Name", get: customerName },
+        { label: "Company", get: (record) => text(record.company) },
         { label: "Email", get: (record) => text(record.email) },
         { label: "Phone", get: (record) => [text(record.phoneCountryCode), text(record.phone)].filter(Boolean).join(" ") },
         { label: "Department", get: (record) => text(record.department) },

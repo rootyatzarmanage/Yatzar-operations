@@ -35,6 +35,7 @@ import { validatePhoneCountryCode, validateLinkedInUrl } from "@/utils/linkedin"
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import SearchableTagPicker from "@/components/records/SearchableTagPicker";
 import TagBadge from "@/components/common/TagBadge";
+import ManageColumns, { usePersistentVisibleColumns } from "@/components/common/ManageColumns";
 import { ChevronDown, FileText, Plus, Search, Zap } from "lucide-react";
 import {
   useCallback,
@@ -88,7 +89,7 @@ const emptyForm: ContactFields = {
 };
 
 type MoveTarget = "leads" | "customers";
-type ContactSortKey = "name" | "email" | "phone" | "workspace" | "leadSource";
+type ContactSortKey = "name" | "company" | "email" | "phone" | "workspace" | "leadSource";
 type FieldKey = keyof ContactFields;
 type StringFieldKey = {
   [Key in keyof ContactFields]-?: ContactFields[Key] extends string
@@ -194,6 +195,15 @@ const inputClass =
   "w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-3 text-sm text-gray-700 transition outline-none focus:border-blue-300 focus:bg-white focus:ring-2 focus:ring-blue-100 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90 dark:focus:border-brand-800";
 const tableHeaderClass =
   "px-3 py-3 text-start text-xs font-medium tracking-wide whitespace-nowrap text-gray-500 uppercase sm:px-5 dark:text-gray-400";
+const contactColumnOptions = [
+  { id: "contactName", label: "Contact Name" },
+  { id: "company", label: "Company" },
+  { id: "tags", label: "Tags" },
+  { id: "email", label: "Email" },
+  { id: "phone", label: "Phone" },
+  { id: "workspaces", label: "Workspaces" },
+  { id: "leadSource", label: "Lead Source" },
+];
 const defaultLeadSources = [
   "Website",
   "Referral",
@@ -260,6 +270,9 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const canDelete = hasPermission(user, "Contacts", "delete");
   const { t } = useTranslation();
   const { currentWorkspace } = useWorkspace();
+  const contactColumnsStorageKey = `yatzar:visible-columns:contacts:${currentWorkspace?.id ?? "all"}`;
+  const { visibleColumns, saveVisibleColumns } = usePersistentVisibleColumns(contactColumnsStorageKey, contactColumnOptions);
+  const isColumnVisible = (id: string) => visibleColumns.includes(id);
   const [contacts, setContacts] = useState<LocalContact[]>([]);
   const [contactImportSummary, setContactImportSummary] = useState<SpreadsheetImportSummary | null>(null);
   const [leadSources, setLeadSources] = useState<string[]>(defaultLeadSources);
@@ -434,6 +447,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
     const matches = groupedContacts.filter(({ contact, workspaceIds }) =>
       (!query || [
         contactName(contact),
+        contact.company,
         contact.email,
         contact.phone,
         contact.otherPhone,
@@ -451,6 +465,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
     const getValue = (entry: ContactGroup) => {
       switch (sortState.key) {
         case "name": return contactName(entry.contact);
+        case "company": return entry.contact.company;
         case "email": return entry.contact.email;
         case "phone": return [entry.contact.phoneCountryCode, entry.contact.phone].filter(Boolean).join(" ");
         case "workspace": return entry.workspaceIds.map((id) => workspaceNames.get(id) ?? id).join(", ");
@@ -1335,6 +1350,7 @@ const handleBulkTag = async () => {
                 setPage(1);
               }}
             />
+            <ManageColumns columns={contactColumnOptions} visibleColumns={visibleColumns} onSave={saveVisibleColumns} />
           </div>
         </div>
         
@@ -1380,12 +1396,13 @@ const handleBulkTag = async () => {
                       aria-label="Select all contacts on this page"
                     />
                   </th>}
-                  <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "name" ? sortState.direction : undefined} onSort={() => toggleContactSort("name")}>Contact Name</SortableTableHeader>
-                  <th className={tableHeaderClass}>Tags</th>
-                  <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "email" ? sortState.direction : undefined} onSort={() => toggleContactSort("email")}>Email</SortableTableHeader>
-                  <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "phone" ? sortState.direction : undefined} onSort={() => toggleContactSort("phone")}>Phone</SortableTableHeader>
-                  <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "workspace" ? sortState.direction : undefined} onSort={() => toggleContactSort("workspace")}>Workspaces</SortableTableHeader>
-                  <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "leadSource" ? sortState.direction : undefined} onSort={() => toggleContactSort("leadSource")}>Lead Source</SortableTableHeader>
+                  {isColumnVisible("contactName") && <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "name" ? sortState.direction : undefined} onSort={() => toggleContactSort("name")}>Contact Name</SortableTableHeader>}
+                  {isColumnVisible("company") && <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "company" ? sortState.direction : undefined} onSort={() => toggleContactSort("company")}>Company</SortableTableHeader>}
+                  {isColumnVisible("tags") && <th className={tableHeaderClass}>Tags</th>}
+                  {isColumnVisible("email") && <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "email" ? sortState.direction : undefined} onSort={() => toggleContactSort("email")}>Email</SortableTableHeader>}
+                  {isColumnVisible("phone") && <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "phone" ? sortState.direction : undefined} onSort={() => toggleContactSort("phone")}>Phone</SortableTableHeader>}
+                  {isColumnVisible("workspaces") && <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "workspace" ? sortState.direction : undefined} onSort={() => toggleContactSort("workspace")}>Workspaces</SortableTableHeader>}
+                  {isColumnVisible("leadSource") && <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "leadSource" ? sortState.direction : undefined} onSort={() => toggleContactSort("leadSource")}>Lead Source</SortableTableHeader>}
                   <th className="px-3 py-3 text-center text-xs font-medium tracking-wide whitespace-nowrap text-gray-500 uppercase sm:px-5 dark:text-gray-400">
                     Actions
                   </th>
@@ -1404,12 +1421,13 @@ const handleBulkTag = async () => {
                         aria-label={`Select ${contactName(contact)}`}
                       />
                     </td>}
-                    <td className="px-3 py-4 text-sm font-medium text-gray-800 sm:px-5 dark:text-white/90">
+                    {isColumnVisible("contactName") && <td className="px-3 py-4 text-sm font-medium text-gray-800 sm:px-5 dark:text-white/90">
                       <div className="flex flex-col items-start gap-1">
                         <span>{contactName(contact)}</span>
                       </div>
-                    </td>
-                    <td className="px-3 py-4 sm:px-5">
+                    </td>}
+                    {isColumnVisible("company") && <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{contact.company || "—"}</td>}
+                    {isColumnVisible("tags") && <td className="px-3 py-4 sm:px-5">
                       <div className="flex max-w-64 flex-wrap gap-1.5">
                         {contactTagIds(contact).map((id) => {
                           const tag = tags.find((item) => item.id === id);
@@ -1417,21 +1435,19 @@ const handleBulkTag = async () => {
                         })}
                         {!contactTagIds(contact).some((id) => tags.some((tag) => tag.id === id)) && <span className="text-sm text-gray-400">—</span>}
                       </div>
-                    </td>
-                    <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
+                    </td>}
+                    {isColumnVisible("email") && <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
                       {contact.email || "—"}
-                    </td>
-                    <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
+                    </td>}
+                    {isColumnVisible("phone") && <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
                       {[contact.phoneCountryCode, contact.phone].filter(Boolean).join(" ")}
-                    </td>
-                    <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
+                    </td>}
+                    {isColumnVisible("workspaces") && <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
                       {workspaceIds.length
                         ? workspaceIds.map((id) => workspaceNames.get(id) ?? id).join(", ")
                         : "—"}
-                    </td>
-                    <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
-                      {contact.leadSource}
-                    </td>
+                    </td>}
+                    {isColumnVisible("leadSource") && <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{contact.leadSource || "—"}</td>}
                     <td className="px-3 py-4 sm:px-5">
                       <div className="flex items-center justify-center gap-1 text-sm font-medium sm:gap-3">
                         {canUpdate && <button
