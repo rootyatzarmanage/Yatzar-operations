@@ -1,7 +1,8 @@
 import { listOptions } from "@/api/options";
-import { listTags } from "@/api/tags";
+import { listTags, type Tag } from "@/api/tags";
 import { updateContact } from "@/api/contacts";
 import { useWorkspace } from "@/context/WorkspaceContext";
+import TagBadge from "@/components/common/TagBadge";
 import {
   createCustomer,
   deleteCustomer,
@@ -33,9 +34,15 @@ const purchasedProducts = (value: string | boolean | undefined) => {
   }
 };
 
-const columns: Column<CustomerRecord>[] = [
+const customerColumns = (tags: Tag[]): Column<CustomerRecord>[] => [
   { header: "Customer ID", render: (r) => text(r.customerId) || "—" },
-  { header: "Customer Name", render: (r) => <span className="font-medium text-gray-800 dark:text-white/90">{customerName(r)}</span> },
+  { header: "Customer Name", render: (r) => {
+    const tag = tags.find((item) => item.id === r.tagId);
+    return <span className="flex flex-col items-start gap-1 font-medium text-gray-800 dark:text-white/90">
+      <span>{customerName(r)}</span>
+      {tag && <TagBadge name={tag.name} color={tag.color} size="sm" />}
+    </span>;
+  } },
   { header: "Email", render: (r) => text(r.email) || "—" },
   { header: "Phone", render: (r) => [text(r.phoneCountryCode), text(r.phone)].filter(Boolean).join(" ") || "—" },
   { header: "Department", render: (r) => text(r.department) || "—" },
@@ -90,7 +97,8 @@ const addressFields = (prefix: "" | "other"): FieldDef[] => {
 export default function Customers({ embed }: EmbedProps = {}) {
   const { currentWorkspace } = useWorkspace();
   const [sources, setSources] = useState<string[]>(fallbackSources);
-  const [tags, setTags] = useState<{ id: string; name: string }[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
+  const columns = useMemo(() => customerColumns(tags), [tags]);
 
   const store = useMemo(
     () => ({
@@ -189,6 +197,10 @@ export default function Customers({ embed }: EmbedProps = {}) {
       onBulkTag={async (ids, tagId) => { await Promise.all(ids.map((id) => updateContact(id, { tag_id: tagId }))); }}
       showExport={false}
       viewBadge={() => currentWorkspace?.name ?? ""}
+      viewTagBadge={(record) => {
+        const tag = tags.find((item) => item.id === record.tagId);
+        return tag ? { name: tag.name, color: tag.color } : undefined;
+      }}
     />
   );
 }

@@ -4,8 +4,8 @@ import PageMeta from "@/components/common/PageMeta";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { EditIcon, TrashIcon } from "@/icons";
-import { ChevronDown, Eye, Search, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Check, ChevronDown, Eye, Palette, Search, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import { listContacts, updateContact } from "@/api/contacts";
@@ -25,6 +25,57 @@ const memberStageFilters: { value: MemberStageFilter; label: string }[] = [
   { value: "Customer", label: "Customers" },
   { value: "Contact", label: "Contacts" },
 ];
+const defaultTagColor = "#3B82F6";
+const tagColorOptions = [
+  { name: "Blue", color: "#3B82F6" },
+  { name: "Red", color: "#EF4444" },
+  { name: "Green", color: "#22C55E" },
+  { name: "Amber", color: "#F59E0B" },
+  { name: "Purple", color: "#A855F7" },
+  { name: "Pink", color: "#EC4899" },
+  { name: "Cyan", color: "#06B6D4" },
+  { name: "Orange", color: "#F97316" },
+  { name: "Lime", color: "#84CC16" },
+  { name: "Indigo", color: "#6366F1" },
+  { name: "Teal", color: "#14B8A6" },
+  { name: "Slate", color: "#64748B" },
+  { name: "Rose", color: "#F43F5E" },
+  { name: "Violet", color: "#8B5CF6" },
+  { name: "Fuchsia", color: "#D946EF" },
+  { name: "Sky", color: "#0EA5E9" },
+  { name: "Emerald", color: "#10B981" },
+  { name: "Yellow", color: "#EAB308" },
+  { name: "Brown", color: "#A16207" },
+  { name: "Coral", color: "#FB7185" },
+  { name: "Navy", color: "#1D4ED8" },
+  { name: "Mint", color: "#34D399" },
+  { name: "Lavender", color: "#C084FC" },
+  { name: "Peach", color: "#FDBA74" },
+  { name: "Forest", color: "#15803D" },
+  { name: "Maroon", color: "#9F1239" },
+  { name: "Turquoise", color: "#2DD4BF" },
+  { name: "Gold", color: "#CA8A04" },
+  { name: "Gray", color: "#6B7280" },
+  { name: "Charcoal", color: "#374151" },
+  { name: "Periwinkle", color: "#818CF8" },
+  { name: "Chartreuse", color: "#A3E635" },
+];
+
+function getAvailableTagColor(tags: Tag[], excludeTagId: string | null = null) {
+  const usedColors = new Set(
+    tags
+      .filter((tag) => tag.id !== excludeTagId)
+      .map((tag) => tag.color.toUpperCase()),
+  );
+  const preset = tagColorOptions.find((option) => !usedColors.has(option.color));
+  if (preset) return preset.color;
+
+  for (let value = 0x336699; value <= 0xffffff; value += 1) {
+    const candidate = `#${value.toString(16).padStart(6, "0").toUpperCase()}`;
+    if (!usedColors.has(candidate)) return candidate;
+  }
+  return defaultTagColor;
+}
 
 export default function Tags() {
   const navigate = useNavigate();
@@ -36,6 +87,9 @@ export default function Tags() {
   const canDelete = hasPermission(user, "Tags", "delete");
   const [tags, setTags] = useState<Tag[]>([]);
   const [value, setValue] = useState("");
+  const [color, setColor] = useState(defaultTagColor);
+  const [isColorPickerOpen, setIsColorPickerOpen] = useState(false);
+  const colorPickerRef = useRef<HTMLDivElement>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [members, setMembers] = useState<TagMember[]>([]);
@@ -75,7 +129,15 @@ export default function Tags() {
       return;
     }
     try {
-      setTags(await listTags(true));
+      const loadedTags = await listTags(true);
+      setTags(loadedTags);
+      setColor((current) =>
+        loadedTags.some((tag) =>
+          tag.id !== editingId && tag.color.toUpperCase() === current.toUpperCase(),
+        )
+          ? getAvailableTagColor(loadedTags, editingId)
+          : current,
+      );
       const [contacts, leads, customers] = await Promise.all([listContacts(), listLeads(), listCustomers()]);
       setMembers([
         ...contacts.map((item): TagMember => ({ id: item.id, name: `${item.first_name ?? ""} ${item.last_name ?? ""}`.trim() || item.email || "Unnamed", email: item.email ?? "", stage: "Contact", tagId: item.tag_id })),
@@ -93,6 +155,24 @@ export default function Tags() {
   }, [currentWorkspace?.id]);
 
   useEffect(() => {
+    if (!isColorPickerOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !colorPickerRef.current?.contains(event.target)) {
+        setIsColorPickerOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsColorPickerOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [isColorPickerOpen]);
+
+  useEffect(() => {
     const requestedTagId = (location.state as { openTagId?: unknown } | null)?.openTagId;
     if (typeof requestedTagId !== "string" || !tags.some((tag) => tag.id === requestedTagId)) return;
     openTagMembers(requestedTagId);
@@ -102,10 +182,21 @@ export default function Tags() {
   const save = async () => {
     const name = value.trim();
     if (!name || !currentWorkspace?.id) return;
+    const normalizedColor = color.toUpperCase();
+    const colorConflict = tags.find((tag) =>
+      tag.id !== editingId && tag.color?.toUpperCase() === normalizedColor,
+    );
+    if (colorConflict) {
+      setError(`That color is already used by "${colorConflict.name}". Choose another color.`);
+      return;
+    }
     try {
-      if (editingId) await updateTag(editingId, { name });
-      else await createTag(name, currentWorkspace.id);
+      setError("");
+      if (editingId) await updateTag(editingId, { name, color: normalizedColor });
+      else await createTag(name, currentWorkspace.id, normalizedColor);
       setValue("");
+      setColor(defaultTagColor);
+      setIsColorPickerOpen(false);
       setEditingId(null);
       setTagPage(1);
       await refresh();
@@ -128,6 +219,9 @@ export default function Tags() {
     (!normalizedUntaggedSearch || `${member.name} ${member.email}`.toLowerCase().includes(normalizedUntaggedSearch)),
   );
   const selectedAddMember = untaggedMembers.find((member) => member.id === addMemberId);
+  const colorConflict = tags.find((tag) =>
+    tag.id !== editingId && tag.color?.toUpperCase() === color.toUpperCase(),
+  );
   const tagTotalPages = Math.max(1, Math.ceil(tags.length / entriesPerPage));
   const currentTagPage = Math.min(tagPage, tagTotalPages);
   const visibleTags = tags.slice((currentTagPage - 1) * entriesPerPage, currentTagPage * entriesPerPage);
@@ -157,9 +251,100 @@ export default function Tags() {
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Manage tags for {currentWorkspace?.name ?? "this workspace"}.</p>
         </div>
         <div className="p-5">
-          {(canCreate || (canUpdate && editingId !== null)) && <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="flex flex-col gap-3 sm:flex-row">
-            <input value={value} onChange={(event) => setValue(event.target.value)} className="h-11 min-w-0 flex-1 rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 dark:border-gray-800 dark:text-white/90" placeholder="Enter tag" />
-            <button type="submit" className="h-11 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600">{editingId ? "Update" : "Add"}</button>
+          {(canCreate || (canUpdate && editingId !== null)) && <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="flex flex-col gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input value={value} onChange={(event) => setValue(event.target.value)} className="h-11 min-w-0 flex-1 rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 dark:border-gray-800 dark:text-white/90" placeholder="Enter tag" />
+              <div className="flex shrink-0 items-center justify-end gap-2">
+                <div ref={colorPickerRef} className="relative">
+                  <button
+                    type="button"
+                    aria-label="Choose tag color"
+                    aria-haspopup="dialog"
+                    aria-expanded={isColorPickerOpen}
+                    onClick={() => setIsColorPickerOpen((open) => !open)}
+                    className="flex h-11 items-center gap-2 rounded-lg border border-gray-200 px-2.5 text-sm text-gray-600 hover:bg-gray-50 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-white/5"
+                  >
+                    <span className="size-5 rounded-full border border-black/10 dark:border-white/20" style={{ backgroundColor: color }} />
+                    <ChevronDown size={16} aria-hidden="true" />
+                  </button>
+                  {isColorPickerOpen && (
+                    <div
+                      role="dialog"
+                      aria-label="Choose a tag color"
+                      className="absolute end-0 top-full z-30 mt-2 w-64 rounded-lg border border-gray-200 bg-white p-3 shadow-xl dark:border-gray-700 dark:bg-gray-900"
+                    >
+                      <div className="grid grid-cols-8 gap-2">
+                        {tagColorOptions.map((option) => {
+                          const unavailable = tags.some((tag) =>
+                            tag.id !== editingId && tag.color?.toUpperCase() === option.color,
+                          );
+                          const selected = color.toUpperCase() === option.color;
+                          return (
+                            <button
+                              key={option.color}
+                              type="button"
+                              aria-label={`${option.name}${unavailable ? " (already used)" : ""}`}
+                              aria-pressed={selected}
+                              title={unavailable ? `${option.name} is already in use` : option.name}
+                              disabled={unavailable}
+                              onClick={() => {
+                                setColor(option.color);
+                                setIsColorPickerOpen(false);
+                              }}
+                              className="grid size-5 place-items-center rounded-full border border-black/10 transition enabled:hover:scale-110 enabled:focus-visible:outline-2 enabled:focus-visible:outline-offset-2 enabled:focus-visible:outline-brand-500 disabled:cursor-not-allowed disabled:opacity-30 dark:border-white/20"
+                              style={{ backgroundColor: option.color }}
+                            >
+                              {selected && <Check size={12} className="text-white drop-shadow" aria-hidden="true" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <label className="relative mt-3 flex cursor-pointer items-center gap-2 border-t border-gray-200 pt-3 text-sm text-gray-700 dark:border-gray-700 dark:text-gray-200">
+                        <Palette size={16} className="text-brand-500" aria-hidden="true" />
+                        <span>More colors</span>
+                        <input
+                          type="color"
+                          value={color}
+                          onChange={(event) => {
+                            setColor(event.target.value.toUpperCase());
+                            setIsColorPickerOpen(false);
+                          }}
+                          aria-label="Choose a custom tag color"
+                          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+                {editingId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setValue("");
+                      setColor(getAvailableTagColor(tags));
+                      setIsColorPickerOpen(false);
+                      setEditingId(null);
+                      setError("");
+                    }}
+                    className="h-11 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                  >
+                    Cancel
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={!value.trim() || Boolean(colorConflict)}
+                  className="h-11 shrink-0 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {editingId ? "Update" : "Add"}
+                </button>
+              </div>
+            </div>
+            {value.trim() && colorConflict && (
+              <span role="alert" className="text-xs text-error-600 dark:text-error-400">
+                This color is already used by "{colorConflict.name}". Choose another color.
+              </span>
+            )}
           </form>}
           <div className="mt-5 flex items-center justify-between border-b border-gray-100 pb-3 dark:border-gray-800">
             <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">Show
@@ -177,7 +362,10 @@ export default function Tags() {
               return (
                 <article key={tag.id} role="listitem" className="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800 dark:bg-[#000]">
                   <div className="min-w-0">
-                    <h4 className="truncate text-sm font-semibold text-gray-800 dark:text-white/90">{tag.name}</h4>
+                    <h4 className="flex min-w-0 items-center gap-2 text-sm font-semibold text-gray-800 dark:text-white/90">
+                      <span aria-hidden="true" className="size-3 shrink-0 rounded-full border border-black/10 dark:border-white/20" style={{ backgroundColor: tag.color }} />
+                      <span className="truncate">{tag.name}</span>
+                    </h4>
                     <div className="mt-2">
                       {canUpdate ? (
                         <button type="button" onClick={() => void updateTag(tag.id, { status: tag.status === 1 ? 0 : 1 }).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to update tag."))} className={`rounded-full px-2.5 py-1 text-xs font-medium ${statusClasses}`}>{statusLabel}</button>
@@ -188,7 +376,7 @@ export default function Tags() {
                   </div>
                   <div className="flex items-center gap-1 sm:shrink-0">
                     <button type="button" onClick={() => openTagMembers(tag.id)} className="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white/90" aria-label={`View ${tag.name} members`} title="View members"><Eye className="size-4" /></button>
-                    {canUpdate && <button type="button" onClick={() => { setValue(tag.name); setEditingId(tag.id); }} className="rounded-md p-2 text-[#00a6f4] hover:bg-brand-50 dark:hover:bg-brand-500/10" aria-label={`Edit ${tag.name}`} title="Edit"><EditIcon className="size-4" /></button>}
+                    {canUpdate && <button type="button" onClick={() => { setValue(tag.name); setColor(tag.color); setEditingId(tag.id); setIsColorPickerOpen(false); setError(""); }} className="rounded-md p-2 text-[#00a6f4] hover:bg-brand-50 dark:hover:bg-brand-500/10" aria-label={`Edit ${tag.name}`} title="Edit"><EditIcon className="size-4" /></button>}
                     {canDelete && <button type="button" onClick={() => void deleteTag(tag.id).then(refresh).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to delete tag."))} className="rounded-md p-2 text-error-500 hover:bg-error-50 dark:hover:bg-error-500/10" aria-label={`Delete ${tag.name}`} title="Delete"><TrashIcon className="size-4" /></button>}
                   </div>
                 </article>

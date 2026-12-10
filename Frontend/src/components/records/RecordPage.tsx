@@ -85,6 +85,7 @@ type Props<T extends StoredRecord> = {
   filters?: FilterDef<T>[];
   sorts?: SortDef<T>[];
   viewBadge?: (record: T) => string;
+  viewTagBadge?: (record: T) => { name: string; color: string } | undefined;
   embed?: EmbedConfig;
   pageTitle: string;
   parent?: {
@@ -160,6 +161,7 @@ export default function RecordPage<T extends StoredRecord>({
   filters = [],
   sorts = [],
   viewBadge,
+  viewTagBadge,
   embed,
 }: Props<T>) {
   const { currentWorkspace } = useWorkspace();
@@ -926,6 +928,7 @@ export default function RecordPage<T extends StoredRecord>({
           name={recordName(viewRecord)}
           subtitle={`${String(viewRecord.email || "—")}  |  ${String(viewRecord.phone || "—")}`}
           badge={viewBadge?.(viewRecord)}
+          tagBadge={viewTagBadge?.(viewRecord)}
           blocks={viewBlocks(viewRecord)}
           actions={moveButtons(viewRecord)}
           onBack={() => setViewId(null)}

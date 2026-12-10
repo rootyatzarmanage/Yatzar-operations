@@ -25,11 +25,30 @@ class TagService:
             raise NotFoundException("Tag", str(tag_id))
         return tag
 
+    async def _ensure_unique_color(
+        self,
+        color: str,
+        workspace_id: uuid.UUID | None,
+        exclude_tag_id: uuid.UUID | None = None,
+    ) -> str:
+        normalized_color = color.upper()
+        query = select(Tag.id).where(
+            Tag.workspace_id == workspace_id,
+            Tag.deleted_at.is_(None),
+            Tag.color == normalized_color,
+        )
+        if exclude_tag_id is not None:
+            query = query.where(Tag.id != exclude_tag_id)
+        if await self.repository.session.scalar(query):
+            raise AppException("Tag color already exists in this workspace.", 409)
+        return normalized_color
+
     async def create_tag(self,request: TagCreateRequest,user_id: uuid.UUID):
         name = request.name.strip()
         normalized_name = self.normalize_name(name)
         if not normalized_name:
             raise AppException("Tag name cannot be empty.", 400)
+        color = await self._ensure_unique_color(request.color, request.workspace_id)
 
         existing_tags = await self.repository.session.scalars(select(Tag).where(
             Tag.workspace_id == request.workspace_id,
@@ -40,6 +59,7 @@ class TagService:
 
         return await self.repository.create_tag(
             name=name,
+            color=color,
             status=request.status,
             user_id=user_id,
             workspace_id=request.workspace_id,
@@ -65,6 +85,15 @@ class TagService:
             ))
             if any(self.normalize_name(item.name) == normalized_name and item.id != tag_id for item in existing_tags):
                 raise AppException("Tag name already exists.", 409)
+
+        if "color" in values:
+            if values["color"] is None:
+                raise AppException("Tag color cannot be empty.", 400)
+            values["color"] = await self._ensure_unique_color(
+                values["color"],
+                tag.workspace_id,
+                exclude_tag_id=tag_id,
+            )
 
         return await self.repository.update_tag(tag, values)
 

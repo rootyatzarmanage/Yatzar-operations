@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { linkedinHref } from "@/utils/linkedin";
+import TagBadge from "@/components/common/TagBadge";
 
 export type ViewItem = { label: string; value: string; link?: boolean };
 export type ViewBlock = { title: string; subtitle?: string; items: ViewItem[] };
@@ -10,6 +11,7 @@ type Props = {
   name: string;
   subtitle: string;
   badge?: string;
+  tagBadge?: { name: string; color: string };
   imageUrl?: string;
   blocks: ViewBlock[];
   actions?: ReactNode;
@@ -35,6 +37,7 @@ export default function RecordView({
   name,
   subtitle,
   badge,
+  tagBadge,
   imageUrl,
   blocks,
   actions,
@@ -77,10 +80,17 @@ export default function RecordView({
             {name || `Unnamed ${singular.toLowerCase()}`}
           </h2>
           <p className="mt-1 text-sm break-words text-gray-500 dark:text-gray-400">{subtitle}</p>
-          {badge && (
-            <span className="mt-2 inline-block rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-700 dark:bg-white/10 dark:text-gray-300">
-              {badge}
-            </span>
+          {(badge || tagBadge) && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {badge && (
+                <span className="inline-block rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-700 dark:bg-white/10 dark:text-gray-300">
+                  {badge}
+                </span>
+              )}
+              {tagBadge && (
+                <TagBadge name={tagBadge.name} color={tagBadge.color} />
+              )}
+            </div>
           )}
         </div>
       </section>

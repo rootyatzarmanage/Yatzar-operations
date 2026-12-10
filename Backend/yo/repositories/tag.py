@@ -31,10 +31,18 @@ class TagRepository(BaseRepository[Tag]):
         result = await self.session.execute(query)
         return result.scalar_one_or_none()
 
-    async def create_tag(self,name: str,status: int,user_id: uuid.UUID, workspace_id: uuid.UUID) -> Tag:
+    async def create_tag(
+        self,
+        name: str,
+        color: str,
+        status: int,
+        user_id: uuid.UUID,
+        workspace_id: uuid.UUID,
+    ) -> Tag:
         tag = Tag(
             workspace_id=workspace_id,
             name=name.strip(),
+            color=color,
             status=status,
             created_by=user_id,
         )

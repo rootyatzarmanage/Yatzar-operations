@@ -29,6 +29,7 @@ import SpreadsheetBulkImport, {
 import type { EmbedProps } from "@/components/records/embed";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
+import TagBadge from "@/components/common/TagBadge";
 import { FilterMenu, SortableTableHeader, type FilterField, type FilterOption } from "@/components/common/DataTableControls";
 import { getEmployeeWorkspaceIds } from "@/utils/workspaceAccess";
 import { validatePhoneCountryCode, validateLinkedInUrl } from "@/utils/linkedin";
@@ -1130,6 +1131,8 @@ const handleBulkTag = async () => {
     if (canCreate) openAddForm();
   }, [embed, canCreate]);
 
+  const assignedTag = tags.find((tag) => tag.id === formValues.tagId);
+
   return (
     <>
       {!embed && (
@@ -1325,11 +1328,10 @@ const handleBulkTag = async () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                {paginatedContacts.map(({ contact, workspaceIds }) => (
-                  <tr
-                    key={contact.id}
-                    className="transition hover:bg-gray-50 dark:hover:bg-white/2"
-                  >
+                {paginatedContacts.map(({ contact, workspaceIds }) => {
+                  const tag = tags.find((item) => item.id === contact.tagId);
+                  return (
+                  <tr key={contact.id} className="transition hover:bg-gray-50 dark:hover:bg-white/2">
                     {(canDelete || canUpdate) && <td className="px-5 py-4">
                       <input
                         type="checkbox"
@@ -1340,7 +1342,10 @@ const handleBulkTag = async () => {
                       />
                     </td>}
                     <td className="px-3 py-4 text-sm font-medium text-gray-800 sm:px-5 dark:text-white/90">
-                      {contactName(contact)}
+                      <div className="flex flex-col items-start gap-1">
+                        <span>{contactName(contact)}</span>
+                        {tag && <TagBadge name={tag.name} color={tag.color} size="sm" />}
+                      </div>
                     </td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
                       {contact.email || "—"}
@@ -1446,7 +1451,8 @@ const handleBulkTag = async () => {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
           </table>
         </div>
@@ -1547,6 +1553,7 @@ const handleBulkTag = async () => {
           name={`${formValues.firstName} ${formValues.lastName}`.trim()}
           subtitle={`${formValues.email || "—"}  |  ${[formValues.phoneCountryCode, formValues.phone].filter(Boolean).join(" ") || "—"}`}
           badge={workspaceNames.get(formValues.workspace) ?? ""}
+          tagBadge={assignedTag ? { name: assignedTag.name, color: assignedTag.color } : undefined}
           imageUrl={photoPreview || undefined}
           onBack={closeForm}
           onEdit={canUpdate ? () => setViewing(false) : undefined}
