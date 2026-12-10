@@ -7,6 +7,17 @@ export type EmailNotificationSettings = {
   summary_template: string;
 };
 
+export type RecipientLists = { to_emails: string[]; cc_emails: string[] };
+export type ActivityNotificationRecipients = { calls: RecipientLists; meetings: RecipientLists; tasks: RecipientLists };
+export function getActivityNotificationRecipients() {
+  return request<ActivityNotificationRecipients>("/control-panel/activity-notification-recipients");
+}
+export function saveActivityNotificationRecipients(recipients: ActivityNotificationRecipients) {
+  return request<ActivityNotificationRecipients>("/control-panel/activity-notification-recipients", {
+    method: "PUT", body: JSON.stringify(recipients),
+  });
+}
+
 export type ActivityMailSetting = { activity_type: "calls" | "meetings"; enabled: boolean; lead_minutes: number; at_time_enabled: boolean; subject: string; template: string };
 export type TaskMailSetting = { activity_type: "tasks"; enabled: boolean; popup_lead_minutes: number; subject: string; template: string };
 export type ActivityMailSettings = { calls: ActivityMailSetting; meetings: ActivityMailSetting; tasks: TaskMailSetting };

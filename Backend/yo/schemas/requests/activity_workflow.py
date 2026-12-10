@@ -1,4 +1,5 @@
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import EmailStr
 
 
 class ActivityMailSettingRequest(BaseModel):
@@ -23,6 +24,33 @@ class ActivityMailSettingsRequest(BaseModel):
     calls: ActivityMailSettingRequest
     meetings: ActivityMailSettingRequest
     tasks: TaskMailSettingRequest
+
+
+class ActivityRecipientListsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    to_emails: list[EmailStr]
+    cc_emails: list[EmailStr]
+
+    @field_validator("to_emails", "cc_emails")
+    @classmethod
+    def normalize_unique_emails(cls, values):
+        normalized = [str(value).strip().lower() for value in values]
+        if len(normalized) != len(set(normalized)):
+            raise ValueError("Email addresses must be unique within each list.")
+        return normalized
+
+    @model_validator(mode="after")
+    def no_to_cc_overlap(self):
+        if set(self.to_emails) & set(self.cc_emails):
+            raise ValueError("An email address cannot be both To and Cc.")
+        return self
+
+
+class ActivityNotificationRecipientsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    calls: ActivityRecipientListsRequest
+    meetings: ActivityRecipientListsRequest
+    tasks: ActivityRecipientListsRequest
 
 
 class TaskAssigneeUpdateRequest(BaseModel):

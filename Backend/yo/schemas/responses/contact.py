@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class PurchasedProductResponse(BaseModel):
@@ -34,8 +34,18 @@ class ContactResponse(BaseModel):
     date_of_birth: date | None = None
     lead_source: str | None = None
     lead_priority: str | None = None
+    lead_status: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
     department: str | None = None
     tag_id: UUID | None = None
+    tag_ids: list[UUID] = Field(default_factory=list)
+    website: str | None = None
+    industry: str | None = None
+    employee_count: int | None = None
+    annual_revenue: str | None = None
+    skype_id: str | None = None
+    twitter: str | None = None
     mailing_country: str | None = None
     mailing_state: str | None = None
     mailing_city: str | None = None

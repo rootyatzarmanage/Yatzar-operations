@@ -33,6 +33,7 @@ import { FilterMenu, SortableTableHeader, type FilterField, type FilterOption } 
 import { getEmployeeWorkspaceIds } from "@/utils/workspaceAccess";
 import { validatePhoneCountryCode, validateLinkedInUrl } from "@/utils/linkedin";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
+import SearchableTagPicker from "@/components/records/SearchableTagPicker";
 import { ChevronDown, FileText, Plus, Search, Zap } from "lucide-react";
 import {
   useCallback,
@@ -69,6 +70,7 @@ const emptyForm: ContactFields = {
   department: "",
   leadSource: "",
   tagId: "",
+  tagIds: "[]",
   addressLine1: "",
   addressLine2: "",
   city: "",
@@ -121,7 +123,7 @@ const contactFieldLimits: Partial<Record<StringFieldKey, { maxLength?: number; m
 };
 const maxContactPhotoSize = 5 * 1024 * 1024;
 const contactBulkImportFields: SpreadsheetImportField[] = [
-  { key: "firstName", label: "First name", required: true },
+  { key: "firstName", label: "First name" },
   { key: "lastName", label: "Last name" },
   { key: "company", label: "Company" },
   { key: "email", label: "Email", type: "email" },
@@ -138,7 +140,7 @@ const contactBulkImportFields: SpreadsheetImportField[] = [
   { key: "dateOfBirth", label: "Date of birth", type: "date" },
   { key: "department", label: "Department" },
   { key: "leadSource", label: "Lead source" },
-  { key: "tagName", label: "Tag name" },
+  { key: "tagName", label: "Tag names (comma separated)" },
   { key: "emailOptOut", label: "Email opt out", type: "checkbox" },
   { key: "addressLine1", label: "Mailing building" },
   { key: "addressLine2", label: "Mailing street" },
@@ -215,6 +217,7 @@ function fromApiContact(contact: Contact): LocalContact {
     department: contact.department ?? "",
     leadSource: contact.lead_source ?? "",
     tagId: contact.tag_id ?? "",
+    tagIds: JSON.stringify(contact.tag_ids?.length ? contact.tag_ids : contact.tag_id ? [contact.tag_id] : []),
     addressLine1: contact.mailing_building ?? "",
     addressLine2: contact.mailing_street ?? "",
     city: contact.mailing_city ?? "",
@@ -250,7 +253,7 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const [, setLeadSourcesLoading] = useState(true);
   const [, setLeadSourcesError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
-  const [filterValues, setFilterValues] = useState({ leadSource: "", department: "", workspace: "", owner: "" });
+  const [filterValues, setFilterValues] = useState({ leadSource: "", department: "", workspace: "", owner: "", tag: "" });
   const [sortState, setSortState] = useState<{ key: ContactSortKey; direction: "asc" | "desc" } | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkTagId, setBulkTagId] = useState("");
@@ -426,7 +429,8 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       (!filterValues.leadSource || contact.leadSource === filterValues.leadSource) &&
       (!filterValues.department || contact.department === filterValues.department) &&
       (!filterValues.workspace || workspaceIds.includes(filterValues.workspace)) &&
-      (!filterValues.owner || contact.contactOwner === filterValues.owner),
+      (!filterValues.owner || contact.contactOwner === filterValues.owner) &&
+      (!filterValues.tag || (() => { try { const ids: unknown = JSON.parse(contact.tagIds || "[]"); return Array.isArray(ids) && ids.includes(filterValues.tag); } catch { return contact.tagId === filterValues.tag; } })()),
     );
     if (!sortState) return matches;
     const direction = sortState.direction === "asc" ? 1 : -1;
@@ -449,6 +453,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
     { id: "department", label: "Department", value: filterValues.department, options: filterOptions(contacts.map((contact) => contact.department)) },
     { id: "workspace", label: "Workspace", value: filterValues.workspace, options: availableWorkspaces.map((workspace) => ({ value: workspace.id, label: workspace.name })) },
     { id: "owner", label: "Contact owner", value: filterValues.owner, options: workspaceMembers.map((member) => ({ value: member.id, label: member.name })) },
+    { id: "tag", label: "Tag", value: filterValues.tag, options: tags.filter((tag) => tag.status === 1).map((tag) => ({ value: tag.id, label: tag.name })) },
   ];
   const toggleContactSort = (key: ContactSortKey) => {
     setSortState((current) => ({ key, direction: current?.key === key && current.direction === "asc" ? "desc" : "asc" }));
@@ -545,6 +550,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
           firstName: row.firstName,
           email: row.email,
           tagId: row.tagId,
+          tagIds: JSON.stringify(row.tagId ? [row.tagId] : []),
           workspace: currentWorkspace.id,
         }));
         createdContacts.push(fromApiContact(created));
@@ -594,6 +600,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       department: contact.department,
       leadSource: contact.leadSource,
       tagId: contact.tagId,
+      tagIds: contact.tagIds,
       addressLine1: contact.addressLine1,
       addressLine2: contact.addressLine2,
       city: contact.city,
@@ -657,6 +664,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       department: contact.department,
       leadSource: contact.leadSource,
       tagId: contact.tagId,
+      tagIds: contact.tagIds,
       addressLine1: contact.addressLine1,
       addressLine2: contact.addressLine2,
       city: contact.city,
@@ -726,10 +734,33 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
     setFormError("");
   };
 
-  const saveContact = async (): Promise<LocalContact | null> => {
+  const readContactFormValues = (): ContactFields => {
+    const form = document.getElementById("contact-form");
+    if (!(form instanceof HTMLFormElement)) return formValues;
+
+    const submittedValues = { ...formValues };
+    for (const key of Object.keys(emptyForm) as FieldKey[]) {
+      const control = form.elements.namedItem(key);
+      if (control instanceof HTMLInputElement && key === "emailOptOut") {
+        submittedValues.emailOptOut = control.checked;
+      } else if (
+        control instanceof HTMLInputElement ||
+        control instanceof HTMLSelectElement ||
+        control instanceof HTMLTextAreaElement
+      ) {
+        Object.assign(submittedValues, { [key]: control.value });
+      }
+    }
+    return submittedValues;
+  };
+
+  const saveContact = async (
+    values: ContactFields = readContactFormValues(),
+  ): Promise<LocalContact | null> => {
+    setFormValues(values);
     const lengthErrors: FieldErrors = {};
     for (const field of Object.keys(contactFieldLimits) as StringFieldKey[]) {
-      const error = contactFieldError(field, formValues[field]);
+      const error = contactFieldError(field, values[field]);
       if (error) lengthErrors[field] = error;
     }
     setFormErrors(lengthErrors);
@@ -741,13 +772,13 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       if (editingId) {
   const targets = currentWorkspace ? [currentWorkspace.id] : workspaceIds;
   // keep the contact's own workspace if still selected, else use the first selected
-  const primary = targets.includes(formValues.workspace)
-    ? formValues.workspace
+  const primary = targets.includes(values.workspace)
+    ? values.workspace
     : (targets[0] ?? "");
 
   const response = await updateContact(
     editingId,
-    toContactPayload({ ...formValues, workspace: primary }),
+    toContactPayload({ ...values, workspace: primary }),
   );
   const updated = fromApiContact(response);
   saved = updated;
@@ -756,7 +787,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const extras: LocalContact[] = [];
   for (const wsId of targets.filter((id) => id !== primary)) {
     const copy = await createContact(
-      toContactPayload({ ...formValues, workspace: wsId }),
+      toContactPayload({ ...values, workspace: wsId }),
     );
     extras.push(fromApiContact(copy));
   }
@@ -773,12 +804,12 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   );
       } else {
         const targets = currentWorkspace ? [currentWorkspace.id] : workspaceIds;
-        const primary = targets.includes(formValues.workspace)
-          ? formValues.workspace
+        const primary = targets.includes(values.workspace)
+          ? values.workspace
           : (targets[0] ?? "");
         const created = fromApiContact(
           await createContact(
-            toContactPayload({ ...formValues, workspace: primary }),
+            toContactPayload({ ...values, workspace: primary }),
           ),
         );
         saved = created;
@@ -786,7 +817,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
         const extras: LocalContact[] = [];
         for (const workspaceId of targets.filter((id) => id !== primary)) {
           const copy = await createContact(
-            toContactPayload({ ...formValues, workspace: workspaceId }),
+            toContactPayload({ ...values, workspace: workspaceId }),
           );
           extras.push(fromApiContact(copy));
         }
@@ -998,6 +1029,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       </label>
       <input
         id={`contact-${field}`}
+        name={field}
         type={options.type ?? "text"}
         inputMode={options.inputMode}
         placeholder={options.placeholder}
@@ -1031,7 +1063,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const renderAddressFields = (otherAddress = false) => {
     const prefix = otherAddress ? "other" : "";
     const field = (name: string) =>
-      `${prefix}${name}` as StringFieldKey;
+      `${prefix}${prefix ? name : name[0].toLowerCase() + name.slice(1)}` as StringFieldKey;
     return (
       <div className="grid gap-5 md:grid-cols-2">
         {renderInput(field("AddressLine1"), "Flat / House no. / Building", {
@@ -1112,7 +1144,12 @@ const handleBulkTag = async () => {
   setIsSaving(true);
   setPageError("");
   try {
-    await Promise.all(ids.map((id) => updateContact(id, { tag_id: bulkTagId })));
+    await Promise.all(ids.map((id) => {
+      const contact = contacts.find((item) => item.id === id);
+      let tagIds: string[] = [];
+      try { const parsed: unknown = JSON.parse(contact?.tagIds || "[]"); if (Array.isArray(parsed)) tagIds = parsed.filter((tagId): tagId is string => typeof tagId === "string"); } catch { if (contact?.tagId) tagIds = [contact.tagId]; }
+      return updateContact(id, { tag_ids: [...new Set([...tagIds, bulkTagId])], tag_id: tagIds[0] ?? bulkTagId });
+    }));
     const refreshed = (await listContacts()).map(fromApiContact).filter((contact) => !currentWorkspace || contact.workspace === currentWorkspace.id);
     setContacts(refreshed);
     setSelectedIds([]);
@@ -1129,6 +1166,8 @@ const handleBulkTag = async () => {
     embedInit.current = true;
     if (canCreate) openAddForm();
   }, [embed, canCreate]);
+
+  const assignedTag = tags.find((tag) => tag.id === formValues.tagId);
 
   return (
     <>
@@ -1265,7 +1304,7 @@ const handleBulkTag = async () => {
                 setPage(1);
               }}
               onClear={() => {
-                setFilterValues({ leadSource: "", department: "", workspace: "", owner: "" });
+                setFilterValues({ leadSource: "", department: "", workspace: "", owner: "", tag: "" });
                 setPage(1);
               }}
             />
@@ -1279,7 +1318,7 @@ const handleBulkTag = async () => {
     </span>
 
     <div className="flex items-center gap-2">
-      {canUpdate && <><select value={bulkTagId} onChange={(event) => setBulkTagId(event.target.value)} className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm dark:border-gray-700 dark:bg-gray-dark"><option value="">Select tag</option>{tags.filter((tag) => tag.status === 1).map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select><button type="button" disabled={isSaving || !bulkTagId} onClick={() => void handleBulkTag()} className="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white disabled:opacity-50">Assign tag</button></>}
+      {canUpdate && <><div className="w-48"><SearchableTagPicker options={tags.filter((tag) => tag.status === 1).map((tag) => ({ id: tag.id, name: tag.name }))} value={bulkTagId ? [bulkTagId] : []} onChange={(ids) => setBulkTagId(ids[0] ?? "")} /></div><button type="button" disabled={isSaving || !bulkTagId} onClick={() => void handleBulkTag()} className="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white disabled:opacity-50">Assign tag</button></>}
       {canDelete && <button
         type="button"
         onClick={clearSelection}
@@ -1325,11 +1364,9 @@ const handleBulkTag = async () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                {paginatedContacts.map(({ contact, workspaceIds }) => (
-                  <tr
-                    key={contact.id}
-                    className="transition hover:bg-gray-50 dark:hover:bg-white/2"
-                  >
+                {paginatedContacts.map(({ contact, workspaceIds }) => {
+                  return (
+                  <tr key={contact.id} className="transition hover:bg-gray-50 dark:hover:bg-white/2">
                     {(canDelete || canUpdate) && <td className="px-5 py-4">
                       <input
                         type="checkbox"
@@ -1340,7 +1377,9 @@ const handleBulkTag = async () => {
                       />
                     </td>}
                     <td className="px-3 py-4 text-sm font-medium text-gray-800 sm:px-5 dark:text-white/90">
-                      {contactName(contact)}
+                      <div className="flex flex-col items-start gap-1">
+                        <span>{contactName(contact)}</span>
+                      </div>
                     </td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
                       {contact.email || "—"}
@@ -1446,7 +1485,8 @@ const handleBulkTag = async () => {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
           </table>
         </div>
@@ -1547,6 +1587,7 @@ const handleBulkTag = async () => {
           name={`${formValues.firstName} ${formValues.lastName}`.trim()}
           subtitle={`${formValues.email || "—"}  |  ${[formValues.phoneCountryCode, formValues.phone].filter(Boolean).join(" ") || "—"}`}
           badge={workspaceNames.get(formValues.workspace) ?? ""}
+          tagBadge={assignedTag ? { name: assignedTag.name, color: assignedTag.color } : undefined}
           imageUrl={photoPreview || undefined}
           onBack={closeForm}
           onEdit={canUpdate ? () => setViewing(false) : undefined}
@@ -1605,7 +1646,7 @@ const handleBulkTag = async () => {
             aria-labelledby="contact-form-title"
             className="flex w-full flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark"
           >
-            <div className="flex flex-col gap-4 border-b border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 dark:border-gray-800">
+            <div className="sticky top-16 z-30 flex flex-col gap-4 border-b border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 xl:top-[76px] dark:border-gray-800 dark:bg-gray-dark">
               <div>
                 <h3
                   id="contact-form-title"
@@ -1616,6 +1657,7 @@ const handleBulkTag = async () => {
                 <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
                   Contact details are managed by the backend.
                 </p>
+                {formError && <p role="alert" className="mt-2 text-sm text-red-600">{formError}</p>}
               </div>
               <div className="flex items-center gap-2">
                 <button type="button" onClick={closeForm} disabled={isSaving} className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5">
@@ -1746,7 +1788,7 @@ const handleBulkTag = async () => {
                       <label htmlFor="contact-leadSource" className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
                         Lead source
                       </label>
-                      <select id="contact-leadSource" value={formValues.leadSource} onChange={(event) => updateField("leadSource", event.target.value)} className={inputClass}>
+                      <select id="contact-leadSource" name="leadSource" value={formValues.leadSource} onChange={(event) => updateField("leadSource", event.target.value)} className={inputClass}>
                         <option value="">-None-</option>
                         {[...new Set([...leadSources, formValues.leadSource])].filter(Boolean).map((source) => <option key={source} value={source}>{source}</option>)}
                       </select>
@@ -1756,10 +1798,7 @@ const handleBulkTag = async () => {
                       <label htmlFor="contact-tag" className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
                         Tag
                       </label>
-                      <select id="contact-tag" value={formValues.tagId} onChange={(event) => updateField("tagId", event.target.value)} className={inputClass}>
-                        <option value="">-None-</option>
-                        {tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
-                      </select>
+                      <SearchableTagPicker options={tags.filter((tag) => tag.status === 1).map((tag) => ({ id: tag.id, name: tag.name }))} value={(() => { try { const parsed: unknown = JSON.parse(formValues.tagIds || "[]"); return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []; } catch { return formValues.tagId ? [formValues.tagId] : []; } })()} multiple onChange={(ids) => { updateField("tagIds", JSON.stringify(ids)); updateField("tagId", ids[0] ?? ""); }} />
                     </div>
                     {renderInput("firstName", "First Name", {
                       placeholder: "Enter first name",
@@ -1795,7 +1834,7 @@ const handleBulkTag = async () => {
                     {renderInput("mobile", "Mobile", { type: "tel", inputMode: "tel", placeholder: "Enter mobile number" })}
                     {renderInput("dateOfBirth", "Date of birth", { type: "date" })}
                     <label className="flex items-center gap-2 self-end pb-2 text-xs text-gray-600 dark:text-gray-300">
-                      <input type="checkbox" checked={formValues.emailOptOut} onChange={(event) => updateField("emailOptOut", event.target.checked)} className="size-4 rounded accent-brand-500" />
+                      <input type="checkbox" name="emailOptOut" checked={formValues.emailOptOut} onChange={(event) => updateField("emailOptOut", event.target.checked)} className="size-4 rounded accent-brand-500" />
                       Email opt out
                     </label>
                   </div>
@@ -1836,17 +1875,12 @@ const handleBulkTag = async () => {
                   {renderSectionTitle("Description")}
                   <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">Notes about this contact.</p>
                   <label htmlFor="contact-description" className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Description</label>
-                  <textarea id="contact-description" value={formValues.description} onChange={(event) => updateField("description", event.target.value)} placeholder="Add notes about this contact" rows={4} className={inputClass} />
+                  <textarea id="contact-description" name="description" value={formValues.description} onChange={(event) => updateField("description", event.target.value)} placeholder="Add notes about this contact" rows={4} className={inputClass} />
                 </section>
 
-                {formError && (
-                  <p role="alert" className="text-sm text-red-600">
-                    {formError}
-                  </p>
-                )}
               </div>
 
-              <div className="hidden flex-col-reverse gap-2 border-t border-gray-200 p-4 sm:flex-row sm:justify-end sm:p-5 dark:border-gray-800">
+              <div className="flex flex-col-reverse gap-2 border-t border-gray-200 bg-white p-4 sm:flex-row sm:justify-end sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
                 <button
                   type="button"
                   onClick={closeForm}

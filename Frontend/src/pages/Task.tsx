@@ -21,7 +21,8 @@ type TaskPriority = "High" | "Normal" | "Low";
 type ContactMode = "name" | "tag";
 type ParticipantType = "contact" | "lead" | "customer";
 type ParticipantFilter = ParticipantType | "untagged";
-type Participant = { id: string; type: ParticipantType; name: string; email: string; tagId: string | null };
+type Participant = { id: string; type: ParticipantType; name: string; email: string; tagId: string | null; tagIds: string[] };
+const parseContactTags = (value: string, primary = ""): string[] => { try { const parsed: unknown = JSON.parse(value || "[]"); return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []; } catch { return primary ? [primary] : []; } };
 type CompletedTaskSortKey = "subject" | "dueDate" | "status" | "priority" | "relatedTo" | "contactName" | "taskOwner" | "assignedTo" | "completedBy";
 
 const participantSourceLabels: Record<ParticipantType, string> = {
@@ -334,6 +335,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
       name: contactFullName(contact) || contact.email || "Unnamed",
       email: contact.email ?? "",
       tagId: contact.tag_id,
+      tagIds: contact.tag_ids?.length ? contact.tag_ids : contact.tag_id ? [contact.tag_id] : [],
     })),
     ...leads.map((lead) => ({
       id: lead.id,
@@ -341,6 +343,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
       name: `${lead.firstName ?? ""} ${lead.lastName ?? ""}`.trim() || String(lead.email ?? "") || "Unnamed",
       email: String(lead.email ?? ""),
       tagId: lead.tagId || null,
+      tagIds: parseContactTags(lead.tagIds, lead.tagId),
     })),
     ...customers.map((customer) => ({
       id: customer.id,
@@ -348,6 +351,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
       name: `${customer.firstName ?? ""} ${customer.lastName ?? ""}`.trim() || String(customer.email ?? "") || "Unnamed",
       email: String(customer.email ?? ""),
       tagId: customer.tagId || null,
+      tagIds: parseContactTags(customer.tagIds, customer.tagId),
     })),
   ], [contacts, leads, customers]);
 
@@ -713,7 +717,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
     );
 
   const pickerItems = participants.filter((person) =>
-    pickerSource === "untagged" ? !person.tagId : person.type === pickerSource,
+    pickerSource === "untagged" ? person.tagIds.length === 0 : person.type === pickerSource,
   );
   const visiblePickerItems = pickerItems.filter((item) => {
     const query = pickerSearch.trim().toLowerCase();

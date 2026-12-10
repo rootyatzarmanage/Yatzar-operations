@@ -14,11 +14,67 @@ from yo.models.control_panel import (
     EmailNotificationSettings,
     utcnow,
 )
+from yo.models.activity_notification_recipient import ActivityNotificationRecipient
 from yo.schemas.requests.control_panel import EmailNotificationSettingsRequest
-from yo.schemas.requests.activity_workflow import ActivityMailSettingsRequest
-from yo.schemas.responses.activity_workflow import ActivityMailSettingsResponse, ActivityMailSettingResponse, TaskMailSettingResponse
+from yo.schemas.requests.activity_workflow import ActivityMailSettingsRequest, ActivityNotificationRecipientsRequest
+from yo.schemas.responses.activity_workflow import ActivityMailSettingsResponse, ActivityMailSettingResponse, TaskMailSettingResponse, ActivityNotificationRecipientsResponse, ActivityRecipientListsResponse
 
 router = APIRouter(prefix="/control-panel", tags=["Control Panel"])
+
+
+@router.get("/activity-notification-recipients", response_model=SuccessResponse[ActivityNotificationRecipientsResponse])
+async def get_activity_notification_recipients(session: DatabaseSession, current_user: CurrentUser):
+    require_super_admin(current_user)
+    rows = list(await session.scalars(select(ActivityNotificationRecipient).where(
+        ActivityNotificationRecipient.deleted_at.is_(None),
+    ).order_by(ActivityNotificationRecipient.activity_type, ActivityNotificationRecipient.recipient_type, ActivityNotificationRecipient.email)))
+    result = {}
+    for activity_type in ("calls", "meetings", "tasks"):
+        activity_rows = [row for row in rows if row.activity_type == activity_type]
+        result[activity_type] = ActivityRecipientListsResponse(
+            to_emails=[row.email for row in activity_rows if row.recipient_type == "to"],
+            cc_emails=[row.email for row in activity_rows if row.recipient_type == "cc"],
+        )
+    return SuccessResponse(data=ActivityNotificationRecipientsResponse(**result))
+
+
+@router.put("/activity-notification-recipients", response_model=SuccessResponse[ActivityNotificationRecipientsResponse])
+async def save_activity_notification_recipients(
+    payload: ActivityNotificationRecipientsRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    rows = list(await session.scalars(select(ActivityNotificationRecipient).with_for_update()))
+    existing = {(row.activity_type, row.recipient_type, row.email): row for row in rows}
+    requested = set()
+    for activity_type, recipient_lists in payload.model_dump().items():
+        for recipient_type, field in (("to", "to_emails"), ("cc", "cc_emails")):
+            requested.update((activity_type, recipient_type, email) for email in recipient_lists[field])
+    now = utcnow()
+    for key in requested:
+        row = existing.get(key)
+        if row is None:
+            row = ActivityNotificationRecipient(
+                activity_type=key[0], recipient_type=key[1], email=key[2],
+                created_at=now, updated_at=now,
+                created_by=current_user.id, updated_by=current_user.id,
+            )
+            session.add(row)
+        else:
+            row.deleted_at = None
+            row.deleted_by = None
+            row.updated_at = now
+            row.updated_by = current_user.id
+    for key, row in existing.items():
+        if key not in requested and row.deleted_at is None:
+            row.deleted_at = now
+            row.deleted_by = current_user.id
+            row.updated_at = now
+            row.updated_by = current_user.id
+    await session.flush()
+    await notify_mail_worker(session)
+    return await get_activity_notification_recipients(session, current_user)
 
 LEGACY_ACTIVITY_TEMPLATES = {
     '<h2>{title}</h2><p>{when}</p><p>{details}</p>',

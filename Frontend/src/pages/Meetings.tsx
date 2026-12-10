@@ -23,11 +23,13 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
+import SearchableTagPicker from "@/components/records/SearchableTagPicker";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { Eye, X } from "lucide-react";
 import { beginTeamsConnection, createTeamsMeetingDraft, disconnectTeams, getTeamsConnection, type TeamsConnectionStatus } from "@/api/meetingProviders";
 
 type ParticipantType = "contact" | "lead" | "customer" | "team";
+const parseContactTags = (value: string, primary = ""): string[] => { try { const parsed: unknown = JSON.parse(value || "[]"); return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []; } catch { return primary ? [primary] : []; } };
 type MeetingSortKey = "title" | "from" | "to" | "platform" | "venue" | "contactName" | "relatedTo" | "assignedTo";
 
 type Person = {
@@ -36,6 +38,7 @@ type Person = {
   name: string;
   email: string;
   tagId?: string | null;
+  tagIds?: string[];
 };
 
 type Meeting = {
@@ -291,6 +294,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
             "Unnamed",
           email: c.email ?? "",
           tagId: c.tag_id,
+          tagIds: c.tag_ids?.length ? c.tag_ids : c.tag_id ? [c.tag_id] : [],
         })),
       ...leads.map<Person>((r) => ({
           key: `lead:${r.id}`,
@@ -301,6 +305,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
             "Unnamed",
           email: String(r.email ?? ""),
           tagId: String(r.tagId ?? "") || null,
+          tagIds: parseContactTags(r.tagIds, r.tagId),
         })),
       ...customers.map<Person>((r) => ({
           key: `customer:${r.id}`,
@@ -311,6 +316,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
             "Unnamed",
           email: String(r.email ?? ""),
           tagId: String(r.tagId ?? "") || null,
+          tagIds: parseContactTags(r.tagIds, r.tagId),
         })),
       ...workspaceMembers.map<Person>((member) => ({
         key: `team:${member.id}`,
@@ -528,8 +534,8 @@ export default function Meetings({ embed }: EmbedProps = {}) {
     return people.filter(
       (p) =>
         (pickerMode === "tags"
-          ? p.type !== "team" && Boolean(pickerTagId) && p.tagId === pickerTagId
-          : pickerMode === "untagged" ? p.type !== "team" && !p.tagId
+          ? p.type !== "team" && Boolean(pickerTagId) && (p.tagIds?.includes(pickerTagId) ?? p.tagId === pickerTagId)
+          : pickerMode === "untagged" ? p.type !== "team" && !(p.tagIds?.length || p.tagId)
           : pickerMode === "teams" ? p.type === "team" : p.type === pickerSource && p.type !== "team") &&
         (!q ||
           p.name.toLowerCase().includes(q) ||
@@ -1322,7 +1328,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                 </select>
                 {pickerMode === "engagement" ? <select value={pickerSource} onChange={(event) => setPickerSource(event.target.value as ParticipantType)} className={`${inputClass} !w-40`}>
                   {(Object.keys(sourceLabels) as ParticipantType[]).filter((type) => type !== "team").map((type) => <option key={type} value={type}>{sourceLabels[type]}</option>)}
-                </select> : pickerMode === "tags" ? <select value={pickerTagId} onChange={(event) => setPickerTagId(event.target.value)} className={`${inputClass} !w-48`}><option value="">Select tag</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select> : pickerMode === "teams" ? <div className={`${inputClass} !w-48 flex items-center`}>Workspace members</div> : null}
+                </select> : pickerMode === "tags" ? <div className="w-48"><SearchableTagPicker options={tags.filter((tag) => tag.status === 1).map((tag) => ({ id: tag.id, name: tag.name }))} value={pickerTagId ? [pickerTagId] : []} onChange={(ids) => setPickerTagId(ids[0] ?? "")} label="tag" /></div> : pickerMode === "teams" ? <div className={`${inputClass} !w-48 flex items-center`}>Workspace members</div> : null}
                 <input
                   value={pickerSearch}
                   onChange={(e) => setPickerSearch(e.target.value)}

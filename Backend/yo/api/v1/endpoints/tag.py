@@ -2,6 +2,7 @@ import logging
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
+from sqlalchemy.exc import IntegrityError
 
 from yo.core.database import DatabaseSession
 from yo.core.schemas.responses import SuccessResponse
@@ -19,6 +20,15 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/tags", tags=["Tags"])
 
 
+def _is_tag_unique_conflict(error: IntegrityError) -> bool:
+    original = error.orig
+    diagnostic = getattr(original, "diag", None)
+    constraint_name = getattr(diagnostic, "constraint_name", None) or getattr(
+        original, "constraint_name", None
+    )
+    return constraint_name in {"uq_tags_workspace_name", "uq_tags_workspace_color"}
+
+
 @router.post("", response_model=SuccessResponse[TagResponse],status_code=status.HTTP_201_CREATED)
 async def create_tag(payload: TagCreateRequest,session: DatabaseSession,current_user: CurrentUser):
     await RoleService(session).check_permission(current_user, "tags", "create")
@@ -33,6 +43,11 @@ async def create_tag(payload: TagCreateRequest,session: DatabaseSession,current_
         )
     except AppException:
         raise
+    except IntegrityError as error:
+        if _is_tag_unique_conflict(error):
+            raise AppException("Tag name or color already exists in this workspace.", 409) from error
+        logger.exception("Failed to create tag")
+        raise HTTPException(500, "Failed to create tag.") from error
     except Exception:
         logger.exception("Failed to create tag")
         raise HTTPException(500, "Failed to create tag.")
@@ -90,6 +105,11 @@ async def update_tag(tag_id: UUID,payload: TagUpdateRequest,session: DatabaseSes
         )
     except AppException:
         raise
+    except IntegrityError as error:
+        if _is_tag_unique_conflict(error):
+            raise AppException("Tag name or color already exists in this workspace.", 409) from error
+        logger.exception("Failed to update tag")
+        raise HTTPException(500, "Failed to update tag.") from error
     except Exception:
         logger.exception("Failed to update tag")
         raise HTTPException(500, "Failed to update tag.")

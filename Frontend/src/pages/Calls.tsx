@@ -250,7 +250,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
   const callForQuery = callForSearch.trim().toLowerCase();
   const callForPeople = contacts.filter((person) => {
     const matchesFilter = callForFilter === "untagged"
-      ? !person.tag_id
+      ? !(person.tag_ids?.length || person.tag_id)
       : callForFilter === "all" || person.stage === callForFilter;
     return matchesFilter && `${contactFullName(person)} ${person.email ?? ""}`.toLowerCase().includes(callForQuery);
   });

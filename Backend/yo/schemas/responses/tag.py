@@ -10,6 +10,7 @@ class TagResponse(BaseModel):
     id: UUID
     workspace_id: UUID | None = None
     name: str
+    color: str
     status: int
     created_at: datetime
     deleted_at: datetime | None = None
