@@ -35,6 +35,7 @@ import { validatePhoneCountryCode, validateLinkedInUrl } from "@/utils/linkedin"
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import SearchableTagPicker from "@/components/records/SearchableTagPicker";
 import TagBadge from "@/components/common/TagBadge";
+import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
 import ManageColumns, { usePersistentVisibleColumns } from "@/components/common/ManageColumns";
 import { ChevronDown, FileText, Plus, Search, Zap } from "lucide-react";
 import {
@@ -46,7 +47,7 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
 
 const emptyForm: ContactFields = {
@@ -264,6 +265,7 @@ function fromApiContact(contact: Contact): LocalContact {
 export default function Contacts({ embed }: EmbedProps = {}) {
   const location = useLocation();
   const navigate = useNavigate();
+  const { recordId, recordAction } = useParams<{ recordId?: string; recordAction?: string }>();
   const { user } = useAuth();
   const canCreate = hasPermission(user, "Contacts", "create");
   const canUpdate = hasPermission(user, "Contacts", "update");
@@ -280,6 +282,7 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const [, setLeadSourcesLoading] = useState(true);
   const [, setLeadSourcesError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
+  const [displayMode, setDisplayMode] = useState<"list" | "chart">("list");
   const [filterValues, setFilterValues] = useState<{ leadSource: string; department: string; workspace: string; owner: string; tag: string[] }>({ leadSource: "", department: "", workspace: "", owner: "", tag: [] });
   const [sortState, setSortState] = useState<{ key: ContactSortKey; direction: "asc" | "desc" } | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -718,6 +721,21 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
     setViewing(true);
   };
 
+  const handledRouteContact = useRef<string | null>(null);
+  useEffect(() => {
+    if (!recordId) {
+      handledRouteContact.current = null;
+      return;
+    }
+    const routeKey = `${recordId}:${recordAction ?? "view"}`;
+    if (handledRouteContact.current === routeKey) return;
+    const contact = contacts.find((item) => item.id === recordId);
+    if (!contact) return;
+    handledRouteContact.current = routeKey;
+    if (recordAction === "edit") openEditForm(contact);
+    else openViewForm(contact);
+  }, [contacts, openEditForm, recordAction, recordId]);
+
   const handledOpenContactId = useRef<string | null>(null);
   useEffect(() => {
     const requestedId = (location.state as { openContactId?: unknown } | null)?.openContactId;
@@ -740,6 +758,10 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
         navigate(-1);
       }
       return;
+    }
+    if (recordId) {
+      const basePath = location.pathname.replace(/\/[^/]+(?:\/edit)?\/?$/, "");
+      navigate(viewing ? basePath : `${basePath}/${recordId}`);
     }
     embed?.onClose();
     setShowForm(false);
@@ -1242,7 +1264,7 @@ const handleBulkTag = async () => {
         </div>
       )}
 
-      {!showForm && !showQuickForm && !embed && (
+      {!showForm && !showQuickForm && !embed && !recordId && (
         <section className="max-w-full min-w-0 overflow-visible rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
         <div className="flex flex-col gap-4 border-b border-gray-200 p-5 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
           <div>
@@ -1323,8 +1345,10 @@ const handleBulkTag = async () => {
               </select>
               entries
             </label>
-          <div className="flex items-center gap-2">
-            <div className="relative w-full sm:max-w-xs">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-nowrap sm:items-center">
+            <RecordViewSwitch value={displayMode} onChange={(mode) => setDisplayMode(mode === "chart" ? "chart" : "list")} />
+            <div className="hidden w-3 shrink-0 sm:block" aria-hidden="true" />
+            <div className="relative w-full sm:w-64 sm:shrink-0">
               <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 text-gray-400">
                 ⌕
               </span>
@@ -1383,7 +1407,16 @@ const handleBulkTag = async () => {
   </div>
 )}
 
-        <div className="custom-scrollbar max-w-full overflow-x-auto">
+        {displayMode === "chart" && <RecordChartView rows={filteredContacts} title="Contacts chart" fields={[
+          { label: "Contact Name", get: ({ contact }) => contactName(contact) },
+          { label: "Company", get: ({ contact }) => contact.company },
+          { label: "Tags", get: ({ contact }) => contactTagIds(contact).map((id) => tags.find((tag) => tag.id === id)?.name).filter(Boolean).join(", ") },
+          { label: "Email", get: ({ contact }) => contact.email },
+          { label: "Phone", get: ({ contact }) => [contact.phoneCountryCode, contact.phone].filter(Boolean).join(" ") },
+          { label: "Workspaces", get: ({ workspaceIds }) => workspaceIds.map((id) => workspaceNames.get(id) ?? id).join(", ") },
+          { label: "Lead Source", get: ({ contact }) => contact.leadSource },
+        ]} />}
+        <div className={`custom-scrollbar max-w-full overflow-x-auto ${displayMode === "chart" ? "hidden" : ""}`}>
           <table className="w-full min-w-[900px] text-start">
               <thead className="border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/2">
                 <tr>
@@ -1482,9 +1515,8 @@ const handleBulkTag = async () => {
                             <path d="m16 11 2 2 4-4" />
                           </svg>
                         </button>}
-                        <button
-                          type="button"
-                          onClick={() => openViewForm(contact)}
+                        <Link
+                          to={`${location.pathname.replace(/\/$/, "")}/${contact.id}`}
                           className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10"
                           aria-label={`View ${contactName(contact)}`}
                           title="View"
@@ -1493,10 +1525,9 @@ const handleBulkTag = async () => {
                             <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
                             <circle cx="12" cy="12" r="2.5" />
                           </svg>
-                        </button>
-                        {canUpdate && <button
-                          type="button"
-                          onClick={() => openEditForm(contact)}
+                        </Link>
+                        {canUpdate && <Link
+                          to={`${location.pathname.replace(/\/$/, "")}/${contact.id}/edit`}
                           className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 hover:text-brand-600 dark:text-brand-400 dark:hover:bg-brand-500/10"
                           aria-label={`Edit ${contactName(contact)}`}
                           title="Edit"
@@ -1511,7 +1542,7 @@ const handleBulkTag = async () => {
                             <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17l-1 3Z" />
                             <path d="m13.5 6.5 4 4" />
                           </svg>
-                        </button>}
+                        </Link>}
                         {canDelete && <button
                           type="button"
                           onClick={() => {
@@ -1643,7 +1674,7 @@ const handleBulkTag = async () => {
           tagBadge={assignedTag ? { name: assignedTag.name, color: assignedTag.color } : undefined}
           imageUrl={photoPreview || undefined}
           onBack={closeForm}
-          onEdit={canUpdate ? () => setViewing(false) : undefined}
+          onEdit={canUpdate ? () => navigate(`${location.pathname.replace(/\/$/, "")}/${editingId}/edit`) : undefined}
           actions={
             editingId && canUpdate ? (
               <>

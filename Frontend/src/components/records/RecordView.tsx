@@ -62,7 +62,7 @@ export default function RecordView({
         <button
           type="button"
           onClick={onBack}
-          className="text-sm font-medium text-brand-500 hover:underline"
+          className="text-sm font-medium text-[#00a6f4] hover:underline"
         >
           &larr; Back to {plural}
         </button>

@@ -14,12 +14,13 @@ import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { FilterMenu, SortableTableHeader, type FilterField, type FilterOption } from "@/components/common/DataTableControls";
 import { ChevronDown, Eye, X } from "lucide-react";
+import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
 
 type CallType = "Outbound" | "Inbound" | "Missed";
 type CallStatus = "Completed" | "Scheduled" | "Missed";
@@ -158,6 +159,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
   const [callForFilter, setCallForFilter] = useState<CallPersonFilter>("all");
   const callForButtonRef = useRef<HTMLButtonElement>(null);
   const [view, setView] = useState<View>("list");
+  const [displayMode, setDisplayMode] = useState<"list" | "chart">("list");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -370,12 +372,40 @@ export default function Calls({ embed }: EmbedProps = {}) {
     setView(call.kind);
   };
 
+  useEffect(() => {
+    const match = location.hash.match(/^#(view|edit)-(.+)$/);
+    if (!match) {
+      setSelectedCall(null);
+      if (editingId) closeForm();
+      return;
+    }
+    const [, action, encodedId] = match;
+    const call = calls.find((item) => item.id === decodeURIComponent(encodedId));
+    if (!call) return;
+    if (action === "view") setSelectedCall(call);
+    else openEdit(call);
+  }, [calls, editingId, location.hash]);
+
   const closeForm = () => {
     setView("list");
     setEditingId(null);
     setErrors({});
     embed?.onClose();
   };
+
+  useEffect(() => {
+    const match = location.hash.match(/^#(view|edit)-(.+)$/);
+    if (!match) {
+      setSelectedCall(null);
+      if (editingId) closeForm();
+      return;
+    }
+    const [, action, encodedId] = match;
+    const call = calls.find((item) => item.id === decodeURIComponent(encodedId));
+    if (!call) return;
+    if (action === "view") setSelectedCall(call);
+    else openEdit(call);
+  }, [calls, editingId, location.hash]);
 
   const handleSave = async (event: FormEvent) => {
     event.preventDefault();
@@ -531,7 +561,9 @@ export default function Calls({ embed }: EmbedProps = {}) {
               </select>
               entries
             </label>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-nowrap sm:items-center">
+              <RecordViewSwitch value={displayMode} onChange={(mode) => setDisplayMode(mode === "chart" ? "chart" : "list")} />
+              <div className="hidden w-3 shrink-0 sm:block" aria-hidden="true" />
               <input
                 type="search"
                 value={searchTerm}
@@ -540,7 +572,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
                   setPage(1);
                 }}
                 placeholder="Search calls"
-                className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-300 sm:max-w-xs dark:border-gray-800 dark:text-white/90"
+                className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-300 sm:w-64 sm:shrink-0 dark:border-gray-800 dark:text-white/90"
               />
               <FilterMenu
                 fields={callFilterFields}
@@ -556,7 +588,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
             </div>
           </div>
 
-          {canDelete && selectedIds.length > 0 && (
+          {displayMode === "list" && canDelete && selectedIds.length > 0 && (
             <div className="flex items-center justify-between border-b border-gray-200 bg-blue-50 px-5 py-3 text-sm dark:border-gray-800 dark:bg-white/5">
               <span>{selectedIds.length} selected</span>
               <div className="flex gap-2">
@@ -566,7 +598,18 @@ export default function Calls({ embed }: EmbedProps = {}) {
             </div>
           )}
 
-          <div className="custom-scrollbar overflow-x-auto">
+          {displayMode === "chart" && <RecordChartView rows={filtered} title="Calls chart" fields={[
+            { label: "Subject", get: (call) => call.subject },
+            { label: "Call type", get: (call) => call.callType },
+            { label: "Call start time", get: (call) => call.startTime },
+            { label: "Call duration", get: (call) => call.durationSeconds === null ? "Not recorded" : formatDuration(call.durationSeconds) },
+            { label: "Related to", get: (call) => call.account },
+            { label: "Contact name", get: (call) => call.contactName },
+            { label: "Call owner", get: (call) => call.owner },
+            { label: "Assigned to", get: (call) => call.assignedTo },
+            { label: "Status", get: (call) => call.status },
+          ]} />}
+          <div className={`custom-scrollbar overflow-x-auto ${displayMode === "chart" ? "hidden" : ""}`}>
             <table className="w-full min-w-[1000px] text-start">
               <thead className="border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/2">
                 <tr>
@@ -599,12 +642,12 @@ export default function Calls({ embed }: EmbedProps = {}) {
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.assignedTo || "—"}</td>
                     <td className="px-3 py-4 sm:px-5">
                       <div className="flex items-center gap-1">
-                        <button type="button" onClick={() => setSelectedCall(call)} title="View call" aria-label={`View ${call.subject}`} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">
+                        <Link to={{ pathname: location.pathname, search: location.search, hash: `#view-${encodeURIComponent(call.id)}` }} onClick={() => setSelectedCall(call)} title="View call" aria-label={`View ${call.subject}`} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">
                           <Eye size={16} />
-                        </button>
-                        {canEditCall(call) && <button type="button" onClick={() => openEdit(call)} title="Edit" aria-label="Edit" className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 dark:hover:bg-[#1b2740] dark:hover:text-[#9bb4ff]">
+                        </Link>
+                        {canEditCall(call) && <Link to={{ pathname: location.pathname, search: location.search, hash: `#edit-${encodeURIComponent(call.id)}` }} onClick={() => openEdit(call)} title="Edit" aria-label="Edit" className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 dark:hover:bg-[#1b2740] dark:hover:text-[#9bb4ff]">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17l-1 3Z" /><path d="m13.5 6.5 4 4" /></svg>
-                        </button>}
+                        </Link>}
                         {canDeleteCall(call) && <button type="button" onClick={() => setDeleteId(call.id)} title="Delete" aria-label="Delete" className="rounded-md p-1.5 text-error-500 transition-colors hover:bg-error-50 dark:hover:bg-red-500/15 dark:hover:text-red-300">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 7h16" /><path d="M9 7V4h6v3" /><path d="M7 7l1 12h8l1-12" /><path d="M10 11v5M14 11v5" /></svg>
                         </button>}
@@ -616,13 +659,13 @@ export default function Calls({ embed }: EmbedProps = {}) {
             </table>
           </div>
 
-          {filtered.length === 0 && (
+          {displayMode === "list" && filtered.length === 0 && (
             <div className="mx-5 my-5 rounded-xl border border-dashed border-gray-200 bg-gray-50 py-10 text-center text-sm text-gray-500 dark:border-gray-700 dark:bg-white/2 dark:text-gray-400">
               {calls.length === 0 ? "No calls yet. Select Create Call to log or schedule one." : "No calls match your search."}
             </div>
           )}
 
-          <div className="flex items-center justify-between border-t border-gray-200 p-4 text-sm text-gray-500 sm:p-5 dark:border-gray-800 dark:text-gray-400">
+          <div className={`flex items-center justify-between border-t border-gray-200 p-4 text-sm text-gray-500 sm:p-5 dark:border-gray-800 dark:text-gray-400 ${displayMode === "chart" ? "hidden" : ""}`}>
             <span>Total Records <b className="text-gray-800 dark:text-white/90">{filtered.length}</b></span>
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" aria-label="Previous page" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)} className="size-9 rounded-lg border border-gray-200 disabled:opacity-40 dark:border-gray-800">‹</button>

@@ -36,14 +36,14 @@ const purchasedProducts = (value: string | boolean | undefined) => {
 };
 
 const customerColumns = (tags: Tag[]): Column<CustomerRecord>[] => [
-  { header: "Customer ID", render: (r) => text(r.customerId) || "—" },
-  { header: "Customer Name", render: (r) => {
+  { header: "Customer ID", get: (r) => r.customerId, render: (r) => text(r.customerId) || "—" },
+  { header: "Customer Name", get: customerName, render: (r) => {
     return <span className="flex flex-col items-start gap-1 font-medium text-gray-800 dark:text-white/90">
       <span>{customerName(r)}</span>
     </span>;
   } },
-  { header: "Company", render: (r) => text(r.company) || "—" },
-  { header: "Tags", render: (r) => {
+  { header: "Company", get: (r) => r.company, render: (r) => text(r.company) || "—" },
+  { header: "Tags", get: (r) => customerTagIds(r).map((id) => tags.find((tag) => tag.id === id)?.name).filter(Boolean).join(", "), render: (r) => {
     const assigned = customerTagIds(r).map((id) => tags.find((tag) => tag.id === id)).filter((tag): tag is Tag => Boolean(tag));
     return assigned.length ? <span className="flex max-w-64 flex-wrap gap-1.5">{assigned.map((tag) => <TagBadge key={tag.id} name={tag.name} color={tag.color} size="sm" />)}</span> : "—";
   } },
@@ -191,6 +191,7 @@ export default function Customers({ embed }: EmbedProps = {}) {
   return (
     <RecordPage<CustomerRecord>
       permissionMenu="Customers"
+      recordRoutes
       embed={embed}
       pageTitle="Customers"
       parent={{ label: "Engagement" }}

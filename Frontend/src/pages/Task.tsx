@@ -12,8 +12,9 @@ import { FilterMenu, SortableTableHeader, type FilterField, type FilterOption } 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { ArrowRightLeft, CheckCircle2, ClockFading, Columns3, Eye, Pencil, Trash2, UserRound, X } from "lucide-react";
+import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
 import { createPortal } from "react-dom";
 
 type TaskStatus = "Not Started" | "Deferred" | "In Progress" | "Waiting for input" | "Completed";
@@ -253,6 +254,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [activeTaskTab, setActiveTaskTab] = useState<"board" | "completed" | "reallocation">("board");
+  const [displayMode, setDisplayMode] = useState<"list" | "kanban" | "chart">("kanban");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [errors, setErrors] = useState<{ subject?: string }>({});
@@ -459,6 +461,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
   const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
   const start = (currentPage - 1) * entriesPerPage;
   const visible = filtered.slice(start, start + entriesPerPage);
+  const chartTasks = [...filtered, ...completedTasks];
   const completedTotalPages = Math.max(1, Math.ceil(completedTasks.length / entriesPerPage));
   const currentCompletedPage = Math.min(completedPage, completedTotalPages);
   const completedPageNumbers = getVisiblePageNumbers(currentCompletedPage, completedTotalPages);
@@ -619,6 +622,35 @@ export default function Tasks({ embed }: EmbedProps = {}) {
     setDetailsTask(task);
     setReplyDraft("");
   };
+
+  useEffect(() => {
+    const match = location.hash.match(/^#(view|edit)-(.+)$/);
+    if (!match) {
+      setDetailsTask(null);
+      if (editingId) closeForm();
+      return;
+    }
+    const [, action, encodedId] = match;
+    const task = [...tasks, ...completedTasks].find((item) => item.id === decodeURIComponent(encodedId));
+    if (!task) return;
+    if (action === "view") openDetails(task);
+    else openEdit(task);
+  }, [completedTasks, editingId, location.hash, tasks]);
+
+  useEffect(() => {
+    const match = location.hash.match(/^#(view|edit)-(.+)$/);
+    if (!match) {
+      setDetailsTask(null);
+      if (editingId) closeForm();
+      return;
+    }
+    const [, action, encodedId] = match;
+    const id = decodeURIComponent(encodedId);
+    const task = [...tasks, ...completedTasks].find((item) => item.id === id);
+    if (!task) return;
+    if (action === "view") openDetails(task);
+    else openEdit(task);
+  }, [completedTasks, editingId, location.hash, tasks]);
 
   const loadReallocationPreview = async () => {
     const defaultRecipient = reallocationOptions?.active_members[0];
@@ -829,7 +861,9 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                   {[5, 10, 25, 50].map((n) => <option key={n} value={n}>{n}</option>)}
                 </select> entries
               </label>
-              <input type="search" value={searchTerm} onChange={(e) => { setSearchTerm(e.target.value); setPage(1); setCompletedPage(1); }} placeholder="Search tasks" className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-300 sm:w-64 dark:border-gray-800 dark:text-white/90" />
+              {activeTaskTab === "board" && <RecordViewSwitch value={displayMode} onChange={setDisplayMode} kanban />}
+              <div className="hidden w-3 shrink-0 sm:block" aria-hidden="true" />
+              <input type="search" value={searchTerm} onChange={(e) => { setSearchTerm(e.target.value); setPage(1); setCompletedPage(1); }} placeholder="Search tasks" className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-300 sm:w-64 sm:shrink-0 dark:border-gray-800 dark:text-white/90" />
               <FilterMenu
                 fields={taskFilterFields}
                 onChange={(id, value) => {
@@ -868,7 +902,26 @@ export default function Tasks({ embed }: EmbedProps = {}) {
             </div>}
           </div>
 
-          <div className={activeTaskTab === "board" ? "block" : "hidden"}>
+          {activeTaskTab === "board" && displayMode === "chart" && <RecordChartView rows={chartTasks} title="Tasks chart" fields={[
+            { label: "Task", get: (task) => task.subject },
+            { label: "Due Date", get: (task) => task.dueDate },
+            { label: "Status", get: (task) => task.status },
+            { label: "Priority", get: (task) => priorityLabel(task.priority) },
+            { label: "Related To", get: (task) => selectionLabel(task.contactMode, task.contactIds) },
+            { label: "Task Owner", get: (task) => task.owner },
+            { label: "Assigned To", get: (task) => task.assignedTo },
+            { label: "Completed By", get: (task) => task.completedBy },
+          ]} />}
+
+          {activeTaskTab === "board" && displayMode === "list" && <div className="custom-scrollbar max-w-full overflow-x-auto border-t border-gray-200 dark:border-gray-800">
+            <table className="w-full min-w-[900px] text-left text-sm">
+              <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500 dark:bg-white/5 dark:text-gray-400"><tr>{["Task", "Status", "Due Date", "Priority", "Related To", "Task Owner", "Assigned To"].map((heading) => <th key={heading} className="px-4 py-3 font-medium">{heading}</th>)}</tr></thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">{chartTasks.map((task) => <tr key={task.id} className="hover:bg-gray-50 dark:hover:bg-white/5"><td className="px-4 py-3 font-medium text-gray-800 dark:text-gray-200">{task.subject}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{task.status}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{task.dueDate || "—"}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{priorityLabel(task.priority)}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{selectionLabel(task.contactMode, task.contactIds) || "—"}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{task.owner || "—"}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{task.assignedTo || "—"}</td></tr>)}</tbody>
+            </table>
+            {!chartTasks.length && <p className="py-10 text-center text-sm text-gray-500">No tasks match your search.</p>}
+          </div>}
+
+          <div className={activeTaskTab === "board" && displayMode === "kanban" ? "block" : "hidden"}>
           {canDelete && selectedIds.length > 0 && <div className="flex items-center justify-between border-b border-gray-200 bg-blue-50 px-5 py-3 text-sm dark:border-gray-800 dark:bg-white/5"><span>{selectedIds.length} selected</span><div className="flex gap-2"><button type="button" onClick={() => setSelectedIds([])} className="rounded-lg border border-gray-200 bg-white px-3 py-2 dark:border-gray-700 dark:bg-transparent">Clear selection</button><button type="button" onClick={() => void bulkDelete()} className="rounded-lg bg-red-600 px-3 py-2 font-medium text-white">Delete {selectedIds.length}</button></div></div>}
 
           <div className="@container px-5 py-5">
@@ -995,13 +1048,13 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                               </div>
                               <div className="-mr-1 flex items-center">
                                 {canEdit && (
-                                  <button type="button" onClick={() => openEdit(task)} aria-label="Edit task" title="Edit" className={`${taskCardAction} text-[#0084d1]`}>
+                                  <Link to={{ pathname: location.pathname, search: location.search, hash: `#edit-${encodeURIComponent(task.id)}` }} onClick={() => openEdit(task)} aria-label="Edit task" title="Edit" className={`${taskCardAction} text-[#0084d1]`}>
                                     <Pencil size={14} strokeWidth={1.5} aria-hidden="true" />
-                                  </button>
+                                  </Link>
                                 )}
-                                <button type="button" title="View task" aria-label={`View ${task.subject}`} onClick={() => openDetails(task)} className={`${taskCardAction} text-[#cc6600]`}>
+                                <Link to={{ pathname: location.pathname, search: location.search, hash: `#view-${encodeURIComponent(task.id)}` }} title="View task" aria-label={`View ${task.subject}`} onClick={() => openDetails(task)} className={`${taskCardAction} text-[#cc6600]`}>
                                   <Eye size={14} strokeWidth={1.5} aria-hidden="true" />
-                                </button>
+                                </Link>
                                 {canMove && (
                                   <button type="button" onClick={() => setCompleteId(task.id)} aria-label="Mark completed" title="Mark complete" className={`${taskCardAction} text-[#00cc00]`}>
                                     <CheckCircle2 size={15} strokeWidth={1.5} aria-hidden="true" />

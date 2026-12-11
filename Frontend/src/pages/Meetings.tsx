@@ -20,12 +20,13 @@ import { useWorkspace } from "@/context/WorkspaceContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import { FilterMenu, SortableTableHeader, type FilterField, type FilterOption } from "@/components/common/DataTableControls";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
 import SearchableTagPicker from "@/components/records/SearchableTagPicker";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { Eye, X } from "lucide-react";
+import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
 import { beginTeamsConnection, createTeamsMeetingDraft, disconnectTeams, getTeamsConnection, type TeamsConnectionStatus } from "@/api/meetingProviders";
 
 type ParticipantType = "contact" | "lead" | "customer" | "team";
@@ -169,6 +170,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(makeEmptyForm);
   const [searchTerm, setSearchTerm] = useState("");
+  const [displayMode, setDisplayMode] = useState<"list" | "chart">("list");
   const [filterValues, setFilterValues] = useState({ platform: "", venue: "", relatedTo: "", assignedTo: "" });
   const [sortState, setSortState] = useState<{ key: MeetingSortKey; direction: "asc" | "desc" } | null>(null);
   const [entriesPerPage, setEntriesPerPage] = useState(5);
@@ -608,12 +610,40 @@ export default function Meetings({ embed }: EmbedProps = {}) {
     setShowForm(true);
   };
 
+  useEffect(() => {
+    const match = location.hash.match(/^#(view|edit)-(.+)$/);
+    if (!match) {
+      setSelectedMeeting(null);
+      if (editingId) closeForm();
+      return;
+    }
+    const [, action, encodedId] = match;
+    const meeting = meetings.find((item) => item.id === decodeURIComponent(encodedId));
+    if (!meeting) return;
+    if (action === "view") setSelectedMeeting(meeting);
+    else openEdit(meeting);
+  }, [editingId, location.hash, meetings]);
+
   const closeForm = () => {
     setShowForm(false);
     setEditingId(null);
     setPickerOpen(false);
     embed?.onClose();
   };
+
+  useEffect(() => {
+    const match = location.hash.match(/^#(view|edit)-(.+)$/);
+    if (!match) {
+      setSelectedMeeting(null);
+      if (editingId) closeForm();
+      return;
+    }
+    const [, action, encodedId] = match;
+    const meeting = meetings.find((item) => item.id === decodeURIComponent(encodedId));
+    if (!meeting) return;
+    if (action === "view") setSelectedMeeting(meeting);
+    else openEdit(meeting);
+  }, [editingId, location.hash, meetings]);
 
   const handleSave = async (event: FormEvent) => {
     if (editingId ? !canUpdate : !canCreate) return;
@@ -813,7 +843,9 @@ export default function Meetings({ embed }: EmbedProps = {}) {
               </select>
               entries
             </label>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-nowrap sm:items-center">
+              <RecordViewSwitch value={displayMode} onChange={(mode) => setDisplayMode(mode === "chart" ? "chart" : "list")} />
+              <div className="hidden w-3 shrink-0 sm:block" aria-hidden="true" />
               <input
                 type="search"
                 value={searchTerm}
@@ -822,7 +854,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                   setPage(1);
                 }}
                 placeholder="Search meetings"
-                className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-300 sm:max-w-xs dark:border-gray-800 dark:text-white/90"
+                className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-300 sm:w-64 sm:shrink-0 dark:border-gray-800 dark:text-white/90"
               />
               <FilterMenu
                 fields={meetingFilterFields}
@@ -839,7 +871,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
           </div>
 
           {/* Bulk action toolbar */}
-          {canDelete && selectedCount > 0 && (
+          {displayMode === "list" && canDelete && selectedCount > 0 && (
             <div className="flex flex-col gap-3 border-y border-gray-200 bg-blue-50/80 px-5 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800 dark:bg-white/5">
               <span className="text-sm text-gray-700 dark:text-gray-300">
                 <strong>{selectedCount}</strong> selected
@@ -882,7 +914,17 @@ export default function Meetings({ embed }: EmbedProps = {}) {
             </div>
           )}
 
-          <div className="custom-scrollbar overflow-x-auto">
+          {displayMode === "chart" && <RecordChartView rows={filtered} title="Meetings chart" fields={[
+            { label: "Title", get: (m) => m.title },
+            { label: "From", get: (m) => m.from },
+            { label: "To", get: (m) => m.to },
+            { label: "Platform", get: (m) => m.meetingProvider },
+            { label: "Venue", get: (m) => m.venue },
+            { label: "Contact Name", get: (m) => m.participants.map((p) => p.name).join(", ") },
+            { label: "Related To", get: (m) => m.relatedTo },
+            { label: "Assigned to", get: (m) => workspaceMembers.find((member) => member.id === m.assignedTo)?.name ?? "Unassigned" },
+          ]} />}
+          <div className={`custom-scrollbar overflow-x-auto ${displayMode === "chart" ? "hidden" : ""}`}>
             <table className="w-full min-w-[950px] text-start">
               <thead className="border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/2">
                 <tr>
@@ -947,11 +989,11 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                     </td>
                     <td className="px-3 py-4 sm:px-5">
                       <div className="flex items-center gap-1">
-                        <button type="button" onClick={() => setSelectedMeeting(m)} title="View meeting" aria-label={`View ${m.title}`} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">
+                        <Link to={{ pathname: location.pathname, search: location.search, hash: `#view-${encodeURIComponent(m.id)}` }} onClick={() => setSelectedMeeting(m)} title="View meeting" aria-label={`View ${m.title}`} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">
                           <Eye size={16} />
-                        </button>
-                        {canEditMeeting(m) && <button
-                          type="button"
+                        </Link>
+                        {canEditMeeting(m) && <Link
+                          to={{ pathname: location.pathname, search: location.search, hash: `#edit-${encodeURIComponent(m.id)}` }}
                           onClick={() => openEdit(m)}
                           title="Edit"
                           aria-label="Edit"
@@ -967,7 +1009,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                             <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17l-1 3Z" />
                             <path d="m13.5 6.5 4 4" />
                           </svg>
-                        </button>}
+                        </Link>}
                         {canDeleteMeeting(m) && <button
                           type="button"
                           onClick={() => setDeleteId(m.id)}
@@ -996,7 +1038,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
             </table>
           </div>
 
-          {filtered.length === 0 && (
+          {displayMode === "list" && filtered.length === 0 && (
             <div className="mx-5 my-5 rounded-xl border border-dashed border-gray-200 bg-gray-50 py-10 text-center text-sm text-gray-500 dark:border-gray-700 dark:bg-white/2 dark:text-gray-400">
               {meetings.length === 0
                 ? "No meetings yet. Select Create Meeting to add one."
@@ -1004,7 +1046,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
             </div>
           )}
 
-          <div className="flex items-center justify-between border-t border-gray-200 p-4 text-sm text-gray-500 sm:p-5 dark:border-gray-800 dark:text-gray-400">
+          <div className={`flex items-center justify-between border-t border-gray-200 p-4 text-sm text-gray-500 sm:p-5 dark:border-gray-800 dark:text-gray-400 ${displayMode === "chart" ? "hidden" : ""}`}>
             <span>
               Total Records{" "}
               <b className="text-gray-800 dark:text-white/90">

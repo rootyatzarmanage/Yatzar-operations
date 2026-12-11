@@ -35,13 +35,13 @@ const leadPriorityStyles = {
 } as const;
 
 const leadColumns = (tags: Tag[]): Column<LeadRecord>[] => [
-  { header: "Lead Name", render: (r) => {
+  { header: "Lead Name", get: leadName, render: (r) => {
     return <span className="flex flex-col items-start gap-1 font-medium text-gray-800 dark:text-white/90">
       {r.leadPriority && <span className={`rounded px-2 py-0.5 text-[10px] font-normal ${leadPriorityStyles[r.leadPriority]}`}>{r.leadPriority}</span>}
       <span>{leadName(r)}</span>
     </span>;
   } },
-  { header: "Tags", render: (r) => {
+  { header: "Tags", get: (r) => leadTagIds(r).map((id) => tags.find((tag) => tag.id === id)?.name).filter(Boolean).join(", "), render: (r) => {
     const assigned = leadTagIds(r).map((id) => tags.find((tag) => tag.id === id)).filter((tag): tag is Tag => Boolean(tag));
     return assigned.length ? <span className="flex max-w-64 flex-wrap gap-1.5">{assigned.map((tag) => <TagBadge key={tag.id} name={tag.name} color={tag.color} size="sm" />)}</span> : "—";
   } },
@@ -209,6 +209,7 @@ export default function Leads({ embed }: EmbedProps = {}) {
   return (
     <RecordPage<LeadRecord>
       permissionMenu="Leads"
+      recordRoutes
       embed={embed}
       pageTitle="Leads"
       parent={{ label: "Engagement" }}

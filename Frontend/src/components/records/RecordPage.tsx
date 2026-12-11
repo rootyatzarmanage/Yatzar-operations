@@ -3,7 +3,7 @@ import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import RecordView from "@/components/records/RecordView";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import type { EmbedConfig } from "@/components/records/embed";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { hasPermission, useAuth } from "@/context/AuthContext";
@@ -13,6 +13,7 @@ import { SortableTableHeader } from "@/components/common/DataTableControls";
 import ManageColumns, { usePersistentVisibleColumns } from "@/components/common/ManageColumns";
 import { ArrowRightLeft } from "lucide-react";
 import SearchableTagPicker from "@/components/records/SearchableTagPicker";
+import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
 
 export type FieldDef = {
   key: string;
@@ -32,7 +33,7 @@ export type FormSection = {
   fields: FieldDef[];
 };
 
-export type Column<T> = { header: string; render: (record: T) => ReactNode };
+export type Column<T> = { header: string; render: (record: T) => ReactNode; get?: (record: T) => unknown };
 
 export type RecordStore<T extends StoredRecord> = {
   list: () => T[] | Promise<T[]>;
@@ -110,6 +111,7 @@ type Props<T extends StoredRecord> = {
   bulkImportFields?: SpreadsheetImportField[];
   bulkTagOptions?: { id: string; name: string }[];
   onBulkTag?: (recordIds: string[], tagId: string) => Promise<void>;
+  recordRoutes?: boolean;
 };
 
 const inputClass =
@@ -160,6 +162,7 @@ export default function RecordPage<T extends StoredRecord>({
   bulkImportFields,
   bulkTagOptions,
   onBulkTag,
+  recordRoutes = false,
   moves = [],
   filters = [],
   sorts = [],
@@ -170,6 +173,7 @@ export default function RecordPage<T extends StoredRecord>({
   const { currentWorkspace } = useWorkspace();
   const location = useLocation();
   const navigate = useNavigate();
+  const { recordId, recordAction } = useParams<{ recordId?: string; recordAction?: string }>();
   const { user } = useAuth();
   const canCreate = hasPermission(user, permissionMenu, "create");
   const canUpdate = hasPermission(user, permissionMenu, "update");
@@ -212,10 +216,20 @@ export default function RecordPage<T extends StoredRecord>({
   const [panel, setPanel] = useState<"filter" | null>(null);
   const [filterValues, setFilterValues] = useState<Record<number, string>>({});
   const [sortState, setSortState] = useState<{ i: number; dir: "asc" | "desc" } | null>(null);
+  const [displayMode, setDisplayMode] = useState<"list" | "chart">("list");
   const columnOptions = useMemo(() => columns.map((column) => ({ id: column.header, label: column.header })), [columns]);
   const columnStorageKey = `yatzar:visible-columns:${permissionMenu.toLowerCase()}:${currentWorkspace?.id ?? "all"}`;
   const { visibleColumns, saveVisibleColumns } = usePersistentVisibleColumns(columnStorageKey, columnOptions);
   const displayedColumns = columns.filter((column) => visibleColumns.includes(column.header));
+  const chartFields = columns.map((column) => ({ label: column.header, get: column.get ?? ((record: T) => {
+    const sort = sorts.find((item) => item.label === column.header);
+    if (sort) return sort.get(record);
+    const filter = filters.find((item) => item.label === column.header);
+    if (filter) return filter.get(record);
+    const field = allFields.find((item) => item.label === column.header);
+    if (field) return record[field.key];
+    return recordName(record);
+  }) }));
   const canSave = editingId ? canUpdate : canCreate;
 
   useEffect(() => {
@@ -268,7 +282,7 @@ export default function RecordPage<T extends StoredRecord>({
     }
     return list;
   }, [records, searchTerm, searchText, filters, filterValues, sorts, sortState]);
-  const viewRecord = records.find((record) => record.id === viewId) ?? null;
+  const viewRecord = records.find((record) => record.id === (recordRoutes ? recordId ?? viewId : viewId)) ?? null;
   const filterCount = Object.values(filterValues).filter(Boolean).length;
   const toggleSort = (index: number) => {
     setSortState((current) => ({
@@ -321,6 +335,21 @@ export default function RecordPage<T extends StoredRecord>({
     setShowForm(true);
   }, [allFields, canUpdate, defaults]);
 
+  const handledRouteRecord = useRef<string | null>(null);
+  useEffect(() => {
+    if (!recordRoutes || !recordId) {
+      handledRouteRecord.current = null;
+      return;
+    }
+    const routeKey = `${recordId}:${recordAction ?? "view"}`;
+    if (handledRouteRecord.current === routeKey) return;
+    const record = records.find((item) => item.id === recordId);
+    if (!record) return;
+    handledRouteRecord.current = routeKey;
+    if (recordAction === "edit") openEdit(record);
+    else setViewId(record.id);
+  }, [recordAction, recordId, recordRoutes, records, openEdit]);
+
   const handledTagMemberEditId = useRef<string | null>(null);
   useEffect(() => {
     const requestedId = (location.state as { tagMemberEditId?: unknown } | null)?.tagMemberEditId;
@@ -334,7 +363,8 @@ export default function RecordPage<T extends StoredRecord>({
 
   const openView = (record: T) => {
     setNotice("");
-    setViewId(record.id);
+    if (recordRoutes) navigate(`${location.pathname.replace(/\/$/, "")}/${record.id}`);
+    else setViewId(record.id);
   };
 
   const handledOpenContactId = useRef<string | null>(null);
@@ -519,6 +549,10 @@ export default function RecordPage<T extends StoredRecord>({
     ));
 
   const closeForm = () => {
+    if (recordRoutes && recordId) {
+      const basePath = location.pathname.replace(/\/[^/]+(?:\/edit)?\/?$/, "");
+      navigate(`${basePath}/${recordId}`);
+    }
     setShowForm(false);
     setEditingId(null);
     setViewing(false);
@@ -789,7 +823,7 @@ export default function RecordPage<T extends StoredRecord>({
         </div>
       )}
 
-      {!showForm && !viewRecord && !embed && (
+      {!showForm && !viewRecord && !embed && !(recordRoutes && recordId) && (
         <section className="max-w-full min-w-0 overflow-visible rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
           <div className="flex flex-col gap-4 border-b border-gray-200 p-5 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
             <div>
@@ -834,8 +868,11 @@ export default function RecordPage<T extends StoredRecord>({
               </select>
               entries
             </label>
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
-            <div className="relative w-full sm:max-w-xs">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-end">
+            <div className="relative flex flex-nowrap items-center gap-2">
+              <RecordViewSwitch value={displayMode} onChange={(mode) => setDisplayMode(mode === "chart" ? "chart" : "list")} />
+            </div>
+            <div className="relative w-full sm:w-64 sm:shrink-0">
               <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 text-gray-400">⌕</span>
               <input
                 type="search"
@@ -848,7 +885,7 @@ export default function RecordPage<T extends StoredRecord>({
                 className="h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-transparent px-3 ps-9 text-base text-gray-800 shadow-theme-xs transition outline-none focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 sm:text-sm dark:border-gray-800 dark:bg-gray-dark dark:text-white/90 dark:focus:border-brand-800"
               />
             </div>
-            <div className="relative flex flex-wrap items-center gap-2">
+            <div className="relative flex flex-nowrap items-center gap-2">
               {filters.length > 0 && (
                 <button type="button" onClick={() => setPanel(panel === "filter" ? null : "filter")} className={toolBtn}>
                   Filter{filterCount ? ` (${filterCount})` : ""}
@@ -914,6 +951,7 @@ export default function RecordPage<T extends StoredRecord>({
               </div>
             </div>
           )}
+          {displayMode === "chart" ? <RecordChartView rows={filtered} fields={chartFields} title={`${heading} chart`} /> : <>
           <div className="custom-scrollbar max-w-full overflow-x-auto">
             <table className="w-full min-w-[900px] text-start">
               <thead className="border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/2">
@@ -964,18 +1002,25 @@ export default function RecordPage<T extends StoredRecord>({
                     <td className="px-3 py-4 sm:px-5">
                       <div className="flex items-center justify-center gap-1 sm:gap-3">
                         {moveButtons(record)}
-                        <button type="button" onClick={() => openView(record)} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10" aria-label={`View ${recordName(record)}`} title="View">
+                        {recordRoutes ? <Link to={`${location.pathname.replace(/\/$/, "")}/${record.id}`} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10" aria-label={`View ${recordName(record)}`} title="View">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
                             <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
                             <circle cx="12" cy="12" r="2.5" />
                           </svg>
-                        </button>
-                        {canUpdate && <button type="button" onClick={() => openEdit(record)} className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 hover:text-brand-600 dark:text-brand-400 dark:hover:bg-brand-500/10" aria-label={`Edit ${recordName(record)}`} title="Edit">
+                        </Link> : <button type="button" onClick={() => openView(record)} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10" aria-label={`View ${recordName(record)}`} title="View">
+                          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" /><circle cx="12" cy="12" r="2.5" /></svg>
+                        </button>}
+                        {canUpdate && (recordRoutes ? <Link to={`${location.pathname.replace(/\/$/, "")}/${record.id}/edit`} className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 hover:text-brand-600 dark:text-brand-400 dark:hover:bg-brand-500/10" aria-label={`Edit ${recordName(record)}`} title="Edit">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
                             <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17l-1 3Z" />
                             <path d="m13.5 6.5 4 4" />
                           </svg>
-                        </button>}
+                        </Link> : <button type="button" onClick={() => openEdit(record)} className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 hover:text-brand-600 dark:text-brand-400 dark:hover:bg-brand-500/10" aria-label={`Edit ${recordName(record)}`} title="Edit">
+                          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+                            <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17l-1 3Z" />
+                            <path d="m13.5 6.5 4 4" />
+                          </svg>
+                        </button>)}
                         {canDelete && <button type="button" onClick={() => { setNotice(""); setDeleteId(record.id); }} className="rounded-md p-1.5 text-error-500 hover:bg-error-50 hover:text-error-600 dark:text-error-400 dark:hover:bg-error-500/10" aria-label={`Delete ${recordName(record)}`} title="Delete">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
                             <path d="M4 7h16" />
@@ -1029,6 +1074,7 @@ export default function RecordPage<T extends StoredRecord>({
                 : `No ${plural} match your search.`}
             </div>
           )}
+          </>}
         </section>
       )}
 
@@ -1042,8 +1088,15 @@ export default function RecordPage<T extends StoredRecord>({
           tagBadge={viewTagBadge?.(viewRecord)}
           blocks={viewBlocks(viewRecord)}
           actions={moveButtons(viewRecord)}
-          onBack={() => setViewId(null)}
+          onBack={() => {
+            if (recordRoutes && recordId) navigate(location.pathname.replace(/\/[^/]+\/?$/, ""));
+            setViewId(null);
+          }}
           onEdit={canUpdate ? () => {
+            if (recordRoutes && recordId) {
+              navigate(`${location.pathname.replace(/\/[^/]+\/?$/, "")}/${recordId}/edit`);
+              return;
+            }
             setViewId(null);
             openEdit(viewRecord);
           } : undefined}

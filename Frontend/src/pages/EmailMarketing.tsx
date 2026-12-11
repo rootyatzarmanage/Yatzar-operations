@@ -49,7 +49,8 @@ import {
 import SummernoteEditor from "@/components/activities/SummernoteEditor";
 import EmailHtmlPreview from "@/components/activities/EmailHtmlPreview";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
-import { useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
+import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
 
 const isContentEmpty = (html: string) =>
   html.replace(/<[^>]*>/g, "").trim().length === 0 && !/<(img|hr|table)/.test(html);
@@ -782,6 +783,7 @@ function ReportCampaignModal({
 /* -------------------------------------------------------------------------- */
 
 export default function EmailMarketing() {
+  const location = useLocation();
   const { user } = useAuth();
   const canCreate = hasPermission(user, "Email Marketing", "create");
   const canUpdate = hasPermission(user, "Email Marketing", "update");
@@ -808,6 +810,7 @@ export default function EmailMarketing() {
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<CampaignSortKey | null>(null);
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
+  const [displayMode, setDisplayMode] = useState<"list" | "chart">("list");
 
   const [selectedCampaign, setSelectedCampaign] =
     useState<EmailCampaign | null>(null);
@@ -1052,6 +1055,23 @@ export default function EmailMarketing() {
     }
   };
 
+  useEffect(() => {
+    const match = location.hash.match(/^#(view|edit)-(.+)$/);
+    if (!match) {
+      setShowNewCampaign(false);
+      setReplicateCampaign(null);
+      setIsReplicating(false);
+      setSelectedCampaign(null);
+      setShowViewModal(false);
+      return;
+    }
+    const [, action, encodedId] = match;
+    const campaign = campaigns.find((item) => item.id === decodeURIComponent(encodedId));
+    if (!campaign) return;
+    if (action === "view") void handleViewCampaign(campaign);
+    else void handleEditCampaign(campaign);
+  }, [campaigns, location.hash]);
+
   /* ---------------------------------------------------------------------- */
   /* Delete                                                                 */
   /* ---------------------------------------------------------------------- */
@@ -1157,7 +1177,10 @@ export default function EmailMarketing() {
               </select>
               entries
             </label>
-            <div className="relative w-full sm:max-w-xs">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-nowrap sm:items-center">
+            <RecordViewSwitch value={displayMode} onChange={(mode) => setDisplayMode(mode === "chart" ? "chart" : "list")} />
+            <div className="hidden w-3 shrink-0 sm:block" aria-hidden="true" />
+            <div className="relative w-full sm:w-64 sm:shrink-0">
               <Search
                 size={16}
                 className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
@@ -1174,12 +1197,13 @@ export default function EmailMarketing() {
                 className="h-11 w-full rounded-lg border border-gray-200 bg-transparent pl-9 pr-3 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-brand-300 focus:ring-2 focus:ring-brand-500/10 dark:border-gray-800 dark:text-white/90 dark:placeholder:text-gray-500"
               />
             </div>
+            </div>
 
           </div>
 
           {/* Table */}
 
-          <div className="custom-scrollbar overflow-x-auto">
+          {displayMode === "chart" ? <div className="p-5"><RecordChartView rows={filteredCampaigns} title="Email marketing chart" fields={[{ label: "Status", get: (item) => item.status }, { label: "Recipients", get: (item) => item.sendTo }, { label: "Campaign", get: (item) => item.campaignName }]} /></div> : <div className="custom-scrollbar overflow-x-auto">
             <table className="w-full min-w-[1100px] text-start">
               <thead className="border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/[0.02]">
                 <tr>
@@ -1290,19 +1314,19 @@ export default function EmailMarketing() {
 
                       <td className="px-3 py-4 sm:px-5">
                         <div className="flex items-center gap-1">
-                          {canEditCampaign(campaign) && <button
-                            type="button"
+                          {canEditCampaign(campaign) && <Link
+                            to={{ pathname: location.pathname, search: location.search, hash: `#edit-${encodeURIComponent(campaign.id)}` }}
                             title="Edit draft"
                             aria-label={`Edit draft ${campaign.campaignName}`}
                             onClick={() => void handleEditCampaign(campaign)}
                             className="rounded-md p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-brand-600 dark:text-gray-400 dark:hover:bg-white/10"
                           >
                             <Pencil size={16} aria-hidden="true" />
-                          </button>}
+                          </Link>}
                           {/* VIEW */}
 
-                          <button
-                            type="button"
+                          <Link
+                            to={{ pathname: location.pathname, search: location.search, hash: `#view-${encodeURIComponent(campaign.id)}` }}
                             title="View"
                             aria-label={`View ${campaign.campaignName}`}
                             onClick={() =>
@@ -1313,7 +1337,7 @@ export default function EmailMarketing() {
                             className="rounded-md p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/10"
                           >
                             <Eye size={16} aria-hidden="true" />
-                          </button>
+                          </Link>
 
                           {/* REPORT */}
 
@@ -1369,7 +1393,7 @@ export default function EmailMarketing() {
                 )}
               </tbody>
             </table>
-          </div>
+          </div>}
 
           {/* Empty State */}
 

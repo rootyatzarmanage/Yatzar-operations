@@ -199,8 +199,14 @@ export default function App() {
             <Route path="/workspace/:workspaceId" element={<WorkspaceScopeRoute />}>
               <Route index element={<LegacyWorkspaceRedirect section="contacts" />} />
               <Route path="contacts" element={<ContactsScopeRoute><Contacts /></ContactsScopeRoute>} />
+              <Route path="contacts/:recordId" element={<ContactsScopeRoute><Contacts /></ContactsScopeRoute>} />
+              <Route path="contacts/:recordId/:recordAction" element={<ContactsScopeRoute><Contacts /></ContactsScopeRoute>} />
               <Route path="leads" element={<MenuPermissionRoute menu="Leads"><Leads /></MenuPermissionRoute>} />
+              <Route path="leads/:recordId" element={<MenuPermissionRoute menu="Leads"><Leads /></MenuPermissionRoute>} />
+              <Route path="leads/:recordId/:recordAction" element={<MenuPermissionRoute menu="Leads"><Leads /></MenuPermissionRoute>} />
               <Route path="customers" element={<MenuPermissionRoute menu="Customers"><Customers /></MenuPermissionRoute>} />
+              <Route path="customers/:recordId" element={<MenuPermissionRoute menu="Customers"><Customers /></MenuPermissionRoute>} />
+              <Route path="customers/:recordId/:recordAction" element={<MenuPermissionRoute menu="Customers"><Customers /></MenuPermissionRoute>} />
               <Route path="task" element={<PermissionRoute menu="Tasks"><Task /></PermissionRoute>} />
               <Route path="meetings" element={<PermissionRoute menu="Meetings"><Meetings /></PermissionRoute>} />
               <Route path="calls" element={<PermissionRoute menu="Calls"><Calls /></PermissionRoute>} />
