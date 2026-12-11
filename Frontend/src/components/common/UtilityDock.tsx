@@ -170,7 +170,10 @@ export default function UtilityDock() {
   }, [user?.id]);
 
   useEffect(() => {
-    if (activePanel !== "announcements") return;
+    if (!user?.id) {
+      setAnnouncements([]);
+      return;
+    }
     let active = true;
     const refresh = () => void listAnnouncements()
       .then((items) => { if (active) setAnnouncements(items); })
@@ -178,7 +181,7 @@ export default function UtilityDock() {
     refresh();
     const interval = window.setInterval(refresh, 30_000);
     return () => { active = false; window.clearInterval(interval); };
-  }, [activePanel]);
+  }, [user?.id]);
 
   useEffect(() => {
     setActiveNoteId((current) => current && storedData.notes.some((note) => note.id === current)

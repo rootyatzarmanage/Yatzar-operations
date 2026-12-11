@@ -950,7 +950,7 @@ export default function Calendar() {
       {ev && (
         <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-gray-900/50 p-4">
           <form onSubmit={(e) => void evSubmit(e)} noValidate className={`my-4 max-h-[90vh] w-full space-y-4 overflow-y-auto rounded-2xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-700 dark:bg-gray-900 ${ro ? "max-w-3xl" : "max-w-lg"}`}>
-            <div className="flex items-center justify-between"><h2 className="text-lg font-semibold text-gray-900 dark:text-white">{ro ? "Event details" : ev.editId ? "Edit event" : "Add to calendar"}</h2>{ro && evCanEdit && <button type="button" title="Edit event" aria-label="Edit event" onClick={() => setEvEditing(true)} className="rounded-lg border border-gray-200 p-2 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200"><Pencil size={16} /></button>}</div>
+            <div className="flex items-center justify-between"><h2 className="text-lg font-semibold text-gray-900 dark:text-white">{ro ? "Event details" : ev.editId ? "Edit event" : "Add to calendar"}</h2>{ro && evCanEdit && <button type="button" title="Edit event" aria-label="Edit event" onClick={() => setEvEditing(true)} className="action-icon rounded-lg border border-gray-200 p-2 dark:border-gray-700"><Pencil size={16} /></button>}</div>
             <fieldset disabled={ro} className="m-0 min-w-0 space-y-4 border-0 p-0">
               <div className="grid grid-cols-2 gap-4">
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">Type

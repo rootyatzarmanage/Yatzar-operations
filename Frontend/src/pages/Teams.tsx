@@ -1852,10 +1852,10 @@ export default function Teams() {
                     </td>
                     {(canView || canUpdate || canDelete) && <td className="px-3 py-4 sm:px-5">
                       <div className="flex items-center gap-1 text-sm font-medium sm:gap-3">
-                        {canView && <Link to={{ pathname: location.pathname, search: `?employee_id=${encodeURIComponent(team.id)}&employee_action=view` }} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/10" aria-label={`Preview ${team.name}`} title="Preview details"><Eye className="size-4" /></Link>}
+                        {canView && <Link to={{ pathname: location.pathname, search: `?employee_id=${encodeURIComponent(team.id)}&employee_action=view` }} className="rounded-md p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200" aria-label={`Preview ${team.name}`} title="Preview details"><Eye className="size-4" /></Link>}
                         {canUpdate && <Link
                           to={{ pathname: location.pathname, search: `?employee_id=${encodeURIComponent(team.id)}&employee_action=edit` }}
-                          className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 hover:text-brand-600 dark:text-brand-400 dark:hover:bg-brand-500/10"
+                          className="action-icon rounded-md p-1.5"
                           aria-label={`Edit ${team.name}`}
                           title="Edit"
                         >

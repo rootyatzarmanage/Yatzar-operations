@@ -750,10 +750,10 @@ export default function AppPermission() {
                         </td>
                         <td className="px-5 py-4">
                           <div className="flex justify-end gap-1">
-                            <Link to={{ pathname: location.pathname, search: `?role_id=${encodeURIComponent(String(role.id))}&role_action=view` }} aria-label={`View ${role.name} permissions`} title="View" className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-brand-500 dark:hover:bg-white/5">
+                            <Link to={{ pathname: location.pathname, search: `?role_id=${encodeURIComponent(String(role.id))}&role_action=view` }} aria-label={`View ${role.name} permissions`} title="View" className="rounded-lg p-2 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200">
                               <EyeIcon className="size-4" />
                             </Link>
-                            {canUpdateRole && <Link to={{ pathname: location.pathname, search: `?role_id=${encodeURIComponent(String(role.id))}&role_action=edit` }} aria-label={`Edit ${role.name} permissions`} title="Edit" className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-brand-500 dark:hover:bg-white/5">
+                            {canUpdateRole && <Link to={{ pathname: location.pathname, search: `?role_id=${encodeURIComponent(String(role.id))}&role_action=edit` }} aria-label={`Edit ${role.name} permissions`} title="Edit" className="action-icon rounded-lg p-2">
                               <EditIcon className="size-4" />
                             </Link>}
                             {canDeleteRole && <button type="button" onClick={() => setDeleteTarget(role)} disabled={role.isSystem} aria-label={`Delete ${role.name}`} title={role.isSystem ? "System roles cannot be deleted" : "Delete role"} className="rounded-lg p-2 text-gray-400 hover:bg-error-50 hover:text-error-500 disabled:cursor-not-allowed disabled:opacity-30 dark:hover:bg-error-500/10">

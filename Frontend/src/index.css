@@ -584,6 +584,10 @@ button.bg-blue-light-500 {
   @apply bg-brand-50 group-hover:bg-brand-100 dark:bg-brand-500/15 dark:group-hover:bg-brand-500/20;
 }
 
+@utility action-icon {
+  @apply text-[#00a6f4] transition-colors hover:bg-[#e6f7ff] hover:text-[#008ecf] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00a6f4] dark:text-[#42bdff] dark:hover:bg-[#00a6f4]/15 dark:hover:text-[#75d5ff];
+}
+
 @utility no-scrollbar {
   /* Chrome, Safari and Opera */
   &::-webkit-scrollbar {

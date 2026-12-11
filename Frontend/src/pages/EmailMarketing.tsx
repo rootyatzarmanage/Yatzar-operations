@@ -1339,7 +1339,7 @@ export default function EmailMarketing() {
                             title="Edit draft"
                             aria-label={`Edit draft ${campaign.campaignName}`}
                             onClick={() => void handleEditCampaign(campaign)}
-                            className="rounded-md p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-brand-600 dark:text-gray-400 dark:hover:bg-white/10"
+                            className="action-icon rounded-md p-1.5"
                           >
                             <Pencil size={16} aria-hidden="true" />
                           </Link>}
@@ -1354,7 +1354,7 @@ export default function EmailMarketing() {
                                 campaign,
                               )
                             }
-                            className="rounded-md p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/10"
+                            className="rounded-md p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200"
                           >
                             <Eye size={16} aria-hidden="true" />
                           </Link>

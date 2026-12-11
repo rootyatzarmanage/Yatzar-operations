@@ -1001,14 +1001,14 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                     </td>
                     <td className="px-3 py-4 sm:px-5">
                       <div className="flex items-center gap-1">
-                        <Link to={{ pathname: location.pathname, search: recordActionSearch(location.search, "meeting_record", m.id, "view") }} title="View meeting" aria-label={`View ${m.title}`} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">
+                        <Link to={{ pathname: location.pathname, search: recordActionSearch(location.search, "meeting_record", m.id, "view") }} title="View meeting" aria-label={`View ${m.title}`} className="rounded-md p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200">
                           <Eye size={16} />
                         </Link>
                         {canEditMeeting(m) && <Link
                           to={{ pathname: location.pathname, search: recordActionSearch(location.search, "meeting_record", m.id, "edit") }}
                           title="Edit"
                           aria-label="Edit"
-                          className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 dark:hover:bg-[#1b2740] dark:hover:text-[#9bb4ff]"
+                          className="action-icon rounded-md p-1.5"
                         >
                           <svg
                             viewBox="0 0 24 24"

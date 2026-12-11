@@ -654,10 +654,10 @@ export default function Calls({ embed }: EmbedProps = {}) {
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.assignedTo || "—"}</td>
                     <td className="px-3 py-4 sm:px-5">
                       <div className="flex items-center gap-1">
-                        <Link to={{ pathname: location.pathname, search: recordActionSearch(location.search, "call_record", call.id, "view") }} title="View call" aria-label={`View ${call.subject}`} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">
+                        <Link to={{ pathname: location.pathname, search: recordActionSearch(location.search, "call_record", call.id, "view") }} title="View call" aria-label={`View ${call.subject}`} className="rounded-md p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200">
                           <Eye size={16} />
                         </Link>
-                        {canEditCall(call) && <Link to={{ pathname: location.pathname, search: recordActionSearch(location.search, "call_record", call.id, "edit") }} title="Edit" aria-label="Edit" className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 dark:hover:bg-[#1b2740] dark:hover:text-[#9bb4ff]">
+                        {canEditCall(call) && <Link to={{ pathname: location.pathname, search: recordActionSearch(location.search, "call_record", call.id, "edit") }} title="Edit" aria-label="Edit" className="action-icon rounded-md p-1.5">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17l-1 3Z" /><path d="m13.5 6.5 4 4" /></svg>
                         </Link>}
                         {canDeleteCall(call) && <button type="button" onClick={() => setDeleteId(call.id)} title="Delete" aria-label="Delete" className="rounded-md p-1.5 text-error-500 transition-colors hover:bg-error-50 dark:hover:bg-red-500/15 dark:hover:text-red-300">

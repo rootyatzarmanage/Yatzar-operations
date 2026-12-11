@@ -1396,7 +1396,7 @@ const handleBulkTag = async () => {
         </div>
 
         <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-          <label className="flex items-center justify-start gap-2 text-sm text-gray-500 dark:text-gray-400">
+          {displayMode === "list" && <label className="flex items-center justify-start gap-2 text-sm text-gray-500 dark:text-gray-400">
               Show
               <select
                 value={entriesPerPage}
@@ -1413,7 +1413,7 @@ const handleBulkTag = async () => {
                 ))}
               </select>
               entries
-            </label>
+            </label>}
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-nowrap sm:items-center">
             <RecordViewSwitch value={displayMode} onChange={(mode) => setDisplayMode(mode === "chart" || mode === "map" ? mode : "list")} withMap />
             <div className="hidden w-3 shrink-0 sm:block" aria-hidden="true" />
@@ -1595,7 +1595,7 @@ const handleBulkTag = async () => {
                         </button>}
                         <Link
                           to={`${location.pathname.replace(/\/$/, "")}/${contact.id}`}
-                          className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10"
+                          className="rounded-md p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200"
                           aria-label={`View ${contactName(contact)}`}
                           title="View"
                         >
@@ -1606,7 +1606,7 @@ const handleBulkTag = async () => {
                         </Link>
                         {canUpdate && <Link
                           to={`${location.pathname.replace(/\/$/, "")}/${contact.id}/edit`}
-                          className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 hover:text-brand-600 dark:text-brand-400 dark:hover:bg-brand-500/10"
+                          className="action-icon rounded-md p-1.5"
                           aria-label={`Edit ${contactName(contact)}`}
                           title="Edit"
                         >
@@ -1851,8 +1851,9 @@ const handleBulkTag = async () => {
               className="flex min-h-0 flex-1 flex-col"
             >
               <fieldset disabled={viewing} className="min-h-0 flex-1">
-              <div className="min-h-0 flex-1 columns-1 gap-4 overflow-y-auto bg-gray-50/60 p-4 sm:p-6 dark:bg-gray-950/20 min-[900px]:columns-2">
-                <section className="mb-4 inline-block w-full break-inside-avoid rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
+              <div className="grid min-h-0 flex-1 grid-cols-1 items-start gap-4 overflow-y-auto bg-gray-50/60 p-4 sm:p-6 dark:bg-gray-950/20 min-[900px]:grid-cols-2">
+                <div className="flex flex-col gap-4">
+                <section className="rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
                   <div className="mb-5 flex items-center justify-between">
                     <div>
                       {renderSectionTitle("Contact image")}
@@ -1994,7 +1995,23 @@ const handleBulkTag = async () => {
                   </div>
                 </section>
 
-                <section className="mb-4 inline-block w-full break-inside-avoid space-y-5 rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
+                <section className="rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
+                  {renderSectionTitle("Phone Numbers")}
+                  <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">Country codes are kept with each contact number.</p>
+                  <div className="grid gap-4 min-[560px]:grid-cols-2">
+                    {renderInput("phoneCountryCode", "Country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
+                    {renderInput("phone", "Phone", { type: "tel", inputMode: "tel", placeholder: "Enter phone number" })}
+                    {renderInput("otherPhoneCountryCode", "Other phone country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
+                    {renderInput("otherPhone", "Other phone", { type: "tel", inputMode: "tel", placeholder: "Enter alternate number" })}
+                    {renderInput("homePhoneCountryCode", "Home phone country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
+                    {renderInput("homePhone", "Home phone", { type: "tel", inputMode: "tel", placeholder: "Enter home phone" })}
+                    {renderInput("mobileCountryCode", "Mobile country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
+                    {renderInput("mobile", "Mobile", { type: "tel", inputMode: "tel", placeholder: "Enter mobile number" })}
+                  </div>
+                </section>
+                </div>
+                <div className="flex flex-col gap-4">
+                <section className="space-y-5 rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
                   <div className="flex items-center justify-between">
                     <div>
                       {renderSectionTitle("Address")}
@@ -2031,26 +2048,13 @@ const handleBulkTag = async () => {
                     {renderAddressFields(true)}
                   </div>
                 </section>
-                <section className="mb-4 inline-block w-full break-inside-avoid rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
-                  {renderSectionTitle("Phone Numbers")}
-                  <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">Country codes are kept with each contact number.</p>
-                  <div className="grid gap-4 min-[560px]:grid-cols-2">
-                    {renderInput("phoneCountryCode", "Country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
-                    {renderInput("phone", "Phone", { type: "tel", inputMode: "tel", placeholder: "Enter phone number" })}
-                    {renderInput("otherPhoneCountryCode", "Other phone country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
-                    {renderInput("otherPhone", "Other phone", { type: "tel", inputMode: "tel", placeholder: "Enter alternate number" })}
-                    {renderInput("homePhoneCountryCode", "Home phone country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
-                    {renderInput("homePhone", "Home phone", { type: "tel", inputMode: "tel", placeholder: "Enter home phone" })}
-                    {renderInput("mobileCountryCode", "Mobile country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
-                    {renderInput("mobile", "Mobile", { type: "tel", inputMode: "tel", placeholder: "Enter mobile number" })}
-                  </div>
-                </section>
-                <section className="mb-4 inline-block w-full break-inside-avoid rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
+                <section className="rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
                   {renderSectionTitle("Description")}
                   <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">Notes about this contact.</p>
                   <label htmlFor="contact-description" className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Description</label>
                   <textarea id="contact-description" name="description" value={formValues.description} onChange={(event) => updateField("description", event.target.value)} placeholder="Add notes about this contact" rows={4} className={inputClass} />
                 </section>
+                </div>
 
               </div>
 

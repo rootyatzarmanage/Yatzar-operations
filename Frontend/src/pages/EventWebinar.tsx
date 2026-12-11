@@ -618,7 +618,7 @@ export default function EventWebinar() {
                         to={{ pathname: location.pathname, search: recordActionSearch(location.search, "event_webinar_record", event.id, "edit") }}
                         title="Edit"
                         aria-label="Edit event"
-                        className="rounded-md p-1.5 text-brand-500 transition hover:bg-brand-50 dark:hover:bg-brand-500/10"
+                        className="action-icon rounded-md p-1.5"
                       >
                         <Pencil size={16} />
                       </Link>}

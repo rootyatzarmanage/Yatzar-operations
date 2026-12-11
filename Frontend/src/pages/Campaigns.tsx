@@ -491,7 +491,7 @@ export default function Campaign() {
                       {canView && <Link
                         to={{ pathname: location.pathname, search: recordActionSearch(location.search, "campaign_record", campaign.id, "view") }}
                         title="View"
-                        className="rounded-md p-1.5 text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-white/[0.05] dark:hover:text-gray-300"
+                        className="rounded-md p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200"
                       >
                         <Eye size={16} />
                       </Link>}
@@ -499,7 +499,7 @@ export default function Campaign() {
                       {canUpdate && <Link
                         to={{ pathname: location.pathname, search: recordActionSearch(location.search, "campaign_record", campaign.id, "edit") }}
                         title="Edit"
-                        className="rounded-md p-1.5 text-brand-500 transition hover:bg-brand-50 dark:hover:bg-brand-500/10"
+                        className="action-icon rounded-md p-1.5"
                       >
                         <Pencil size={16} />
                       </Link>}
