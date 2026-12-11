@@ -24,7 +24,8 @@ import {
   UsersIcon,
   WorkspaceIcon,
 } from "@/icons";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
@@ -104,6 +105,8 @@ const tableInputClass =
   "h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-transparent px-3 text-base text-gray-800 shadow-theme-xs outline-none transition focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 sm:text-sm dark:border-gray-800 dark:bg-gray-dark dark:text-white/90 dark:focus:border-brand-800";
 
 export default function AppPermission() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { t } = useTranslation();
   const { user } = useAuth();
   const { currentWorkspace } = useWorkspace();
@@ -136,6 +139,7 @@ export default function AppPermission() {
   const [visibilityDirty, setVisibilityDirty] = useState(false);
   const [visibilityNotice, setVisibilityNotice] = useState("");
   const [visibilityDialogMenu, setVisibilityDialogMenu] = useState<ActivityVisibilityMenu | null>(null);
+  const handledRoleAction = useRef<string | null>(null);
   const editingRole = roles.find((role) => role.id === editingRoleId);
   const menuTotalPages = Math.max(1, Math.ceil(menuItems.length / menuItemsPerPage));
   const currentMenuPage = Math.min(menuPage, menuTotalPages);
@@ -248,11 +252,14 @@ export default function AppPermission() {
   }, [isEditorOpen, visibilityDialogMenu, editingRoleId, visibilityWorkspaceId]);
 
   useEffect(() => {
-    const showRoleGrid = () => setIsEditorOpen(false);
+    const showRoleGrid = () => {
+      setIsEditorOpen(false);
+      clearRoleActionUrl();
+    };
     window.addEventListener("app-permission:navigate-view", showRoleGrid);
     return () =>
       window.removeEventListener("app-permission:navigate-view", showRoleGrid);
-  }, []);
+  }, [location.pathname, location.search, navigate]);
 
   const openCreate = () => {
     setIsReadOnly(false);
@@ -277,6 +284,30 @@ export default function AppPermission() {
     setPermissions(role.permissions);
     setIsEditorOpen(true);
   };
+
+  const clearRoleActionUrl = () => {
+    const params = new URLSearchParams(location.search);
+    params.delete("role_id");
+    params.delete("role_action");
+    navigate({ pathname: location.pathname, search: params.toString() ? `?${params}` : "" }, { replace: true });
+  };
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const roleId = params.get("role_id");
+    const action = params.get("role_action");
+    if (!roleId || (action !== "view" && action !== "edit")) {
+      handledRoleAction.current = null;
+      return;
+    }
+    const actionKey = `${roleId}:${action}`;
+    if (handledRoleAction.current === actionKey) return;
+    const role = roles.find((item) => String(item.id) === roleId);
+    if (!role) return;
+    handledRoleAction.current = actionKey;
+    if (action === "edit") openEdit(role);
+    else openView(role);
+  }, [location.search, roles]);
 
   const togglePermission = (menuName: string, operation: Permission) => {
     setPermissions((current) => ({
@@ -332,6 +363,7 @@ export default function AppPermission() {
   const closeRoleEditor = () => {
     if (visibilityDirty && !window.confirm("Discard unsaved workspace visibility changes?")) return;
     setIsEditorOpen(false);
+    clearRoleActionUrl();
   };
 
   const closeVisibilityDialog = () => {
@@ -371,6 +403,7 @@ export default function AppPermission() {
       await refreshPermissionData();
       window.dispatchEvent(new Event("auth:permissions-updated"));
       setIsEditorOpen(false);
+      clearRoleActionUrl();
     } catch (error) {
       setApiError(
         error instanceof Error ? error.message : "Unable to save role.",
@@ -710,12 +743,12 @@ export default function AppPermission() {
                         </td>
                         <td className="px-5 py-4">
                           <div className="flex justify-end gap-1">
-                            <button type="button" onClick={() => openView(role)} aria-label={`View ${role.name} permissions`} title="View" className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-brand-500 dark:hover:bg-white/5">
+                            <Link to={{ pathname: location.pathname, search: `?role_id=${encodeURIComponent(String(role.id))}&role_action=view` }} aria-label={`View ${role.name} permissions`} title="View" className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-brand-500 dark:hover:bg-white/5">
                               <EyeIcon className="size-4" />
-                            </button>
-                            {canUpdateRole && <button type="button" onClick={() => openEdit(role)} aria-label={`Edit ${role.name} permissions`} title="Edit" className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-brand-500 dark:hover:bg-white/5">
+                            </Link>
+                            {canUpdateRole && <Link to={{ pathname: location.pathname, search: `?role_id=${encodeURIComponent(String(role.id))}&role_action=edit` }} aria-label={`Edit ${role.name} permissions`} title="Edit" className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-brand-500 dark:hover:bg-white/5">
                               <EditIcon className="size-4" />
-                            </button>}
+                            </Link>}
                             {canDeleteRole && <button type="button" onClick={() => setDeleteTarget(role)} disabled={role.isSystem} aria-label={`Delete ${role.name}`} title={role.isSystem ? "System roles cannot be deleted" : "Delete role"} className="rounded-lg p-2 text-gray-400 hover:bg-error-50 hover:text-error-500 disabled:cursor-not-allowed disabled:opacity-30 dark:hover:bg-error-500/10">
                               <TrashIcon className="size-4" />
                             </button>}

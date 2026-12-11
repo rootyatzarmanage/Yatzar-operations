@@ -1,13 +1,14 @@
 import {
   createEventWebinar,
   deleteEventWebinar,
+  getEventWebinar,
   listEventWebinars,
   updateEventWebinar,
   type EventWebinar as EventWebinarApi,
   type EventWebinarOwnerOption,
   type EventWebinarPayload,
 } from "@/api/eventWebinar";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import {
   ChevronLeft,
@@ -20,7 +21,8 @@ import {
 import { getCurrentUser } from "@/api/auth";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
-import { Link, useLocation } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
+import { clearRecordActionSearch, recordActionSearch } from "@/utils/recordActionUrl";
 import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
 
 type EventStatus = "Planning" | "Active" | "Complete";
@@ -138,6 +140,7 @@ function getStatusClass(status: EventStatus) {
 
 export default function EventWebinar() {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const canCreate = hasPermission(user, "Event Webinar", "create");
   const canUpdate = hasPermission(user, "Event Webinar", "update");
@@ -158,6 +161,7 @@ export default function EventWebinar() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [currentUserId, setCurrentUserId] = useState("");
   const [displayMode, setDisplayMode] = useState<"list" | "chart">("list");
+  const handledActionRef = useRef("");
 
   useEffect(() => {
     setEvents([]);
@@ -286,17 +290,33 @@ export default function EventWebinar() {
   };
 
   useEffect(() => {
-    const match = location.hash.match(/^#edit-(.+)$/);
-    if (!match) {
-      if (editingId) closeForm();
+    const params = new URLSearchParams(location.search);
+    const id = params.get("event_webinar_record_id");
+    const action = params.get("event_webinar_record_action");
+    if (!id || action !== "edit") {
+      if (handledActionRef.current) {
+        handledActionRef.current = "";
+        closeForm();
+      }
       return;
     }
-    const id = decodeURIComponent(match[1]);
-    const event = events.find((item) => item.id === id);
-    if (event) openEditForm(event);
-  }, [events, location.hash]);
+    const actionKey = `${id}:${action}`;
+    if (handledActionRef.current === actionKey) return;
+    handledActionRef.current = actionKey;
+    const cachedEvent = events.find((event) => event.id === id);
+    if (cachedEvent) {
+      openEditForm(cachedEvent);
+      return;
+    }
+    void getEventWebinar(id)
+      .then((event) => openEditForm(toEventData(event, owners)))
+      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Unable to load event."));
+  }, [events, location.search]);
 
   const closeForm = () => {
+    if (new URLSearchParams(location.search).has("event_webinar_record_id")) {
+      navigate({ pathname: location.pathname, search: clearRecordActionSearch(location.search, "event_webinar_record") }, { replace: true });
+    }
     setShowForm(false);
     setEditingId(null);
     setForm(emptyForm);
@@ -595,7 +615,7 @@ export default function EventWebinar() {
                   {(canUpdate || canDelete) && <td className="px-3 py-4 sm:px-5">
                     <div className="flex items-center gap-1">
                       {canUpdate && <Link
-                        to={{ pathname: location.pathname, search: location.search, hash: `#edit-${encodeURIComponent(event.id)}` }}
+                        to={{ pathname: location.pathname, search: recordActionSearch(location.search, "event_webinar_record", event.id, "edit") }}
                         title="Edit"
                         aria-label="Edit event"
                         className="rounded-md p-1.5 text-brand-500 transition hover:bg-brand-50 dark:hover:bg-brand-500/10"

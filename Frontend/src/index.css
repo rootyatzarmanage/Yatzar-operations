@@ -48,12 +48,12 @@
   --color-black: #101828;
 
   --color-brand-25: #f2f7ff;
-  --color-brand-50: #ecf3ff;
+  --color-brand-50: #EFFFFF;
   --color-brand-100: #dde9ff;
   --color-brand-200: #c2d6ff;
   --color-brand-300: #9cb9ff;
   --color-brand-400: #7592ff;
-  --color-brand-500: #465fff;
+  --color-brand-500: #00a6f4;
   --color-brand-600: #3641f5;
   --color-brand-700: #2a31d8;
   --color-brand-800: #252dae;
@@ -468,6 +468,11 @@ aside .menu-dropdown-item-inactive {
 .dark .app-sidebar .menu-dropdown-item-active {
   background: #153d54;
   color: #00b7ff;
+}
+
+.dark .app-sidebar .menu-item-active .menu-item-icon-size,
+.dark .app-sidebar .menu-dropdown-item-active > span:first-child {
+  color: #00a6f4 !important;
 }
 
 .app-sidebar .menu-item-inactive:hover,

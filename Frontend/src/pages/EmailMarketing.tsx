@@ -43,6 +43,7 @@ import {
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
 } from "react";
@@ -51,6 +52,7 @@ import EmailHtmlPreview from "@/components/activities/EmailHtmlPreview";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { Link, useLocation, useNavigate } from "react-router";
 import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
+import { clearRecordActionSearch, recordActionSearch } from "@/utils/recordActionUrl";
 
 const isContentEmpty = (html: string) =>
   html.replace(/<[^>]*>/g, "").trim().length === 0 && !/<(img|hr|table)/.test(html);
@@ -784,6 +786,7 @@ function ReportCampaignModal({
 
 export default function EmailMarketing() {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const canCreate = hasPermission(user, "Email Marketing", "create");
   const canUpdate = hasPermission(user, "Email Marketing", "update");
@@ -825,6 +828,7 @@ export default function EmailMarketing() {
   const [replicateCampaign, setReplicateCampaign] =
     useState<EmailCampaign | null>(null);
   const [isReplicating, setIsReplicating] = useState(false);
+  const handledActionRef = useRef("");
 
   const filteredCampaigns = campaigns.filter(
     (campaign) =>
@@ -1056,21 +1060,51 @@ export default function EmailMarketing() {
   };
 
   useEffect(() => {
-    const match = location.hash.match(/^#(view|edit)-(.+)$/);
-    if (!match) {
-      setShowNewCampaign(false);
-      setReplicateCampaign(null);
-      setIsReplicating(false);
-      setSelectedCampaign(null);
-      setShowViewModal(false);
+    const params = new URLSearchParams(location.search);
+    const id = params.get("email_campaign_record_id");
+    const action = params.get("email_campaign_record_action");
+    if (!id || (action !== "view" && action !== "edit")) {
+      if (handledActionRef.current) {
+        handledActionRef.current = "";
+        setShowNewCampaign(false);
+        setReplicateCampaign(null);
+        setIsReplicating(false);
+        setSelectedCampaign(null);
+        setShowViewModal(false);
+      }
       return;
     }
-    const [, action, encodedId] = match;
-    const campaign = campaigns.find((item) => item.id === decodeURIComponent(encodedId));
-    if (!campaign) return;
-    if (action === "view") void handleViewCampaign(campaign);
-    else void handleEditCampaign(campaign);
-  }, [campaigns, location.hash]);
+    if (isLoading) return;
+    const actionKey = `${id}:${action}`;
+    if (handledActionRef.current === actionKey) return;
+    handledActionRef.current = actionKey;
+    const campaign = campaigns.find((item) => item.id === id);
+    if (campaign) {
+      if (action === "view") void handleViewCampaign(campaign);
+      else void handleEditCampaign(campaign);
+      return;
+    }
+    void getEmailMarketingCampaign(id).then((detail) => {
+      const source = fromApiCampaign(detail);
+      if (action === "view") {
+        setSelectedCampaign(source);
+        setShowViewModal(true);
+      } else if (canUpdate) {
+        setReplicateCampaign(source);
+        setIsReplicating(false);
+        setShowNewCampaign(true);
+      }
+    }).catch((error: unknown) => setPageError(error instanceof Error ? error.message : "Unable to open campaign."));
+  }, [campaigns, canUpdate, isLoading, location.search]);
+
+  const clearEmailCampaignAction = () => {
+    navigate({ pathname: location.pathname, search: clearRecordActionSearch(location.search, "email_campaign_record") }, { replace: true });
+    setShowNewCampaign(false);
+    setReplicateCampaign(null);
+    setIsReplicating(false);
+    setSelectedCampaign(null);
+    setShowViewModal(false);
+  };
 
   /* ---------------------------------------------------------------------- */
   /* Delete                                                                 */
@@ -1103,11 +1137,7 @@ export default function EmailMarketing() {
     return (
       <EmailCampaignForm
         initialCampaign={replicateCampaign}
-        onCancel={() => {
-          setReplicateCampaign(null);
-          setIsReplicating(false);
-          setShowNewCampaign(false);
-        }}
+        onCancel={clearEmailCampaignAction}
         onSave={handleSaveCampaign}
         isSaving={isSaving}
       />
@@ -1315,7 +1345,7 @@ export default function EmailMarketing() {
                       <td className="px-3 py-4 sm:px-5">
                         <div className="flex items-center gap-1">
                           {canEditCampaign(campaign) && <Link
-                            to={{ pathname: location.pathname, search: location.search, hash: `#edit-${encodeURIComponent(campaign.id)}` }}
+                            to={{ pathname: location.pathname, search: recordActionSearch(location.search, "email_campaign_record", campaign.id, "edit") }}
                             title="Edit draft"
                             aria-label={`Edit draft ${campaign.campaignName}`}
                             onClick={() => void handleEditCampaign(campaign)}
@@ -1326,7 +1356,7 @@ export default function EmailMarketing() {
                           {/* VIEW */}
 
                           <Link
-                            to={{ pathname: location.pathname, search: location.search, hash: `#view-${encodeURIComponent(campaign.id)}` }}
+                            to={{ pathname: location.pathname, search: recordActionSearch(location.search, "email_campaign_record", campaign.id, "view") }}
                             title="View"
                             aria-label={`View ${campaign.campaignName}`}
                             onClick={() =>
@@ -1459,8 +1489,7 @@ export default function EmailMarketing() {
         <ViewCampaignModal
           campaign={selectedCampaign}
           onClose={() => {
-            setShowViewModal(false);
-            setSelectedCampaign(null);
+            clearEmailCampaignAction();
           }}
         />
       )}

@@ -46,7 +46,7 @@ export default function Announcements() {
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(360px,0.8fr)]">
       <section className="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-black sm:p-6">
         <div className="mb-5 flex items-center gap-3">
-          <span className="grid size-10 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300"><Megaphone size={20} /></span>
+          <span className="grid size-10 place-items-center rounded-xl bg-brand-50 text-brand-500 dark:bg-brand-500/15 dark:text-brand-300"><Megaphone size={20} /></span>
           <div><h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Send an announcement</h2><p className="text-sm text-gray-500 dark:text-gray-400">It will appear in each recipient’s Announcements panel.</p></div>
         </div>
         <form onSubmit={(event) => void submit(event)} className="space-y-4">
