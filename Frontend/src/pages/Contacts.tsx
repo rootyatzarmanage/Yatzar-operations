@@ -829,7 +829,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
     }
     if (recordId) {
       const basePath = location.pathname.replace(/\/[^/]+(?:\/edit)?\/?$/, "");
-      navigate(viewing ? basePath : `${basePath}/${recordId}`);
+      navigate(basePath);
     }
     embed?.onClose();
     setShowForm(false);
@@ -1734,7 +1734,7 @@ const handleBulkTag = async () => {
             </div>
             <div className="flex justify-end gap-3 border-t border-gray-200 px-5 py-4 sm:px-6 dark:border-gray-800">
               <button type="button" onClick={closeQuickForm} className="h-11 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 dark:border-gray-700 dark:text-gray-300">Cancel</button>
-              <button type="submit" disabled={isSaving} className="inline-flex h-11 items-center rounded-lg bg-brand-500 px-5 text-sm font-semibold text-white shadow-theme-xs hover:bg-brand-600 disabled:cursor-wait disabled:opacity-60">
+              <button type="submit" disabled={isSaving} className="inline-flex h-11 items-center rounded-lg bg-brand-500 px-5 text-sm font-normal text-white shadow-theme-xs hover:bg-brand-600 disabled:cursor-wait disabled:opacity-60">
                 Add contacts
               </button>
             </div>
@@ -1752,7 +1752,10 @@ const handleBulkTag = async () => {
           tagBadge={assignedTag ? { name: assignedTag.name, color: assignedTag.color } : undefined}
           imageUrl={photoPreview || undefined}
           onBack={closeForm}
-          onEdit={canUpdate ? () => navigate(`${location.pathname.replace(/\/$/, "")}/${editingId}/edit`) : undefined}
+          onEdit={canUpdate && editingId ? () => {
+            const contactsPath = location.pathname.replace(/\/[^/]+\/?$/, "");
+            navigate(`${contactsPath}/${editingId}/edit`);
+          } : undefined}
           actions={
             editingId && canUpdate ? (
               <>
@@ -1807,12 +1810,12 @@ const handleBulkTag = async () => {
       )}
 
       {showForm && !viewing && (
-        <div className="mx-auto w-full max-w-6xl">
+        <div className="w-full">
           <div
             aria-labelledby="contact-form-title"
             className="flex w-full flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark"
           >
-            <div className="sticky top-16 z-30 flex flex-col gap-4 border-b border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 xl:top-[76px] dark:border-gray-800 dark:bg-gray-dark">
+            <div className="flex flex-col gap-4 border-b border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
               <div>
                 <h3
                   id="contact-form-title"
@@ -1848,8 +1851,8 @@ const handleBulkTag = async () => {
               className="flex min-h-0 flex-1 flex-col"
             >
               <fieldset disabled={viewing} className="min-h-0 flex-1">
-              <div className="min-h-0 flex-1 space-y-5 overflow-y-auto bg-gray-50/60 p-4 sm:p-6 dark:bg-gray-950/20">
-                <section className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
+              <div className="min-h-0 flex-1 columns-1 gap-4 overflow-y-auto bg-gray-50/60 p-4 sm:p-6 dark:bg-gray-950/20 min-[900px]:columns-2">
+                <section className="mb-4 inline-block w-full break-inside-avoid rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
                   <div className="mb-5 flex items-center justify-between">
                     <div>
                       {renderSectionTitle("Contact image")}
@@ -1883,7 +1886,7 @@ const handleBulkTag = async () => {
                   </div>
                   {renderSectionTitle("Profile")}
                   <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">Your basic contact information.</p>
-                  <div className="grid gap-4 md:grid-cols-2">
+                  <div className="grid gap-4 min-[560px]:grid-cols-2">
                     <label htmlFor="contact-owner" className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Contact Owner
                     <input value={contactOwnerName(formValues.contactOwner)} readOnly className={`${inputClass} cursor-not-allowed`} />
                     </label>
@@ -1982,22 +1985,6 @@ const handleBulkTag = async () => {
                     })}
                     {renderInput("linkedinUrl", "LinkedIn URL", { placeholder: "https://www.linkedin.com/in/username" })}
                     {renderInput("website", "Website", { placeholder: "https://" })}
-                    {renderInput("phoneCountryCode", "Country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
-                    {renderInput("phone", "Phone", {
-                      type: "tel",
-                      inputMode: "tel",
-                      placeholder: "Enter phone number",
-                    })}
-                    {renderInput("otherPhoneCountryCode", "Other phone country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
-                    {renderInput("otherPhone", "Other Phone", {
-                      type: "tel",
-                      inputMode: "tel",
-                      placeholder: "Enter alternate phone number",
-                    })}
-                    {renderInput("homePhoneCountryCode", "Home phone country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
-                    {renderInput("homePhone", "Home phone", { type: "tel", inputMode: "tel", placeholder: "Enter home phone" })}
-                    {renderInput("mobileCountryCode", "Mobile country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
-                    {renderInput("mobile", "Mobile", { type: "tel", inputMode: "tel", placeholder: "Enter mobile number" })}
                     {renderInput("secondaryEmail", "Secondary email", { type: "email", inputMode: "email", placeholder: "secondary@example.com" })}
                     {renderInput("dateOfBirth", "Date of birth", { type: "date" })}
                     <label className="flex items-center gap-2 self-end pb-2 text-xs text-gray-600 dark:text-gray-300">
@@ -2007,7 +1994,7 @@ const handleBulkTag = async () => {
                   </div>
                 </section>
 
-                <section className="space-y-5 rounded-xl border border-gray-200 bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
+                <section className="mb-4 inline-block w-full break-inside-avoid space-y-5 rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
                   <div className="flex items-center justify-between">
                     <div>
                       {renderSectionTitle("Address")}
@@ -2044,7 +2031,21 @@ const handleBulkTag = async () => {
                     {renderAddressFields(true)}
                   </div>
                 </section>
-                <section className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
+                <section className="mb-4 inline-block w-full break-inside-avoid rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
+                  {renderSectionTitle("Phone Numbers")}
+                  <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">Country codes are kept with each contact number.</p>
+                  <div className="grid gap-4 min-[560px]:grid-cols-2">
+                    {renderInput("phoneCountryCode", "Country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
+                    {renderInput("phone", "Phone", { type: "tel", inputMode: "tel", placeholder: "Enter phone number" })}
+                    {renderInput("otherPhoneCountryCode", "Other phone country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
+                    {renderInput("otherPhone", "Other phone", { type: "tel", inputMode: "tel", placeholder: "Enter alternate number" })}
+                    {renderInput("homePhoneCountryCode", "Home phone country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
+                    {renderInput("homePhone", "Home phone", { type: "tel", inputMode: "tel", placeholder: "Enter home phone" })}
+                    {renderInput("mobileCountryCode", "Mobile country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
+                    {renderInput("mobile", "Mobile", { type: "tel", inputMode: "tel", placeholder: "Enter mobile number" })}
+                  </div>
+                </section>
+                <section className="mb-4 inline-block w-full break-inside-avoid rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
                   {renderSectionTitle("Description")}
                   <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">Notes about this contact.</p>
                   <label htmlFor="contact-description" className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Description</label>

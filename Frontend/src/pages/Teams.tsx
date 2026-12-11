@@ -44,7 +44,7 @@ import { useTranslation } from "react-i18next";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { ApiValidationError } from "@/api/client";
 import { getStorageFileUrl } from "@/api/storage";
-import { Eye, EyeOff, Image as ImageIcon } from "lucide-react";
+import { Eye, EyeOff, Filter, Image as ImageIcon } from "lucide-react";
 
 type Field = {
   name: string;
@@ -936,7 +936,7 @@ export default function Teams() {
   const [apiError, setApiError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   useAutoDismissMessage(successMessage, setSuccessMessage);
-  const [isLoading, setIsLoading] = useState(true);
+  const [, setIsLoading] = useState(true);
   const [formValues, setFormValues] = useState<TeamFormValues>({});
   const [editingCode, setEditingCode] = useState<string | null>(null);
   const [isLoadingEmployee, setIsLoadingEmployee] = useState(false);
@@ -1622,11 +1622,11 @@ export default function Teams() {
                 />
               </div>
             <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
-              <span className="text-sm text-gray-500 dark:text-gray-400">
+              {/* <span className="text-sm text-gray-500 dark:text-gray-400">
                 {isLoading
                   ? "Loading employees..."
                   : `${filteredTeams.length} of ${teams.length} members`}
-              </span>
+              </span> */}
               <div className="relative">
                 <button
                   type="button"
@@ -1635,6 +1635,7 @@ export default function Teams() {
                   aria-expanded={isFilterOpen}
                   className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-800 dark:bg-transparent dark:text-gray-300 dark:hover:bg-white/5"
                 >
+                  <Filter size={15} aria-hidden="true" />
                   Filter{activeFilterCount ? ` (${activeFilterCount})` : ""}
                 </button>
                 {isFilterOpen && (

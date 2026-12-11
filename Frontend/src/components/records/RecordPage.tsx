@@ -11,7 +11,7 @@ import SpreadsheetBulkImport, { type SpreadsheetImportField } from "@/components
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import { SortableTableHeader } from "@/components/common/DataTableControls";
 import ManageColumns, { usePersistentVisibleColumns } from "@/components/common/ManageColumns";
-import { ArrowRightLeft } from "lucide-react";
+import { ArrowRightLeft, Filter } from "lucide-react";
 import SearchableTagPicker from "@/components/records/SearchableTagPicker";
 import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
 import RecordMapView from "@/components/records/RecordMapView";
@@ -620,7 +620,7 @@ export default function RecordPage<T extends StoredRecord>({
   const closeForm = () => {
     if (recordRoutes && recordId) {
       const basePath = location.pathname.replace(/\/[^/]+(?:\/edit)?\/?$/, "");
-      navigate(`${basePath}/${recordId}`);
+      navigate(basePath);
     }
     setShowForm(false);
     setEditingId(null);
@@ -958,6 +958,7 @@ export default function RecordPage<T extends StoredRecord>({
             <div className="relative flex flex-nowrap items-center gap-2">
               {filters.length > 0 && (
                 <button type="button" onClick={() => setPanel(panel === "filter" ? null : "filter")} className={toolBtn}>
+                  <Filter size={15} aria-hidden="true" />
                   Filter{filterCount ? ` (${filterCount})` : ""}
                 </button>
               )}
@@ -1186,9 +1187,9 @@ export default function RecordPage<T extends StoredRecord>({
       )}
 
       {showForm && (
-        <div className="mx-auto w-full max-w-6xl">
+        <div className="w-full">
           <div className="flex w-full flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
-            <div className="sticky top-16 z-30 flex flex-col gap-4 border-b border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 xl:top-[76px] dark:border-gray-800 dark:bg-gray-dark">
+            <div className="flex flex-col gap-4 border-b border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
               <div>
                 <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">
                   {viewing ? `View ${singular}` : editingId ? `Edit ${singular}` : addLabel}
@@ -1217,7 +1218,7 @@ export default function RecordPage<T extends StoredRecord>({
 
             <form id="record-form" onSubmit={handleSave} noValidate>
               <fieldset disabled={viewing}>
-              <div className="space-y-5 bg-gray-50/60 p-4 sm:p-6 dark:bg-gray-950/20">
+              <div className="columns-1 gap-4 bg-gray-50/60 p-4 sm:p-6 dark:bg-gray-950/20 min-[900px]:columns-2">
                 {sections.map((section) => (
                   (() => {
                     const isMailingAddress = ["address", "address information"].includes(section.title.trim().toLowerCase());
@@ -1225,7 +1226,7 @@ export default function RecordPage<T extends StoredRecord>({
                     const latitude = mailingKeys.latitude ? Number(values[mailingKeys.latitude] ?? "") : NaN;
                     const longitude = mailingKeys.longitude ? Number(values[mailingKeys.longitude] ?? "") : NaN;
                     return (
-                  <section key={section.title} className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
+                  <section key={section.title} className="mb-4 inline-block w-full break-inside-avoid rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
                     <div className="border-b border-gray-100 pb-3 dark:border-gray-800">
                       <h4 className="text-base font-semibold text-gray-800 dark:text-white/90">{section.title}</h4>
                       {section.subtitle && <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{section.subtitle}</p>}
@@ -1241,7 +1242,7 @@ export default function RecordPage<T extends StoredRecord>({
                         return next;
                       })}
                     />}
-                    <div className="mt-4 grid gap-4 md:grid-cols-2">{section.fields.map(renderField)}</div>
+                    <div className="mt-4 grid gap-3 min-[560px]:grid-cols-2">{section.fields.map(renderField)}</div>
                   </section>
                     );
                   })()
