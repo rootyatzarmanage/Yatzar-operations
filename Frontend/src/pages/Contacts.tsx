@@ -1476,7 +1476,10 @@ const handleBulkTag = async () => {
   </div>
 )}
 
-        {displayMode === "map" && <div className="p-4"><RecordMapView records={filteredContacts.map(({ contact }) => {
+        {displayMode === "map" && <div className="p-4"><RecordMapView onRecordClick={(pin) => {
+          const record = filteredContacts.find(({ contact }) => contact.id === pin.id)?.contact;
+          if (record) navigate(`${location.pathname.replace(/\/$/, "")}/${record.id}`);
+        }} records={filteredContacts.map(({ contact }) => {
           const address = [contact.addressLine1, contact.addressLine2, contact.city, contact.state, contact.country, contact.pincode].filter(Boolean).join(", ");
           const firstTag = contactTagIds(contact).map((id) => tags.find((tag) => tag.id === id)).find(Boolean);
           const label = contactName(contact).trim() || contact.company.trim() || contact.email.trim() || "Unnamed contact";

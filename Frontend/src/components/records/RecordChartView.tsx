@@ -2,6 +2,7 @@ import Chart from "react-apexcharts";
 import type { ApexOptions } from "apexcharts";
 import { BarChart3, ChartNoAxesColumn, ChartSpline, ChartPie, List, AreaChart, Columns3, MapPinned } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useTheme } from "@/context/ThemeContext";
 
 export type ChartField<T> = { label: string; get: (record: T) => unknown };
 export type RecordChartType = "pie" | "bar" | "column" | "area" | "line";
@@ -45,6 +46,7 @@ export function RecordViewSwitch({
 export default function RecordChartView<T>({ rows, fields, title = "Chart view" }: { rows: T[]; fields: ChartField<T>[]; title?: string }) {
   const [groupBy, setGroupBy] = useState("");
   const [chartType, setChartType] = useState<RecordChartType>("pie");
+  const { theme } = useTheme();
   const usableFields = fields.length ? fields : [{ label: "Records", get: () => "All records" }];
   const selectedField = usableFields.find((field) => field.label === groupBy) ?? usableFields[0];
   const counts = useMemo(() => {
@@ -61,17 +63,22 @@ export default function RecordChartView<T>({ rows, fields, title = "Chart view" 
     return [...grouped.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20);
   }, [rows, selectedField]);
   const isPie = chartType === "pie";
+  const isDark = theme === "dark";
+  const lineColor = isDark ? "#42bdff" : "#0077b6";
   const options: ApexOptions = {
-    chart: { type: chartType === "column" ? "bar" : chartType, toolbar: { show: false }, fontFamily: "inherit", foreColor: "#667085" },
+    chart: { type: chartType === "column" ? "bar" : chartType, toolbar: { show: false }, fontFamily: "inherit", foreColor: isDark ? "#98a2b3" : "#667085", background: isDark ? "#101828" : "#ffffff" },
+    theme: { mode: theme },
     labels: counts.map(([label]) => label),
     xaxis: { categories: counts.map(([label]) => label), labels: { rotate: -30, trim: true } },
     yaxis: { min: 0, forceNiceScale: true, title: { text: "Records" } },
     plotOptions: { bar: { horizontal: chartType === "bar", borderRadius: 4, columnWidth: "52%" } },
     dataLabels: { enabled: isPie },
     legend: { position: isPie ? "bottom" : "top", horizontalAlign: "left" },
-    stroke: { curve: "smooth", width: chartType === "line" ? 3 : 2 },
+    stroke: { curve: "smooth", width: chartType === "line" ? 3 : 2, ...(chartType === "line" ? { colors: [lineColor] } : {}) },
+    markers: { size: chartType === "line" ? 4 : 0, strokeColors: lineColor, hover: { sizeOffset: 2 } },
     fill: { opacity: chartType === "area" ? 0.3 : 1 },
-    colors: ["#59d4d1", "#60a5fa", "#fbbf24", "#f87171", "#a78bfa", "#34d399", "#fb923c", "#38bdf8"],
+    colors: chartType === "line" ? [lineColor] : ["#59d4d1", "#60a5fa", "#fbbf24", "#f87171", "#a78bfa", "#34d399", "#fb923c", "#38bdf8"],
+    grid: { borderColor: isDark ? "#303030" : "#e5e7eb" },
     tooltip: { y: { formatter: (value) => `${value} record${value === 1 ? "" : "s"}` } },
     noData: { text: "No records match the current filters" },
   };

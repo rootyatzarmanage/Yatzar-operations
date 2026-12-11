@@ -1021,7 +1021,10 @@ export default function RecordPage<T extends StoredRecord>({
               </div>
             </div>
           )}
-          {displayMode === "chart" ? <RecordChartView rows={filtered} fields={chartFields} title={`${heading} chart`} /> : displayMode === "map" ? <div className="p-4"><RecordMapView records={filtered.map((record) => {
+          {displayMode === "chart" ? <RecordChartView rows={filtered} fields={chartFields} title={`${heading} chart`} /> : displayMode === "map" ? <div className="p-4"><RecordMapView onRecordClick={(pin) => {
+            const record = filtered.find((item) => item.id === pin.id);
+            if (record) openView(record);
+          }} records={filtered.map((record) => {
             const part = (key: string) => String(record[key] ?? "").trim();
             const address = [part("addressLine1") || part("flat"), part("addressLine2") || part("street"), part("city"), part("state"), part("country"), part("pincode") || part("zip")].filter(Boolean).join(", ");
             const latitude = part("latitude") ? Number(part("latitude")) : undefined;

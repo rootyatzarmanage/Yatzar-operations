@@ -3,6 +3,7 @@ import { Activity, Search } from "lucide-react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import { listActivityLogs, type ActivityLog } from "@/api/activityLogs";
+import { getVisiblePageNumbers } from "@/utils/pagination";
 
 const inputClass = "h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 outline-none focus:border-brand-300 focus:ring-2 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-gray-dark dark:text-gray-200";
 
@@ -58,6 +59,8 @@ export default function ActivityLogs() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const totalPages = Math.max(1, Math.ceil(total / perPage));
+  const pageNumbers = getVisiblePageNumbers(page, totalPages);
+  const startIndex = (page - 1) * perPage;
 
   useEffect(() => {
     let active = true;
@@ -110,7 +113,20 @@ export default function ActivityLogs() {
           </tbody>
         </table>
       </div>
-      <div className="flex items-center justify-between border-t border-gray-200 px-5 py-4 dark:border-gray-800"><p className="text-sm text-gray-500 dark:text-gray-400">Page {page} of {totalPages}</p><div className="flex gap-2"><button type="button" disabled={page <= 1 || loading} onClick={() => setPage((current) => Math.max(1, current - 1))} className="rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-600 disabled:opacity-40 dark:border-gray-700 dark:text-gray-300">Previous</button><button type="button" disabled={page >= totalPages || loading} onClick={() => setPage((current) => Math.min(totalPages, current + 1))} className="rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-600 disabled:opacity-40 dark:border-gray-700 dark:text-gray-300">Next</button></div></div>
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 px-5 py-4 dark:border-gray-800">
+        <span className="text-sm text-gray-500 dark:text-gray-400">
+          Showing {total ? startIndex + 1 : 0} to {Math.min(startIndex + perPage, total)} of {total}
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" disabled={page === 1 || loading} onClick={() => setPage((current) => Math.max(1, current - 1))} className="h-9 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-800 dark:text-gray-300">Previous</button>
+          {pageNumbers.map((pageNumber) => (
+            <button key={pageNumber} type="button" disabled={loading} onClick={() => setPage(pageNumber)} aria-current={page === pageNumber ? "page" : undefined} className={`size-9 rounded-lg border text-sm font-medium disabled:cursor-not-allowed ${page === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"}`}>
+              {pageNumber}
+            </button>
+          ))}
+          <button type="button" disabled={page === totalPages || loading} onClick={() => setPage((current) => Math.min(totalPages, current + 1))} className="h-9 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-800 dark:text-gray-300">Next</button>
+        </div>
+      </footer>
     </section>
   </>;
 }

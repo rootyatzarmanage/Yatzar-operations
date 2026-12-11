@@ -1,13 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
 export type MapRecord = { id: string; name: string; address: string; color: string; latitude?: number; longitude?: number };
 type Pin = MapRecord & { lat: number; lon: number };
 
-export default function RecordMapView({ records }: { records: MapRecord[] }) {
+export default function RecordMapView({ records, onRecordClick }: {
+  records: MapRecord[];
+  onRecordClick?: (record: MapRecord) => void;
+}) {
   const [pins, setPins] = useState<Pin[]>([]);
   const [mapNode, setMapNode] = useState<HTMLDivElement | null>(null);
+  const onRecordClickRef = useRef(onRecordClick);
+  useEffect(() => { onRecordClickRef.current = onRecordClick; }, [onRecordClick]);
   useEffect(() => {
     let active = true;
     const withAddress = records.filter((record) => record.address.trim());
@@ -41,8 +46,10 @@ export default function RecordMapView({ records }: { records: MapRecord[] }) {
     const bounds = L.latLngBounds([]);
     pins.forEach((pin) => {
       const color = /^#[\da-f]{3,8}$/i.test(pin.color) ? pin.color : "#64748b";
-      const icon = L.divIcon({ className: "", html: `<span style="display:block;width:18px;height:18px;border:3px solid white;border-radius:50%;background:${color};box-shadow:0 1px 5px #333"></span>`, iconSize: [18, 18], iconAnchor: [9, 9] });
-      L.marker([pin.lat, pin.lon], { icon }).bindTooltip(pin.name, {
+      const icon = L.divIcon({ className: "", html: `<span style="display:block;width:18px;height:18px;border:3px solid white;border-radius:50%;background:${color};box-shadow:0 1px 5px #333;cursor:pointer"></span>`, iconSize: [18, 18], iconAnchor: [9, 9] });
+      const marker = L.marker([pin.lat, pin.lon], { icon, title: pin.name, alt: `Open ${pin.name}` });
+      marker.on("click", () => onRecordClickRef.current?.(pin));
+      marker.bindTooltip(pin.name, {
         permanent: true,
         direction: "top",
         offset: [0, -8],
