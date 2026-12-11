@@ -1,5 +1,5 @@
-from fastapi import APIRouter, HTTPException
-from sqlalchemy import select
+from fastapi import APIRouter, HTTPException, Query
+from sqlalchemy import func, or_, select
 
 from yo.core.database import DatabaseSession
 from yo.core.mail_worker_notify import notify_mail_worker
@@ -15,6 +15,7 @@ from yo.models.control_panel import (
     utcnow,
 )
 from yo.models.activity_notification_recipient import ActivityNotificationRecipient
+from yo.models.audit_log import AuditLog
 from yo.schemas.requests.control_panel import EmailNotificationSettingsRequest
 from yo.schemas.requests.activity_workflow import ActivityMailSettingsRequest, ActivityNotificationRecipientsRequest
 from yo.schemas.responses.activity_workflow import ActivityMailSettingsResponse, ActivityMailSettingResponse, TaskMailSettingResponse, ActivityNotificationRecipientsResponse, ActivityRecipientListsResponse
@@ -156,6 +157,67 @@ async def save_activity_mail_settings(
 def require_super_admin(current_user: CurrentUser):
     if not current_user.role or current_user.role.name != "Super Admin":
         raise HTTPException(status_code=403, detail="Super Admin role required")
+
+
+@router.get("/activity-logs")
+async def list_activity_logs(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    search: str | None = Query(default=None, max_length=200),
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=25, ge=1, le=100),
+):
+    require_super_admin(current_user)
+    query = select(AuditLog)
+    count_query = select(func.count(AuditLog.id))
+    if search and search.strip():
+        pattern = f"%{search.strip()}%"
+        matching = or_(
+            AuditLog.actor_name.ilike(pattern),
+            AuditLog.menu_name.ilike(pattern),
+            AuditLog.action.ilike(pattern),
+            AuditLog.entity_type.ilike(pattern),
+            AuditLog.entity_id.ilike(pattern),
+            AuditLog.summary.ilike(pattern),
+        )
+        query = query.where(matching)
+        count_query = count_query.where(matching)
+    total = await session.scalar(count_query) or 0
+    events = await session.scalars(
+        query.order_by(AuditLog.event_at.desc(), AuditLog.id.desc())
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+    )
+    metadata_fields = {
+        "id", "user_id", "created_at", "updated_at", "deleted_at",
+        "created_by", "updated_by", "deleted_by",
+    }
+    return SuccessResponse(data={
+        "items": [{
+            "id": str(event.id),
+            "workspace_name": event.workspace_name,
+            "actor_name": event.actor_name,
+            "menu_name": event.menu_name,
+            "action": event.action,
+            "entity_type": event.entity_type,
+            "entity_id": event.entity_id,
+            "outcome": event.outcome,
+            # Legacy fallback rows only know which keys were submitted, not
+            # which values changed. Never present those keys as actual edits.
+            "changed_fields": [] if event.action == "updated" and " using " in event.summary else [
+                field for field in event.changed_fields if field.lower() not in metadata_fields
+            ],
+            "changed_values": {} if event.action == "updated" and " using " in event.summary else {
+                field: values for field, values in (event.changed_values or {}).items()
+                if field.lower() not in metadata_fields
+            },
+            "summary": event.summary,
+            "event_at": event.event_at,
+        } for event in events],
+        "total": total,
+        "page": page,
+        "per_page": per_page,
+    })
 
 
 @router.get("/email-notifications", response_model=SuccessResponse[EmailNotificationSettingsRequest])

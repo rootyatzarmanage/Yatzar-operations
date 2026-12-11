@@ -3,6 +3,8 @@ import { listTags, type Tag } from "@/api/tags";
 import {
   createContact,
   deleteContact,
+  getContactTimeline,
+  formatContactTimelineEvent,
   getContactPhotoUrl,
   listContacts,
   toContactPayload,
@@ -37,6 +39,12 @@ import SearchableTagPicker from "@/components/records/SearchableTagPicker";
 import TagBadge from "@/components/common/TagBadge";
 import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
 import ManageColumns, { usePersistentVisibleColumns } from "@/components/common/ManageColumns";
+import RecordMapView from "@/components/records/RecordMapView";
+import AddressMapPicker from "@/components/records/AddressMapPicker";
+import { listTasks } from "@/api/task";
+import { listMeetings } from "@/api/meetings";
+import { getEmailMarketingRecipients, listEmailMarketingCampaigns } from "@/api/emailMarketing";
+import { listCampaigns } from "@/api/campaigns";
 import { ChevronDown, FileText, Plus, Search, Zap } from "lucide-react";
 import {
   useCallback,
@@ -81,6 +89,8 @@ const emptyForm: ContactFields = {
   state: "",
   country: "",
   pincode: "",
+  latitude: "",
+  longitude: "",
   otherAddressLine1: "",
   otherAddressLine2: "",
   otherCity: "",
@@ -249,6 +259,8 @@ function fromApiContact(contact: Contact): LocalContact {
     state: contact.mailing_state ?? "",
     country: contact.mailing_country ?? "",
     pincode: contact.mailing_zip ?? "",
+    latitude: contact.latitude == null ? "" : String(contact.latitude),
+    longitude: contact.longitude == null ? "" : String(contact.longitude),
     otherAddressLine1: contact.other_building ?? "",
     otherAddressLine2: contact.other_street ?? "",
     otherCity: contact.other_city ?? "",
@@ -282,7 +294,7 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const [, setLeadSourcesLoading] = useState(true);
   const [, setLeadSourcesError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
-  const [displayMode, setDisplayMode] = useState<"list" | "chart">("list");
+  const [displayMode, setDisplayMode] = useState<"list" | "chart" | "map">("list");
   const [filterValues, setFilterValues] = useState<{ leadSource: string; department: string; workspace: string; owner: string; tag: string[] }>({ leadSource: "", department: "", workspace: "", owner: "", tag: [] });
   const [sortState, setSortState] = useState<{ key: ContactSortKey; direction: "asc" | "desc" } | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -297,11 +309,63 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [viewing, setViewing] = useState(false);
+  const [contactRelated, setContactRelated] = useState<{ title: string; items: { title: string; detail?: string }[] }[]>([]);
+  const [contactTimeline, setContactTimeline] = useState<{ title: string; detail?: string; date?: string }[]>([]);
   const [formValues, setFormValues] = useState<ContactFields>(emptyForm);
   const [formErrors, setFormErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState("");
   const [pageError, setPageError] = useState("");
   const [notice, setNotice] = useState("");
+  useEffect(() => {
+    let active = true;
+    if (!viewing || !editingId) { setContactRelated([]); setContactTimeline([]); return; }
+    const contact = contacts.find((item) => item.id === editingId);
+    if (!contact) return;
+    const loadCampaignModule = async () => {
+      const all: Array<{ id: string; campaign_name: string; status: string | null }> = [];
+      let page = 1;
+      let total = 0;
+      do {
+        const workspaceId = currentWorkspace?.id ?? contact.workspace;
+        const result = await listCampaigns({ workspaceId: workspaceId || undefined, page, perPage: 100 });
+        if (!result.campaigns || !("items" in result.campaigns)) break;
+        all.push(...result.campaigns.items.map((campaign) => ({ id: campaign.id, campaign_name: campaign.campaign_name, status: campaign.status })));
+        total = result.campaigns.total;
+        page += 1;
+      } while (all.length < total);
+      return all;
+    };
+    const recordWorkspaceId = currentWorkspace?.id ?? contact.workspace;
+    void Promise.allSettled([listTasks(), listMeetings({ page: 1, perPage: 100 }), listEmailMarketingCampaigns(), loadCampaignModule(), getContactTimeline(editingId, recordWorkspaceId || undefined)]).then(async ([taskResult, meetingResult, emailCampaignResult, campaignModuleResult, auditResult]) => {
+      if (!active) return;
+      const tasks = taskResult.status === "fulfilled" ? taskResult.value.filter((task) => task.contact_selection?.contact_ids?.includes(editingId)) : [];
+      const meetings = meetingResult.status === "fulfilled" ? meetingResult.value.items.filter((meeting) => meeting.participants.some((person) => person.id === editingId && person.type === "contact")) : [];
+      const tagIds = contactTagIds(contact);
+      const emailCampaigns = emailCampaignResult.status === "fulfilled" ? emailCampaignResult.value : [];
+      const campaigns = campaignModuleResult.status === "fulfilled" ? campaignModuleResult.value : [];
+      const taskRows = (rows: typeof tasks) => rows.map((task) => ({ title: task.subject, detail: `${task.status}${task.due_date ? ` · Due ${task.due_date}` : ""}` }));
+      setContactRelated([
+        { title: "Open Tasks", items: taskRows(tasks.filter((task) => task.status.toLowerCase() !== "completed")) },
+        { title: "Closed Tasks", items: taskRows(tasks.filter((task) => task.status.toLowerCase() === "completed")) },
+        { title: "Invited Meetings", items: meetings.map((meeting) => ({ title: meeting.title, detail: new Date(meeting.starts_at).toLocaleString() })) },
+        { title: "Products", items: [] },
+        { title: "Emails", items: (await Promise.allSettled(emailCampaigns.map(async (campaign) => {
+          const status = (campaign.status ?? "").toLowerCase();
+          const isTagged = campaign.tag_ids?.some((id) => tagIds.includes(id)) ?? false;
+          const isDraftOrScheduled = isTagged && (status.includes("draft") || status.includes("scheduled"));
+          const recipients = status.includes("sent") ? await getEmailMarketingRecipients(campaign.id) : [];
+          const wasSent = Boolean(contact.email) && recipients.some((recipient) => recipient.sent && recipient.email.trim().toLowerCase() === contact.email.trim().toLowerCase());
+          if (!isDraftOrScheduled && !wasSent) return null;
+          const workspaceId = currentWorkspace?.id ?? contact.workspace;
+          return { title: campaign.subject, detail: campaign.status, href: `${workspaceId ? `/workspace/${workspaceId}` : ""}/email-marketing#view-${campaign.id}` };
+        }))).flatMap((result) => result.status === "fulfilled" && result.value ? [result.value] : []) },
+        { title: "Campaigns", items: campaigns.map((campaign) => { const workspaceId = currentWorkspace?.id ?? contact.workspace; return { title: campaign.campaign_name, detail: campaign.status ?? "", href: `${workspaceId ? `/workspace/${workspaceId}` : ""}/campaigns#view-${campaign.id}` }; }) },
+      ]);
+      const auditEvents = auditResult.status === "fulfilled" ? auditResult.value.map(formatContactTimelineEvent) : [];
+      setContactTimeline([...(auditEvents.length ? auditEvents : [{ title: "Contact created", date: contact.createdAt }]), ...tasks.map((task) => ({ title: `Task: ${task.subject}`, detail: task.status, date: task.updated_at || task.created_at })), ...meetings.map((meeting) => ({ title: `Meeting: ${meeting.title}`, date: meeting.starts_at }))].sort((a, b) => String(b.date ?? "").localeCompare(String(a.date ?? ""))));
+    });
+    return () => { active = false; };
+  }, [viewing, editingId, contacts, currentWorkspace?.id]);
   useAutoDismissMessage(notice, setNotice);
   const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState("");
@@ -640,6 +704,8 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       state: contact.state,
       country: contact.country,
       pincode: contact.pincode,
+      latitude: contact.latitude,
+      longitude: contact.longitude,
       otherAddressLine1: contact.otherAddressLine1,
       otherAddressLine2: contact.otherAddressLine2,
       otherCity: contact.otherCity,
@@ -705,6 +771,8 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       state: contact.state,
       country: contact.country,
       pincode: contact.pincode,
+      latitude: contact.latitude,
+      longitude: contact.longitude,
       otherAddressLine1: contact.otherAddressLine1,
       otherAddressLine2: contact.otherAddressLine2,
       otherCity: contact.otherCity,
@@ -777,7 +845,8 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   };
 
   const updateField = (field: FieldKey, value: string | boolean) => {
-    setFormValues((current) => ({ ...current, [field]: value }));
+    const mailingFields: FieldKey[] = ["addressLine1", "addressLine2", "city", "state", "country", "pincode"];
+    setFormValues((current) => ({ ...current, [field]: value, ...(mailingFields.includes(field) ? { latitude: "", longitude: "" } : {}) }));
     setFormErrors((current) => ({ ...current, [field]: undefined }));
   };
 
@@ -1346,7 +1415,7 @@ const handleBulkTag = async () => {
               entries
             </label>
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-nowrap sm:items-center">
-            <RecordViewSwitch value={displayMode} onChange={(mode) => setDisplayMode(mode === "chart" ? "chart" : "list")} />
+            <RecordViewSwitch value={displayMode} onChange={(mode) => setDisplayMode(mode === "chart" || mode === "map" ? mode : "list")} withMap />
             <div className="hidden w-3 shrink-0 sm:block" aria-hidden="true" />
             <div className="relative w-full sm:w-64 sm:shrink-0">
               <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 text-gray-400">
@@ -1407,6 +1476,12 @@ const handleBulkTag = async () => {
   </div>
 )}
 
+        {displayMode === "map" && <div className="p-4"><RecordMapView records={filteredContacts.map(({ contact }) => {
+          const address = [contact.addressLine1, contact.addressLine2, contact.city, contact.state, contact.country, contact.pincode].filter(Boolean).join(", ");
+          const firstTag = contactTagIds(contact).map((id) => tags.find((tag) => tag.id === id)).find(Boolean);
+          const label = contactName(contact).trim() || contact.company.trim() || contact.email.trim() || "Unnamed contact";
+          return { id: contact.id, name: label, address, color: firstTag?.color ?? "#64748b", latitude: contact.latitude ? Number(contact.latitude) : undefined, longitude: contact.longitude ? Number(contact.longitude) : undefined };
+        })} /></div>}
         {displayMode === "chart" && <RecordChartView rows={filteredContacts} title="Contacts chart" fields={[
           { label: "Contact Name", get: ({ contact }) => contactName(contact) },
           { label: "Company", get: ({ contact }) => contact.company },
@@ -1416,7 +1491,7 @@ const handleBulkTag = async () => {
           { label: "Workspaces", get: ({ workspaceIds }) => workspaceIds.map((id) => workspaceNames.get(id) ?? id).join(", ") },
           { label: "Lead Source", get: ({ contact }) => contact.leadSource },
         ]} />}
-        <div className={`custom-scrollbar max-w-full overflow-x-auto ${displayMode === "chart" ? "hidden" : ""}`}>
+        <div className={`custom-scrollbar max-w-full overflow-x-auto ${displayMode !== "list" ? "hidden" : ""}`}>
           <table className="w-full min-w-[900px] text-start">
               <thead className="border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/2">
                 <tr>
@@ -1723,6 +1798,8 @@ const handleBulkTag = async () => {
               { label: "Description", value: formValues.description },
             ] },
           ]}
+          related={contactRelated}
+          timeline={contactTimeline}
         />
       )}
 
@@ -1952,6 +2029,12 @@ const handleBulkTag = async () => {
                     </button>
                   </div>
                   <p className="text-xs font-medium text-gray-700 dark:text-gray-300">Mailing address</p>
+                  <AddressMapPicker
+                    address={[formValues.addressLine1, formValues.addressLine2, formValues.city, formValues.state, formValues.country, formValues.pincode].filter(Boolean).join(", ")}
+                    point={formValues.latitude && formValues.longitude ? { lat: Number(formValues.latitude), lon: Number(formValues.longitude) } : null}
+                    onPointChange={(point) => setFormValues((current) => ({ ...current, latitude: String(point.lat), longitude: String(point.lon) }))}
+                    onAddressChange={(parts) => setFormValues((current) => ({ ...current, addressLine1: parts.building, addressLine2: parts.street, city: parts.city, state: parts.state, country: parts.country, pincode: parts.postalCode, latitude: parts.latitude, longitude: parts.longitude }))}
+                  />
                   {renderAddressFields()}
                   <div className="border-t border-gray-100 pt-4 dark:border-gray-800">
                     <p className="mb-4 text-xs font-medium text-gray-700 dark:text-gray-300">Other address</p>

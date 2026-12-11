@@ -861,7 +861,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                   {[5, 10, 25, 50].map((n) => <option key={n} value={n}>{n}</option>)}
                 </select> entries
               </label>
-              {activeTaskTab === "board" && <RecordViewSwitch value={displayMode} onChange={setDisplayMode} kanban />}
+              {activeTaskTab === "board" && <RecordViewSwitch value={displayMode} onChange={(mode) => setDisplayMode(mode === "kanban" ? "kanban" : mode === "chart" ? "chart" : "list")} kanban />}
               <div className="hidden w-3 shrink-0 sm:block" aria-hidden="true" />
               <input type="search" value={searchTerm} onChange={(e) => { setSearchTerm(e.target.value); setPage(1); setCompletedPage(1); }} placeholder="Search tasks" className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-300 sm:w-64 sm:shrink-0 dark:border-gray-800 dark:text-white/90" />
               <FilterMenu

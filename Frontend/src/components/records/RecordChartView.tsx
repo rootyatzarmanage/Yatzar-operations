@@ -1,6 +1,6 @@
 import Chart from "react-apexcharts";
 import type { ApexOptions } from "apexcharts";
-import { BarChart3, ChartNoAxesColumn, ChartSpline, ChartPie, List, AreaChart, Columns3 } from "lucide-react";
+import { BarChart3, ChartNoAxesColumn, ChartSpline, ChartPie, List, AreaChart, Columns3, MapPinned } from "lucide-react";
 import { useMemo, useState } from "react";
 
 export type ChartField<T> = { label: string; get: (record: T) => unknown };
@@ -17,15 +17,18 @@ export function RecordViewSwitch({
   value,
   onChange,
   kanban = false,
+  withMap = false,
 }: {
-  value: "list" | "chart" | "kanban";
-  onChange: (value: "list" | "chart" | "kanban") => void;
+  value: "list" | "chart" | "kanban" | "map";
+  onChange: (value: "list" | "chart" | "kanban" | "map") => void;
   kanban?: boolean;
+  withMap?: boolean;
 }) {
   const options = [
     { id: "list" as const, label: "List", icon: List },
     ...(kanban ? [{ id: "kanban" as const, label: "Kanban", icon: Columns3 }] : []),
     { id: "chart" as const, label: "Chart", icon: BarChart3 },
+    ...(withMap ? [{ id: "map" as const, label: "Map", icon: MapPinned }] : []),
   ];
   return (
     <div role="group" aria-label="Record view" className="inline-flex h-10 items-center rounded-lg border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-transparent">

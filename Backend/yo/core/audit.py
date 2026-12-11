@@ -51,6 +51,10 @@ _SENSITIVE_FIELD_NAMES = (
     "password", "token", "secret", "credential", "authorization", "mail_password",
     "content", "body", "html", "message",
 )
+_AUDIT_METADATA_FIELDS = {
+    "id", "user_id", "created_at", "updated_at", "deleted_at",
+    "created_by", "updated_by", "deleted_by",
+}
 
 _MENU_BY_PREFIX = {
     "auth": "Authentication",
@@ -199,7 +203,8 @@ def _changed_fields(state: Any, is_new: bool) -> list[str]:
     }
     return sorted(
         key for key in keys
-        if not any(sensitive in key.lower() for sensitive in _SENSITIVE_FIELD_NAMES)
+        if key.lower() not in _AUDIT_METADATA_FIELDS
+        and not any(sensitive in key.lower() for sensitive in _SENSITIVE_FIELD_NAMES)
     )
 
 
@@ -302,9 +307,13 @@ async def add_fallback_audit(async_session: Any) -> None:
             select(Workspace.name).where(Workspace.id == request.workspace_id)
         )
     event_at = datetime.now(timezone.utc)
-    payload_fields = [
+    # A PUT/PATCH body usually contains the entire edit form. Treating every
+    # submitted key as changed creates misleading audit entries. Real changes
+    # are captured from ORM attribute history; fallback events must not guess.
+    payload_fields = [] if request.method in {"PUT", "PATCH"} else [
         field for field in request.payload
-        if not any(sensitive in field.lower() for sensitive in _SENSITIVE_FIELD_NAMES)
+        if field.lower() not in _AUDIT_METADATA_FIELDS
+        and not any(sensitive in field.lower() for sensitive in _SENSITIVE_FIELD_NAMES)
     ]
     payload_changes = {
         field: {"new": _json_safe(request.payload[field])}
@@ -354,7 +363,16 @@ def capture_orm_changes(session: Session, _flush_context: Any, _instances: Any) 
         if getattr(entity, "__tablename__", "") in _SKIP_TABLES or not session.is_modified(entity, include_collections=True):
             continue
         state = inspect(entity)
-        pending.append((entity, _entity_action(entity, "updated", state), _changed_fields(state, False), _changed_values(state, False)))
+        fields = _changed_fields(state, False)
+        values = _changed_values(state, False)
+        if getattr(entity, "__tablename__", "") == "contacts":
+            tag_history = state.attrs["tag_links"]
+            if tag_history.history.has_changes():
+                old_tag_ids = [str(link.tag_id) for link in tag_history.history.deleted]
+                new_tag_ids = [str(link.tag_id) for link in tag_history.history.added]
+                fields.append("tag_ids")
+                values["tag_ids"] = {"old": old_tag_ids, "new": new_tag_ids}
+        pending.append((entity, _entity_action(entity, "updated", state), fields, values))
     for entity in tuple(session.deleted):
         if getattr(entity, "__tablename__", "") not in _SKIP_TABLES:
             state = inspect(entity)
@@ -406,7 +424,11 @@ def capture_orm_changes(session: Session, _flush_context: Any, _instances: Any) 
             "request_path": request.path,
             "changed_fields": fields,
             "changed_values": values,
-            "summary": f"{_action_for_entity(action, request).capitalize()} {entity_type.lower()} record.",
+            "summary": (
+                f"Tags updated for {entity_type.lower()}."
+                if "tag_ids" in fields
+                else f"{_action_for_entity(action, request).capitalize()} {entity_type.lower()} record."
+            ),
             "event_at": event_at,
             "deleted_at": deleted_at,
         })

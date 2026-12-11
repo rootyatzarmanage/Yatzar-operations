@@ -1,4 +1,5 @@
 from uuid import UUID,uuid4
+from datetime import datetime, timezone
 from sqlalchemy import func, select
 from fastapi import  UploadFile
  
@@ -169,7 +170,7 @@ class ContactService:
         user_id: UUID,
         workspace_id: UUID | None = None,
     ) -> Contact:
-        await self.get_by_id(contact_id, user_id, workspace_id)
+        contact = await self.get_by_id(contact_id, user_id, workspace_id)
         values = request.model_dump(exclude_unset=True)
         tag_name = values.pop("tag_name", None)
         requested_tag_ids = values.pop("tag_ids", None)
@@ -209,15 +210,14 @@ class ContactService:
             values["email_opt_out"] = False
  
         values["updated_by"] = user_id
-        await self.repository.update_by_id(contact_id,values)
-        contact = await self.get_by_id(
-            contact_id,
-            user_id,
-            values.get("workspace_id", workspace_id),
-        )
+        for field, value in values.items():
+            setattr(contact, field, value)
+        contact.updated_at = datetime.now(timezone.utc)
         if requested_tag_ids is not None:
-            contact.tag_links = [ContactTag(tag_id=tag_id) for tag_id in requested_tag_ids]
-            await self.repository.session.flush()
+            existing_tag_ids = {link.tag_id for link in contact.tag_links}
+            if existing_tag_ids != set(requested_tag_ids):
+                contact.tag_links = [ContactTag(tag_id=tag_id) for tag_id in requested_tag_ids]
+                await self.repository.session.flush()
         return contact
  
     async def move_to(

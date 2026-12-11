@@ -31,6 +31,8 @@ export type ContactFields = {
   state: string;
   country: string;
   pincode: string;
+  latitude: string;
+  longitude: string;
   otherAddressLine1: string;
   otherAddressLine2: string;
   otherCity: string;
@@ -119,6 +121,64 @@ export type Contact = Omit<ContactPayload, "first_name" | "email" | "phone"> & {
   purchased_products: PurchasedProduct[];
 };
 
+export type ContactTimelineEvent = {
+  id: string;
+  action: string;
+  entity_type: string;
+  summary: string;
+  actor_name: string;
+  changed_fields: string[];
+  changed_values: Record<string, { old?: unknown; new?: unknown }>;
+  event_at: string;
+};
+
+const timelineFieldNames: Record<string, string> = {
+  first_name: "First name", last_name: "Last name", company: "Company", email: "Email",
+  phone: "Phone", mobile: "Mobile", mailing_building: "Building", mailing_street: "Street address",
+  mailing_city: "City", mailing_state: "State", mailing_country: "Country", mailing_zip: "Pincode",
+  latitude: "Map location", longitude: "Map location", tag_id: "Tags", tag_ids: "Tags",
+  owner_id: "Record owner", lead_source: "Lead source", lead_status: "Status", lead_priority: "Priority",
+  department: "Department", website: "Website", title: "Title", description: "Description",
+};
+
+export function formatContactTimelineEvent(event: ContactTimelineEvent) {
+  const fields = event.changed_fields.filter((field) => !["updated_at", "updated_by", "workspace_id"].includes(field));
+  const tagChange = fields.includes("tag_id") || fields.includes("tag_ids");
+  const addressChange = fields.some((field) => field.startsWith("mailing_") || ["latitude", "longitude"].includes(field));
+  let title = event.summary;
+  let detail = event.actor_name;
+  if (tagChange) {
+    const tagValues = event.changed_values.tag_ids;
+    const oldTags = Array.isArray(tagValues?.old) ? tagValues.old : [];
+    const newTags = Array.isArray(tagValues?.new) ? tagValues.new : [];
+    const tagIdChange = event.changed_values.tag_id;
+    const action = oldTags.length < newTags.length || (tagIdChange?.old == null && tagIdChange?.new != null)
+      ? "Tag added"
+      : oldTags.length > newTags.length || (tagIdChange?.old != null && tagIdChange?.new == null)
+        ? "Tag removed"
+        : "Tags updated";
+    title = action;
+  } else if (addressChange) {
+    title = "Mailing address updated";
+    const addressFields = fields.filter((field) => field.startsWith("mailing_") || ["latitude", "longitude"].includes(field));
+    const labels = [...new Set(addressFields.map((field) => timelineFieldNames[field]).filter(Boolean))];
+    if (labels.length) detail = `${event.actor_name} · ${labels.join(", ")}`;
+  } else if (event.action === "created") {
+    title = `${event.entity_type} created`;
+  } else if (event.action === "moved") {
+    title = `${event.entity_type} moved`;
+  } else if (event.action === "deleted") {
+    title = `${event.entity_type} deleted`;
+  } else if (fields.length > 6) {
+    title = `${event.entity_type} details updated`;
+  } else {
+    const labels = [...new Set(fields.map((field) => timelineFieldNames[field]).filter(Boolean))];
+    title = labels.length ? `${labels.join(", ")} updated` : `${event.entity_type} updated`;
+    if (labels.length && labels.length <= 3) detail = event.actor_name;
+  }
+  return { title, detail, date: event.event_at };
+}
+
 export type ContactStage = Contact["stage"];
 export type ContactList = {
   items: Contact[];
@@ -139,6 +199,8 @@ export function toContactPayload(fields: ContactFields): ContactPayload {
     mobile_country_code: nullable(fields.mobileCountryCode),
     date_of_birth: nullable(fields.dateOfBirth),
     email_opt_out: fields.emailOptOut,
+    latitude: fields.latitude.trim() ? Number(fields.latitude) : null,
+    longitude: fields.longitude.trim() ? Number(fields.longitude) : null,
     description: nullable(fields.description),
     first_name: fields.firstName.trim(),
     last_name: nullable(fields.lastName),
@@ -182,6 +244,11 @@ export function getContactPhotoUrl(photo: string | null): string {
 
 export async function listContacts(): Promise<Contact[]> {
   return listContactStage("contact");
+}
+
+export function getContactTimeline(contactId: string, workspaceId?: string): Promise<ContactTimelineEvent[]> {
+  const query = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : "";
+  return request<ContactTimelineEvent[]>(`/contacts/${encodeURIComponent(contactId)}/timeline${query}`);
 }
 
 export async function listContactStage(
