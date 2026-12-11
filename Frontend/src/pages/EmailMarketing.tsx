@@ -515,7 +515,7 @@ function ViewCampaignModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5"
+            className="rounded-lg p-2 text-gray-600 border border-gray-300 hover:bg-red-50 hover:border-red-300 hover:text-red-600 dark:hover:bg-white/5"
           >
             <X size={20} />
           </button>
@@ -528,16 +528,6 @@ function ViewCampaignModal({
             fitToWidth
             showNavigationControls
           />
-        </div>
-
-        <div className="flex justify-end border-t border-gray-200 px-6 py-4 dark:border-gray-800">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-600"
-          >
-            Close
-          </button>
         </div>
       </section>
     </div>
@@ -620,7 +610,7 @@ function ReportCampaignModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5"
+            className="rounded-lg p-2 text-gray-600 border border-gray-200 hover:bg-red-50 hover:border-red-300 hover:text-red-600 hover:bg-red-50 dark:hover:bg-white/5"
           >
             <X size={20} />
           </button>
@@ -1380,7 +1370,7 @@ export default function EmailMarketing() {
                                 campaign,
                               )
                             }
-                            className="rounded-md p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-blue-600 dark:text-gray-400 dark:hover:bg-white/10"
+                            className="rounded-md p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-[#00a6f4] dark:text-gray-400 dark:hover:bg-white/10"
                           >
                             <BarChart3 size={16} aria-hidden="true" />
                           </button>}
@@ -2025,7 +2015,7 @@ function EmailCampaignForm({
                         disabled={
                           !bulkRecipients.length
                         }
-                        className="inline-flex items-center gap-2 rounded-lg bg-[#00a6f4] px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#008ecf] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex items-center gap-2 rounded-lg bg-[#00a6f4] px-3 py-2 text-sm font-normal text-white transition-colors hover:bg-[#008ecf] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         Click to view
                       </button>
@@ -2110,7 +2100,7 @@ function EmailCampaignForm({
   <button
     type="submit"
     disabled={isSaving}
-    className="rounded-lg bg-[#00a6f4] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#008ecf] disabled:cursor-wait disabled:opacity-60"
+    className="rounded-lg bg-[#00a6f4] px-4 py-2.5 text-sm font-normal text-white transition-colors hover:bg-[#008ecf] disabled:cursor-wait disabled:opacity-60"
   >
     {isSaving ? "Saving…" : scheduledAt ? (isEditing ? "Save and schedule" : "Schedule email") : (isEditing ? "Save and send" : "Send email")}
   </button>
@@ -2190,7 +2180,7 @@ function StatusBadge({
       className={`inline-flex rounded-md px-2.5 py-1 text-xs font-medium ${
         isComplete
           ? (mailType === "test"
-            ? "bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400"
+            ? "bg-brand-50 text-brand-500 dark:bg-blue-500/15 dark:text-blue-400"
             : "bg-success-50 text-success-600 dark:bg-success-500/15 dark:text-success-400")
           : isPending
             ? "bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400"

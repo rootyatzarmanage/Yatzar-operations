@@ -70,6 +70,7 @@ export default function RecordChartView<T>({ rows, fields, title = "Chart view" 
     dataLabels: { enabled: isPie },
     legend: { position: isPie ? "bottom" : "top", horizontalAlign: "left" },
     stroke: { curve: "smooth", width: chartType === "line" ? 3 : 2 },
+    markers: { size: chartType === "line" ? 5 : 0, hover: { size: 7 } },
     fill: { opacity: chartType === "area" ? 0.3 : 1 },
     colors: ["#59d4d1", "#60a5fa", "#fbbf24", "#f87171", "#a78bfa", "#34d399", "#fb923c", "#38bdf8"],
     tooltip: { y: { formatter: (value) => `${value} record${value === 1 ? "" : "s"}` } },
