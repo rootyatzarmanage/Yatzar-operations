@@ -60,6 +60,12 @@ const emptyActivityVisibility = (): Record<ActivityVisibilityMenu, ActivityVisib
   meetings: { visibility: "individual", created_by_user_ids: [], assigned_to_user_ids: [], groups: [] },
 });
 
+const AnalyticsIcon: MenuItem["icon"] = (props) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
+    <path strokeLinecap="round" strokeLinejoin="round" d="M4 19V5m0 14h16M8 15v-4m4 4V7m4 8v-7m4 7v-3" />
+  </svg>
+);
+
 const operations: { key: Permission; label: string }[] = [
   { key: "create", label: "Create" },
   { key: "view", label: "View" },
@@ -71,6 +77,7 @@ const knownMenuItems: MenuItem[] = [
   { name: "Teams", icon: UsersIcon },
   { name: "App Permission", icon: ShieldIcon },
   { name: "Workspace", icon: WorkspaceIcon },
+  { name: "Analytics", icon: AnalyticsIcon },
   { name: "Contacts", icon: ContactsIcon },
   { name: "Tags", icon: GridIcon },
   { name: "Leads", icon: ContactsIcon },

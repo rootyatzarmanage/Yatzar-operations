@@ -26,6 +26,7 @@ import Notifications from "./pages/Notifications";
 import GlobalCalendar from "./pages/GlobalCalendar";
 import Announcements from "./pages/Announcements";
 import ActivityLogs from "./pages/ActivityLogs";
+import Analytics from "./pages/Analytics";
 import Trash from "./pages/Trash";
 import { hasPermission, useAuth } from "./context/AuthContext";
 import { useWorkspace } from "./context/WorkspaceContext";
@@ -108,6 +109,11 @@ function TrashPermissionRoute({ children }: { children: ReactNode }) {
     hasPermission(user, menu, "delete"),
   );
   return canDeleteAnyStage ? children : <Navigate to="/" replace />;
+}
+
+function AnalyticsPermissionRoute() {
+  const { user } = useAuth();
+  return hasPermission(user, "Analytics", "view") ? <Analytics /> : <Navigate to="/" replace />;
 }
 
 function MenuPermissionRoute({ menu, children, requireWorkspace = false }: { menu: string; children: ReactNode; requireWorkspace?: boolean }) {
@@ -200,6 +206,7 @@ export default function App() {
             {/* Workspace menu: Engagement */}
             <Route path="/workspace/:workspaceId" element={<WorkspaceScopeRoute />}>
               <Route index element={<LegacyWorkspaceRedirect section="contacts" />} />
+              <Route path="analytics" element={<AnalyticsPermissionRoute />} />
               <Route path="contacts" element={<ContactsScopeRoute><Contacts /></ContactsScopeRoute>} />
               <Route path="contacts/:recordId" element={<ContactsScopeRoute><Contacts /></ContactsScopeRoute>} />
               <Route path="contacts/:recordId/:recordAction" element={<ContactsScopeRoute><Contacts /></ContactsScopeRoute>} />

@@ -11,7 +11,7 @@ import {
   UsersIcon,
   WorkspaceIcon,
 } from "../icons";
-import { CalendarDays, Volume1, Calendar1, Tag, Bell, Activity } from 'lucide-react'
+import { CalendarDays, Volume1, Calendar1, Tag, Bell, Activity, ChartNoAxesColumn } from 'lucide-react'
 import { ChevronLeft, MessageSquare, User, UsersRound, UserRoundPlus, UserRoundCheck, Trash2, ClipboardList, CalendarClock, Phone, Megaphone, Mail, Image, } from "lucide-react"
 import { Settings2 } from "lucide-react"
 import { cn } from "../utils";
@@ -61,6 +61,9 @@ function permissionMenuForPath(path: string): string | null {
 
 function canViewPath(user: Parameters<typeof hasPermission>[0], path: string) {
   const workspacePath = path.replace(/^\/workspace\/[^/]+/, "");
+  if (workspacePath === "/analytics" || path === "/analytics") {
+    return hasPermission(user, "Analytics", "view");
+  }
   if (workspacePath === "/trash" || path === "/trash") {
     return ["Contacts", "Leads", "Customers"].some((menu) => hasPermission(user, menu, "delete"));
   }
@@ -118,6 +121,7 @@ const workspaceNavItems: NavItem[] = [
     icon: <MessageSquare size={24} />,
     name: "Engagement",
     subItems: [
+      { name: "Analytics", path: "/analytics", icon: <ChartNoAxesColumn size={18} /> },
       { name: "Contacts", path: "/contacts" },
       { name: "Leads", path: "/leads" },
       { name: "Customer", path: "/customers" },
