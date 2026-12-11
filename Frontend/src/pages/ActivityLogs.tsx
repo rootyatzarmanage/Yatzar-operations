@@ -7,7 +7,8 @@ import { listActivityLogs, type ActivityLog } from "@/api/activityLogs";
 const inputClass = "h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 outline-none focus:border-brand-300 focus:ring-2 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-gray-dark dark:text-gray-200";
 
 function formatAuditValue(value: unknown) {
-  if (value === null || value === undefined || value === "") return "—";
+  if (value === null || value === undefined) return "null";
+  if (value === "") return '""';
   if (typeof value === "string") return value;
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
@@ -23,17 +24,29 @@ function formatFieldName(field: string) {
   return labels[field] ?? field.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-function displayFieldChange(values: { old?: unknown; new?: unknown }) {
+function displayFieldChange(values: { old?: unknown; new?: unknown }, action: string) {
   const hasOld = Object.hasOwn(values, "old");
   const hasNew = Object.hasOwn(values, "new");
-  if (!hasOld) return formatAuditValue(values.new);
-  if (!hasNew || values.new === null || values.new === undefined || values.new === "") {
-    return `${formatAuditValue(values.old)} → Cleared`;
-  }
-  if (values.old === null || values.old === undefined || values.old === "") {
-    return formatAuditValue(values.new);
-  }
-  return `${formatAuditValue(values.old)} → ${formatAuditValue(values.new)}`;
+  return {
+    before: hasOld ? formatAuditValue(values.old) : action === "created" ? "null" : "Not recorded",
+    after: hasNew ? formatAuditValue(values.new) : "Not recorded",
+  };
+}
+
+function FieldChange({ field, values, action }: {
+  field: string;
+  values?: { old?: unknown; new?: unknown };
+  action: string;
+}) {
+  const label = formatFieldName(field);
+  const change = values ? displayFieldChange(values, action) : null;
+  return <div className="leading-4">
+    <span className="font-semibold text-gray-700 dark:text-gray-200">{label}</span>
+    {change && <div className="mt-0.5 space-y-0.5 break-words text-gray-500 dark:text-gray-400">
+      <div><span className="font-medium text-gray-400 dark:text-gray-500">Before {label}:</span> {change.before}</div>
+      <div><span className="font-medium text-brand-600 dark:text-brand-300">After {label}:</span> {change.after}</div>
+    </div>}
+  </div>;
 }
 
 export default function ActivityLogs() {
@@ -82,18 +95,15 @@ export default function ActivityLogs() {
               <td className="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">{item.workspace_name || "—"}</td>
               <td className="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">{item.menu_name}</td>
               <td className="px-4 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${item.outcome === "success" ? "bg-success-50 text-success-700 dark:bg-success-500/10 dark:text-success-300" : "bg-error-50 text-error-700 dark:bg-error-500/10 dark:text-error-300"}`}>{item.action}</span></td>
-              <td className="max-w-sm px-4 py-4 text-sm text-gray-700 dark:text-gray-300">{item.summary}{item.entity_id && <span className="mt-1 block truncate text-xs text-gray-400">{item.entity_type} · {item.entity_id}</span>}</td>
+              <td className="max-w-sm px-4 py-4 text-sm text-gray-700 dark:text-gray-300">{item.summary}{item.entity_label && <span className="mt-1 block truncate text-xs text-gray-400">{item.entity_type.replace(/s$/, "")}</span>}</td>
               <td className="max-w-sm px-4 py-3 text-xs text-gray-600 dark:text-gray-300">{item.changed_fields.length ? <div className="space-y-1.5">{item.changed_fields.slice(0, 3).map((field) => {
                 const values = item.changed_values?.[field];
-                return <div key={field} className="leading-4">
-                  <span className="font-semibold text-gray-700 dark:text-gray-200">{formatFieldName(field)}</span>
-                  {values && <div className="mt-0.5 break-words text-gray-500 dark:text-gray-400" title={displayFieldChange(values)}>{displayFieldChange(values)}</div>}
-                </div>;
+                return <FieldChange key={field} field={field} values={values} action={item.action} />;
               })}{item.changed_fields.length > 3 && <details className="pt-0.5">
                 <summary className="w-fit cursor-pointer select-none font-medium text-brand-600 hover:text-brand-700 dark:text-brand-300">+{item.changed_fields.length - 3} more changes</summary>
                 <div className="mt-2 space-y-1.5">{item.changed_fields.slice(3).map((field) => {
                   const values = item.changed_values?.[field];
-                  return <div key={field} className="leading-4"><span className="font-semibold text-gray-700 dark:text-gray-200">{formatFieldName(field)}</span>{values && <div className="mt-0.5 break-words text-gray-500 dark:text-gray-400">{displayFieldChange(values)}</div>}</div>;
+                  return <FieldChange key={field} field={field} values={values} action={item.action} />;
                 })}</div>
               </details>}</div> : <span className="text-gray-400">No field changes recorded</span>}</td>
             </tr>) : <tr><td colSpan={7} className="px-4 py-14 text-center text-sm text-gray-500">No activity logs found.</td></tr>}

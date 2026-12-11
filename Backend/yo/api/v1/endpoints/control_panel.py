@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import func, or_, select
 
@@ -16,6 +18,11 @@ from yo.models.control_panel import (
 )
 from yo.models.activity_notification_recipient import ActivityNotificationRecipient
 from yo.models.audit_log import AuditLog
+from yo.models.contact import Contact
+from yo.models.tag import Tag
+from yo.models.task import Task
+from yo.models.user import User
+from yo.models.workspace import Workspace
 from yo.schemas.requests.control_panel import EmailNotificationSettingsRequest
 from yo.schemas.requests.activity_workflow import ActivityMailSettingsRequest, ActivityNotificationRecipientsRequest
 from yo.schemas.responses.activity_workflow import ActivityMailSettingsResponse, ActivityMailSettingResponse, TaskMailSettingResponse, ActivityNotificationRecipientsResponse, ActivityRecipientListsResponse
@@ -188,6 +195,77 @@ async def list_activity_logs(
         .offset((page - 1) * per_page)
         .limit(per_page)
     )
+    events = list(events)
+    referenced_ids: set[UUID] = set()
+
+    def parse_uuid(value):
+        if not isinstance(value, str):
+            return None
+        try:
+            return UUID(value)
+        except ValueError:
+            return None
+
+    def collect_ids(value):
+        if isinstance(value, str):
+            parsed = parse_uuid(value)
+            if parsed is not None:
+                referenced_ids.add(parsed)
+        elif isinstance(value, dict):
+            for nested in value.values():
+                collect_ids(nested)
+        elif isinstance(value, (list, tuple)):
+            for nested in value:
+                collect_ids(nested)
+
+    for event in events:
+        collect_ids(event.changed_values or {})
+
+    linked_names: dict[str, str] = {}
+    if referenced_ids:
+        users = await session.scalars(select(User).where(User.id.in_(referenced_ids)))
+        for user in users:
+            full_name = " ".join(part for part in (user.first_name, user.last_name) if part)
+            linked_names[str(user.id)] = full_name or user.username
+        contacts = await session.scalars(select(Contact).where(Contact.id.in_(referenced_ids)))
+        for contact in contacts:
+            full_name = " ".join(part for part in (contact.first_name, contact.last_name) if part)
+            linked_names[str(contact.id)] = full_name or contact.company or contact.email or "Contact"
+        tags = await session.scalars(select(Tag).where(Tag.id.in_(referenced_ids)))
+        linked_names.update({str(tag.id): tag.name for tag in tags})
+        workspaces = await session.scalars(select(Workspace).where(Workspace.id.in_(referenced_ids)))
+        linked_names.update({str(workspace.id): workspace.name for workspace in workspaces})
+
+    def replace_linked_ids(value):
+        if isinstance(value, str):
+            try:
+                key = str(UUID(value))
+            except ValueError:
+                return value
+            return linked_names.get(key, "Linked record")
+        if isinstance(value, dict):
+            return {key: replace_linked_ids(nested) for key, nested in value.items()}
+        if isinstance(value, list):
+            return [replace_linked_ids(nested) for nested in value]
+        return value
+
+    task_ids = {
+        parsed_id
+        for event in events
+        if event.entity_type.lower() in {"task", "tasks"}
+        if (parsed_id := parse_uuid(event.entity_id)) is not None
+    }
+    task_names = {}
+    if task_ids:
+        tasks = await session.scalars(select(Task).where(Task.id.in_(task_ids)))
+        task_names = {str(task.id): task.subject for task in tasks}
+
+    def task_label(event):
+        parsed_id = parse_uuid(event.entity_id)
+        if parsed_id is not None and str(parsed_id) in task_names:
+            return task_names[str(parsed_id)]
+        subject_change = (event.changed_values or {}).get("subject") or {}
+        return subject_change.get("new") or subject_change.get("old")
     metadata_fields = {
         "id", "user_id", "created_at", "updated_at", "deleted_at",
         "created_by", "updated_by", "deleted_by",
@@ -200,18 +278,22 @@ async def list_activity_logs(
             "menu_name": event.menu_name,
             "action": event.action,
             "entity_type": event.entity_type,
-            "entity_id": event.entity_id,
+            "entity_label": task_label(event) if event.entity_type.lower() in {"task", "tasks"} else None,
             "outcome": event.outcome,
             # Legacy fallback rows only know which keys were submitted, not
             # which values changed. Never present those keys as actual edits.
             "changed_fields": [] if event.action == "updated" and " using " in event.summary else [
                 field for field in event.changed_fields if field.lower() not in metadata_fields
             ],
-            "changed_values": {} if event.action == "updated" and " using " in event.summary else {
+            "changed_values": {} if event.action == "updated" and " using " in event.summary else replace_linked_ids({
                 field: values for field, values in (event.changed_values or {}).items()
                 if field.lower() not in metadata_fields
-            },
-            "summary": event.summary,
+            }),
+            "summary": (
+                f"{event.action.capitalize()} task: {task_label(event)}"
+                if event.entity_type.lower() in {"task", "tasks"} and task_label(event)
+                else event.summary
+            ),
             "event_at": event.event_at,
         } for event in events],
         "total": total,

@@ -7,7 +7,7 @@ export type ActivityLog = {
   menu_name: string;
   action: string;
   entity_type: string;
-  entity_id: string | null;
+  entity_label: string | null;
   outcome: string;
   changed_fields: string[];
   changed_values: Record<string, { old?: unknown; new?: unknown }>;

@@ -119,6 +119,17 @@ async def list_deleted_contacts(
     result = await service.list_deleted_by_stage(
         stage, current_user.id, workspace_id, search, page, per_page,
     )
+    data = ContactListResponse(
+        items=[ContactResponse.model_validate(item) for item in result["items"]],
+        total=result["total"],
+        page=result["page"],
+        per_page=result["per_page"],
+    )
+    return SuccessResponse(
+        success=True,
+        message=f"Deleted {stage} records fetched successfully",
+        data=data,
+    )
 
 
 @router.get(
