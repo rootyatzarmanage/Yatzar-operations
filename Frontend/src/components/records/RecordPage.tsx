@@ -922,7 +922,7 @@ export default function RecordPage<T extends StoredRecord>({
           </div>
 
           <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-            <label className="flex shrink-0 items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+            {displayMode === "list" && <label className="flex shrink-0 items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
               Show
               <select
                 value={entriesPerPage}
@@ -937,7 +937,7 @@ export default function RecordPage<T extends StoredRecord>({
                 ))}
               </select>
               entries
-            </label>
+            </label>}
             <div className="flex flex-col gap-3 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-end">
             <div className="relative flex flex-nowrap items-center gap-2">
               <RecordViewSwitch value={displayMode} onChange={(mode) => setDisplayMode(mode === "chart" || mode === "map" ? mode : "list")} withMap />
@@ -1083,20 +1083,20 @@ export default function RecordPage<T extends StoredRecord>({
                     <td className="px-3 py-4 sm:px-5">
                       <div className="flex items-center justify-center gap-1 sm:gap-3">
                         {moveButtons(record)}
-                        {recordRoutes ? <Link to={`${location.pathname.replace(/\/$/, "")}/${record.id}`} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10" aria-label={`View ${recordName(record)}`} title="View">
+                        {recordRoutes ? <Link to={`${location.pathname.replace(/\/$/, "")}/${record.id}`} className="rounded-md p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200" aria-label={`View ${recordName(record)}`} title="View">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
                             <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
                             <circle cx="12" cy="12" r="2.5" />
                           </svg>
-                        </Link> : <button type="button" onClick={() => openView(record)} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10" aria-label={`View ${recordName(record)}`} title="View">
+                        </Link> : <button type="button" onClick={() => openView(record)} className="rounded-md p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200" aria-label={`View ${recordName(record)}`} title="View">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" /><circle cx="12" cy="12" r="2.5" /></svg>
                         </button>}
-                        {canUpdate && (recordRoutes ? <Link to={`${location.pathname.replace(/\/$/, "")}/${record.id}/edit`} className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 hover:text-brand-600 dark:text-brand-400 dark:hover:bg-brand-500/10" aria-label={`Edit ${recordName(record)}`} title="Edit">
+                        {canUpdate && (recordRoutes ? <Link to={`${location.pathname.replace(/\/$/, "")}/${record.id}/edit`} className="action-icon rounded-md p-1.5" aria-label={`Edit ${recordName(record)}`} title="Edit">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
                             <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17l-1 3Z" />
                             <path d="m13.5 6.5 4 4" />
                           </svg>
-                        </Link> : <button type="button" onClick={() => openEdit(record)} className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 hover:text-brand-600 dark:text-brand-400 dark:hover:bg-brand-500/10" aria-label={`Edit ${recordName(record)}`} title="Edit">
+                        </Link> : <button type="button" onClick={() => openEdit(record)} className="action-icon rounded-md p-1.5" aria-label={`Edit ${recordName(record)}`} title="Edit">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
                             <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17l-1 3Z" />
                             <path d="m13.5 6.5 4 4" />

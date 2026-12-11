@@ -189,7 +189,7 @@ export default function Others() {
                       <div className="flex items-center justify-end gap-1">
                 {canUpdate && <Link
                     to={{ pathname: location.pathname, search: `?option_id=${encodeURIComponent(item.id)}&option_action=edit` }}
-                    className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-500/10"
+                    className="action-icon rounded-md p-1.5"
                     aria-label={`Edit ${item.value}`}
                     title="Edit"
                   >
