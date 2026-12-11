@@ -20,13 +20,15 @@ import { useWorkspace } from "@/context/WorkspaceContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import { FilterMenu, SortableTableHeader, type FilterField, type FilterOption } from "@/components/common/DataTableControls";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
 import SearchableTagPicker from "@/components/records/SearchableTagPicker";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { Eye, X } from "lucide-react";
+import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
 import { beginTeamsConnection, createTeamsMeetingDraft, disconnectTeams, getTeamsConnection, type TeamsConnectionStatus } from "@/api/meetingProviders";
+import { clearRecordActionSearch, recordActionSearch } from "@/utils/recordActionUrl";
 
 type ParticipantType = "contact" | "lead" | "customer" | "team";
 const parseContactTags = (value: string, primary = ""): string[] => { try { const parsed: unknown = JSON.parse(value || "[]"); return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []; } catch { return primary ? [primary] : []; } };
@@ -169,6 +171,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(makeEmptyForm);
   const [searchTerm, setSearchTerm] = useState("");
+  const [displayMode, setDisplayMode] = useState<"list" | "chart">("list");
   const [filterValues, setFilterValues] = useState({ platform: "", venue: "", relatedTo: "", assignedTo: "" });
   const [sortState, setSortState] = useState<{ key: MeetingSortKey; direction: "asc" | "desc" } | null>(null);
   const [entriesPerPage, setEntriesPerPage] = useState(5);
@@ -178,6 +181,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
   const [notice, setNotice] = useState("");
   const [reminderMeeting, setReminderMeeting] = useState<Meeting | null>(null);
   const [selectedMeeting, setSelectedMeeting] = useState<Meeting | null>(null);
+  const handledRecordAction = useRef("");
   const [teamsConnection, setTeamsConnection] = useState<TeamsConnectionStatus>({ connected: false, account: null });
   const [connectingTeams, setConnectingTeams] = useState(false);
   const [generatingTeamsLink, setGeneratingTeamsLink] = useState(false);
@@ -390,6 +394,41 @@ export default function Meetings({ embed }: EmbedProps = {}) {
       .catch((error: unknown) => { if (active) setApiError(error instanceof Error ? error.message : "Unable to open meeting reminder."); });
     return () => { active = false; };
   }, [location.search, currentWorkspace?.id, people]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const id = params.get("meeting_record_id");
+    const action = params.get("meeting_record_action");
+    if (!id || (action !== "view" && action !== "edit")) {
+      if (handledRecordAction.current) {
+        handledRecordAction.current = "";
+        setSelectedMeeting(null);
+        if (editingId) closeForm();
+      }
+      return;
+    }
+    if (!currentWorkspace?.id) return;
+    const actionKey = `${id}:${action}`;
+    if (handledRecordAction.current === actionKey) return;
+    handledRecordAction.current = actionKey;
+    const openRecord = (meeting: Meeting) => {
+      if (action === "view") setSelectedMeeting(meeting);
+      else {
+        setSelectedMeeting(null);
+        openEdit(meeting);
+      }
+    };
+    const meeting = meetings.find((item) => item.id === id);
+    if (meeting) openRecord(meeting);
+    else void getMeeting(id).then((result) => openRecord(fromApiMeeting(result, people))).catch((error: unknown) => setApiError(error instanceof Error ? error.message : "Unable to open meeting."));
+  }, [currentWorkspace?.id, editingId, location.search, meetings, people]);
+
+  const closeMeetingRecordAction = () => {
+    if (new URLSearchParams(location.search).has("meeting_record_id")) {
+      navigate({ pathname: location.pathname, search: clearRecordActionSearch(location.search, "meeting_record") }, { replace: true });
+    }
+    setSelectedMeeting(null);
+  };
 
   useEffect(() => {
     if (!people.length) return;
@@ -609,6 +648,9 @@ export default function Meetings({ embed }: EmbedProps = {}) {
   };
 
   const closeForm = () => {
+    if (new URLSearchParams(location.search).has("meeting_record_id")) {
+      navigate({ pathname: location.pathname, search: clearRecordActionSearch(location.search, "meeting_record") }, { replace: true });
+    }
     setShowForm(false);
     setEditingId(null);
     setPickerOpen(false);
@@ -813,7 +855,9 @@ export default function Meetings({ embed }: EmbedProps = {}) {
               </select>
               entries
             </label>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-nowrap sm:items-center">
+              <RecordViewSwitch value={displayMode} onChange={(mode) => setDisplayMode(mode === "chart" ? "chart" : "list")} />
+              <div className="hidden w-3 shrink-0 sm:block" aria-hidden="true" />
               <input
                 type="search"
                 value={searchTerm}
@@ -822,7 +866,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                   setPage(1);
                 }}
                 placeholder="Search meetings"
-                className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-300 sm:max-w-xs dark:border-gray-800 dark:text-white/90"
+                className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-300 sm:w-64 sm:shrink-0 dark:border-gray-800 dark:text-white/90"
               />
               <FilterMenu
                 fields={meetingFilterFields}
@@ -839,7 +883,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
           </div>
 
           {/* Bulk action toolbar */}
-          {canDelete && selectedCount > 0 && (
+          {displayMode === "list" && canDelete && selectedCount > 0 && (
             <div className="flex flex-col gap-3 border-y border-gray-200 bg-blue-50/80 px-5 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800 dark:bg-white/5">
               <span className="text-sm text-gray-700 dark:text-gray-300">
                 <strong>{selectedCount}</strong> selected
@@ -882,7 +926,17 @@ export default function Meetings({ embed }: EmbedProps = {}) {
             </div>
           )}
 
-          <div className="custom-scrollbar overflow-x-auto">
+          {displayMode === "chart" && <RecordChartView rows={filtered} title="Meetings chart" fields={[
+            { label: "Title", get: (m) => m.title },
+            { label: "From", get: (m) => m.from },
+            { label: "To", get: (m) => m.to },
+            { label: "Platform", get: (m) => m.meetingProvider },
+            { label: "Venue", get: (m) => m.venue },
+            { label: "Contact Name", get: (m) => m.participants.map((p) => p.name).join(", ") },
+            { label: "Related To", get: (m) => m.relatedTo },
+            { label: "Assigned to", get: (m) => workspaceMembers.find((member) => member.id === m.assignedTo)?.name ?? "Unassigned" },
+          ]} />}
+          <div className={`custom-scrollbar overflow-x-auto ${displayMode === "chart" ? "hidden" : ""}`}>
             <table className="w-full min-w-[950px] text-start">
               <thead className="border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/2">
                 <tr>
@@ -947,15 +1001,14 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                     </td>
                     <td className="px-3 py-4 sm:px-5">
                       <div className="flex items-center gap-1">
-                        <button type="button" onClick={() => setSelectedMeeting(m)} title="View meeting" aria-label={`View ${m.title}`} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">
+                        <Link to={{ pathname: location.pathname, search: recordActionSearch(location.search, "meeting_record", m.id, "view") }} title="View meeting" aria-label={`View ${m.title}`} className="rounded-md p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200">
                           <Eye size={16} />
-                        </button>
-                        {canEditMeeting(m) && <button
-                          type="button"
-                          onClick={() => openEdit(m)}
+                        </Link>
+                        {canEditMeeting(m) && <Link
+                          to={{ pathname: location.pathname, search: recordActionSearch(location.search, "meeting_record", m.id, "edit") }}
                           title="Edit"
                           aria-label="Edit"
-                          className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 dark:hover:bg-[#1b2740] dark:hover:text-[#9bb4ff]"
+                          className="action-icon rounded-md p-1.5"
                         >
                           <svg
                             viewBox="0 0 24 24"
@@ -967,7 +1020,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
                             <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17l-1 3Z" />
                             <path d="m13.5 6.5 4 4" />
                           </svg>
-                        </button>}
+                        </Link>}
                         {canDeleteMeeting(m) && <button
                           type="button"
                           onClick={() => setDeleteId(m.id)}
@@ -996,7 +1049,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
             </table>
           </div>
 
-          {filtered.length === 0 && (
+          {displayMode === "list" && filtered.length === 0 && (
             <div className="mx-5 my-5 rounded-xl border border-dashed border-gray-200 bg-gray-50 py-10 text-center text-sm text-gray-500 dark:border-gray-700 dark:bg-white/2 dark:text-gray-400">
               {meetings.length === 0
                 ? "No meetings yet. Select Create Meeting to add one."
@@ -1004,7 +1057,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
             </div>
           )}
 
-          <div className="flex items-center justify-between border-t border-gray-200 p-4 text-sm text-gray-500 sm:p-5 dark:border-gray-800 dark:text-gray-400">
+          <div className={`flex items-center justify-between border-t border-gray-200 p-4 text-sm text-gray-500 sm:p-5 dark:border-gray-800 dark:text-gray-400 ${displayMode === "chart" ? "hidden" : ""}`}>
             <span>
               Total Records{" "}
               <b className="text-gray-800 dark:text-white/90">
@@ -1465,7 +1518,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
       {selectedMeeting && (
         <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-gray-900/45 p-4">
           <section role="dialog" aria-modal="true" aria-labelledby="meeting-details-title" className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl dark:border-[#292929] dark:bg-[#000]">
-            <header className="flex items-center justify-between border-b border-gray-200 p-6 dark:border-gray-700"><div><h2 id="meeting-details-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">Meeting details</h2><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{selectedMeeting.title || "Untitled meeting"}</p></div><button type="button" aria-label="Close meeting details" title="Close" onClick={() => setSelectedMeeting(null)} className="rounded-lg border border-gray-200 p-2 text-gray-600 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-gray-700 dark:text-gray-300 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"><X size={18} /></button></header>
+            <header className="flex items-center justify-between border-b border-gray-200 p-6 dark:border-gray-700"><div><h2 id="meeting-details-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">Meeting details</h2><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{selectedMeeting.title || "Untitled meeting"}</p></div><button type="button" aria-label="Close meeting details" title="Close" onClick={closeMeetingRecordAction} className="rounded-lg border border-gray-200 p-2 text-gray-600 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-gray-700 dark:text-gray-300 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"><X size={18} /></button></header>
             <div className="space-y-6 overflow-y-auto p-6"><section><h3 className="mb-4 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Information</h3><div className="grid gap-4 sm:grid-cols-2">
               {[["From", formatDateTime(selectedMeeting.from)], ["To", formatDateTime(selectedMeeting.to)], ["Venue", selectedMeeting.venue || "—"], ["Location", selectedMeeting.location || "—"], ["Platform", selectedMeeting.meetingProvider || "—"], ["Assigned to", workspaceMembers.find((member) => member.id === selectedMeeting.assignedTo)?.name || "—"], ["Related to", selectedMeeting.relatedTo || "—"], ["All day", selectedMeeting.allDay ? "Yes" : "No"], ["Repeat", selectedMeeting.repeat], ["Reminder", selectedMeeting.reminder], ["Participants", selectedMeeting.participants.map((participant) => participant.name).join(", ") || "—"]].map(([label, value]) => <div key={label}><span className="mb-1.5 block text-xs font-medium text-gray-500 dark:text-gray-400">{label}</span><div className="min-h-11 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{value}</div></div>)}
               <div><span className="mb-1.5 block text-xs font-medium text-gray-500 dark:text-gray-400">Calendar date</span><div className="min-h-11 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{formatDateTime(selectedMeeting.from)}</div></div>
@@ -1473,7 +1526,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
             <section><h3 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Description / notes</h3><div className="min-h-20 whitespace-pre-wrap rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm leading-6 text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{selectedMeeting.description || "—"}</div></section>
             {selectedMeeting.meetingLink && <section><h3 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Meeting link</h3><div className="min-h-11 break-all rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm dark:border-gray-700 dark:bg-gray-950"><a href={selectedMeeting.meetingLink} target="_blank" rel="noreferrer" className="text-brand-500 underline">{selectedMeeting.meetingLink}</a></div></section>}
             </div>
-            {canEditMeeting(selectedMeeting) && <footer className="flex justify-end border-t border-gray-200 p-4 dark:border-gray-700"><button type="button" onClick={() => { const meeting = selectedMeeting; setSelectedMeeting(null); openEdit(meeting); }} className="rounded-lg bg-[#00a6f4] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#008ecf]">Edit</button></footer>}
+            {canEditMeeting(selectedMeeting) && <footer className="flex justify-end border-t border-gray-200 p-4 dark:border-gray-700"><Link to={{ pathname: location.pathname, search: recordActionSearch(location.search, "meeting_record", selectedMeeting.id, "edit") }} className="rounded-lg bg-[#00a6f4] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#008ecf]">Edit</Link></footer>}
           </section>
         </div>
       )}

@@ -3,7 +3,7 @@ import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import RecordView from "@/components/records/RecordView";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import type { EmbedConfig } from "@/components/records/embed";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { hasPermission, useAuth } from "@/context/AuthContext";
@@ -11,8 +11,17 @@ import SpreadsheetBulkImport, { type SpreadsheetImportField } from "@/components
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import { SortableTableHeader } from "@/components/common/DataTableControls";
 import ManageColumns, { usePersistentVisibleColumns } from "@/components/common/ManageColumns";
-import { ArrowRightLeft } from "lucide-react";
+import { ArrowRightLeft, Filter } from "lucide-react";
 import SearchableTagPicker from "@/components/records/SearchableTagPicker";
+import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
+import RecordMapView from "@/components/records/RecordMapView";
+import { listTasks } from "@/api/task";
+import { listMeetings } from "@/api/meetings";
+import { listEmailMarketingCampaigns } from "@/api/emailMarketing";
+import { getEmailMarketingRecipients } from "@/api/emailMarketing";
+import { listCampaigns } from "@/api/campaigns";
+import AddressMapPicker from "@/components/records/AddressMapPicker";
+import { formatContactTimelineEvent, getContactTimeline } from "@/api/contacts";
 
 export type FieldDef = {
   key: string;
@@ -32,7 +41,7 @@ export type FormSection = {
   fields: FieldDef[];
 };
 
-export type Column<T> = { header: string; render: (record: T) => ReactNode };
+export type Column<T> = { header: string; render: (record: T) => ReactNode; get?: (record: T) => unknown };
 
 export type RecordStore<T extends StoredRecord> = {
   list: () => T[] | Promise<T[]>;
@@ -110,6 +119,7 @@ type Props<T extends StoredRecord> = {
   bulkImportFields?: SpreadsheetImportField[];
   bulkTagOptions?: { id: string; name: string }[];
   onBulkTag?: (recordIds: string[], tagId: string) => Promise<void>;
+  recordRoutes?: boolean;
 };
 
 const inputClass =
@@ -160,6 +170,7 @@ export default function RecordPage<T extends StoredRecord>({
   bulkImportFields,
   bulkTagOptions,
   onBulkTag,
+  recordRoutes = false,
   moves = [],
   filters = [],
   sorts = [],
@@ -170,6 +181,7 @@ export default function RecordPage<T extends StoredRecord>({
   const { currentWorkspace } = useWorkspace();
   const location = useLocation();
   const navigate = useNavigate();
+  const { recordId, recordAction } = useParams<{ recordId?: string; recordAction?: string }>();
   const { user } = useAuth();
   const canCreate = hasPermission(user, permissionMenu, "create");
   const canUpdate = hasPermission(user, permissionMenu, "update");
@@ -212,11 +224,29 @@ export default function RecordPage<T extends StoredRecord>({
   const [panel, setPanel] = useState<"filter" | null>(null);
   const [filterValues, setFilterValues] = useState<Record<number, string>>({});
   const [sortState, setSortState] = useState<{ i: number; dir: "asc" | "desc" } | null>(null);
+  const [displayMode, setDisplayMode] = useState<"list" | "chart" | "map">("list");
+  const [relatedItems, setRelatedItems] = useState<{ title: string; items: { title: string; detail?: string }[] }[]>([]);
+  const [timelineItems, setTimelineItems] = useState<{ title: string; detail?: string; date?: string }[]>([]);
   const columnOptions = useMemo(() => columns.map((column) => ({ id: column.header, label: column.header })), [columns]);
   const columnStorageKey = `yatzar:visible-columns:${permissionMenu.toLowerCase()}:${currentWorkspace?.id ?? "all"}`;
   const { visibleColumns, saveVisibleColumns } = usePersistentVisibleColumns(columnStorageKey, columnOptions);
   const displayedColumns = columns.filter((column) => visibleColumns.includes(column.header));
+  const chartFields = columns.map((column) => ({ label: column.header, get: column.get ?? ((record: T) => {
+    const sort = sorts.find((item) => item.label === column.header);
+    if (sort) return sort.get(record);
+    const filter = filters.find((item) => item.label === column.header);
+    if (filter) return filter.get(record);
+    const field = allFields.find((item) => item.label === column.header);
+    if (field) return record[field.key];
+    return recordName(record);
+  }) }));
   const canSave = editingId ? canUpdate : canCreate;
+  const addressKey = (...candidates: string[]) => candidates.find((key) => allFields.some((field) => field.key === key));
+  const mailingKeys = {
+    building: addressKey("flat", "addressLine1"), street: addressKey("street", "addressLine2"),
+    city: addressKey("city"), state: addressKey("state"), country: addressKey("country"), postalCode: addressKey("zip", "pincode"),
+    latitude: addressKey("latitude"), longitude: addressKey("longitude"),
+  };
 
   useEffect(() => {
     let active = true;
@@ -268,7 +298,60 @@ export default function RecordPage<T extends StoredRecord>({
     }
     return list;
   }, [records, searchTerm, searchText, filters, filterValues, sorts, sortState]);
-  const viewRecord = records.find((record) => record.id === viewId) ?? null;
+  const viewRecord = records.find((record) => record.id === (recordRoutes ? recordId ?? viewId : viewId)) ?? null;
+  useEffect(() => {
+    let active = true;
+    if (!viewRecord) { setRelatedItems([]); setTimelineItems([]); return; }
+    const id = viewRecord.id;
+    const tags = (() => { try { const parsed: unknown = JSON.parse(String(viewRecord.tagIds ?? "[]")); return Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === "string") : []; } catch { return String(viewRecord.tagId ?? "") ? [String(viewRecord.tagId)] : []; } })();
+    const productList = (() => { try { const parsed: unknown = JSON.parse(String(viewRecord.purchasedProducts ?? "[]")); return Array.isArray(parsed) ? parsed as Array<{ name?: string; quantity?: number; purchased_on?: string }> : []; } catch { return []; } })();
+    const loadCampaignModule = async () => {
+      const all: Array<{ id: string; campaign_name: string; status: string | null }> = [];
+      let page = 1;
+      let total = 0;
+      do {
+        const workspaceId = currentWorkspace?.id ?? String(viewRecord.workspaceId ?? "");
+        const result = await listCampaigns({ workspaceId: workspaceId || undefined, page, perPage: 100 });
+        if (!result.campaigns || !("items" in result.campaigns)) break;
+        all.push(...result.campaigns.items.map((campaign) => ({ id: campaign.id, campaign_name: campaign.campaign_name, status: campaign.status })));
+        total = result.campaigns.total;
+        page += 1;
+      } while (all.length < total);
+      return all;
+    };
+    const recordWorkspaceId = currentWorkspace?.id ?? String(viewRecord.workspaceId ?? "");
+    void Promise.allSettled([listTasks(), listMeetings({ page: 1, perPage: 100 }), listEmailMarketingCampaigns(), loadCampaignModule(), getContactTimeline(id, recordWorkspaceId || undefined)]).then(async ([taskResult, meetingResult, emailCampaignResult, campaignModuleResult, auditResult]) => {
+      if (!active) return;
+      const tasks = taskResult.status === "fulfilled" ? taskResult.value.filter((task) => task.contact_selection?.contact_ids?.includes(id)) : [];
+      const meetings = meetingResult.status === "fulfilled" ? meetingResult.value.items.filter((meeting) => meeting.participants.some((participant) => participant.id === id && participant.type.toLowerCase() === singular.toLowerCase())) : [];
+      const emailCampaigns = emailCampaignResult.status === "fulfilled" ? emailCampaignResult.value : [];
+      const campaigns = campaignModuleResult.status === "fulfilled" ? campaignModuleResult.value : [];
+      const taskOpen = tasks.filter((task) => task.status.toLowerCase() !== "completed");
+      const taskClosed = tasks.filter((task) => task.status.toLowerCase() === "completed");
+      const taskItems = (items: typeof tasks) => items.map((task) => ({ title: task.subject, detail: `${task.status}${task.due_date ? ` · Due ${task.due_date}` : ""}` }));
+      const meetingItems = meetings.map((meeting) => ({ title: meeting.title, detail: `${new Date(meeting.starts_at).toLocaleString()}${meeting.location ? ` · ${meeting.location}` : ""}` }));
+      const emailResults = await Promise.allSettled(emailCampaigns.map(async (campaign) => {
+        const status = (campaign.status ?? "").toLowerCase();
+        const isTagged = campaign.tag_ids?.some((tag) => tags.includes(tag)) ?? false;
+        const isDraftOrScheduled = isTagged && (status.includes("draft") || status.includes("scheduled"));
+        const recipients = status.includes("sent") ? await getEmailMarketingRecipients(campaign.id) : [];
+        const wasSentToRecord = Boolean(viewRecord.email) && recipients.some((recipient) => recipient.sent && recipient.email.trim().toLowerCase() === String(viewRecord.email).trim().toLowerCase());
+        if (!isDraftOrScheduled && !wasSentToRecord) return null;
+        return { title: campaign.subject, detail: campaign.status, href: `${currentWorkspace?.id ? `/workspace/${currentWorkspace.id}` : ""}/email-marketing#view-${campaign.id}` };
+      }));
+      const emailItems = emailResults.flatMap((result) => result.status === "fulfilled" && result.value ? [result.value] : []);
+      const campaignItems = campaigns.map((campaign) => ({ title: campaign.campaign_name, detail: campaign.status ?? "", href: `${currentWorkspace?.id ? `/workspace/${currentWorkspace.id}` : ""}/campaigns#view-${campaign.id}` }));
+      const related = [
+        { title: "Open Tasks", items: taskItems(taskOpen) }, { title: "Closed Tasks", items: taskItems(taskClosed) },
+        { title: "Invited Meetings", items: meetingItems }, { title: "Products", items: productList.map((product) => ({ title: product.name ?? "Product", detail: `Quantity: ${product.quantity ?? 1}${product.purchased_on ? ` · Purchased ${product.purchased_on}` : ""}` })) },
+        { title: "Emails", items: emailItems }, { title: "Campaigns", items: campaignItems },
+      ];
+      const auditEvents = auditResult.status === "fulfilled" ? auditResult.value.map(formatContactTimelineEvent) : [];
+      const events = [ ...(auditEvents.length ? auditEvents : [{ title: `${singular} created`, date: viewRecord.createdAt }]), ...tasks.map((task) => ({ title: `Task: ${task.subject}`, detail: task.status, date: task.updated_at || task.created_at })), ...meetings.map((meeting) => ({ title: `Meeting: ${meeting.title}`, date: meeting.starts_at })) ].sort((a, b) => String(b.date ?? "").localeCompare(String(a.date ?? "")));
+      setRelatedItems(related); setTimelineItems(events);
+    });
+    return () => { active = false; };
+  }, [viewRecord, singular, currentWorkspace?.id]);
   const filterCount = Object.values(filterValues).filter(Boolean).length;
   const toggleSort = (index: number) => {
     setSortState((current) => ({
@@ -321,6 +404,21 @@ export default function RecordPage<T extends StoredRecord>({
     setShowForm(true);
   }, [allFields, canUpdate, defaults]);
 
+  const handledRouteRecord = useRef<string | null>(null);
+  useEffect(() => {
+    if (!recordRoutes || !recordId) {
+      handledRouteRecord.current = null;
+      return;
+    }
+    const routeKey = `${recordId}:${recordAction ?? "view"}`;
+    if (handledRouteRecord.current === routeKey) return;
+    const record = records.find((item) => item.id === recordId);
+    if (!record) return;
+    handledRouteRecord.current = routeKey;
+    if (recordAction === "edit") openEdit(record);
+    else setViewId(record.id);
+  }, [recordAction, recordId, recordRoutes, records, openEdit]);
+
   const handledTagMemberEditId = useRef<string | null>(null);
   useEffect(() => {
     const requestedId = (location.state as { tagMemberEditId?: unknown } | null)?.tagMemberEditId;
@@ -334,7 +432,8 @@ export default function RecordPage<T extends StoredRecord>({
 
   const openView = (record: T) => {
     setNotice("");
-    setViewId(record.id);
+    if (recordRoutes) navigate(`${location.pathname.replace(/\/$/, "")}/${record.id}`);
+    else setViewId(record.id);
   };
 
   const handledOpenContactId = useRef<string | null>(null);
@@ -519,6 +618,10 @@ export default function RecordPage<T extends StoredRecord>({
     ));
 
   const closeForm = () => {
+    if (recordRoutes && recordId) {
+      const basePath = location.pathname.replace(/\/[^/]+(?:\/edit)?\/?$/, "");
+      navigate(basePath);
+    }
     setShowForm(false);
     setEditingId(null);
     setViewing(false);
@@ -529,7 +632,8 @@ export default function RecordPage<T extends StoredRecord>({
   };
 
   const setField = (key: string, value: string | boolean) => {
-    setValues((current) => ({ ...current, [key]: value }));
+    const mailingKeysList = [mailingKeys.building, mailingKeys.street, mailingKeys.city, mailingKeys.state, mailingKeys.country, mailingKeys.postalCode];
+    setValues((current) => ({ ...current, [key]: value, ...(mailingKeysList.includes(key) ? { ...(mailingKeys.latitude ? { [mailingKeys.latitude]: "" } : {}), ...(mailingKeys.longitude ? { [mailingKeys.longitude]: "" } : {}) } : {}) }));
     setErrors((current) => ({ ...current, [key]: undefined }));
   };
 
@@ -789,7 +893,7 @@ export default function RecordPage<T extends StoredRecord>({
         </div>
       )}
 
-      {!showForm && !viewRecord && !embed && (
+      {!showForm && !viewRecord && !embed && !(recordRoutes && recordId) && (
         <section className="max-w-full min-w-0 overflow-visible rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
           <div className="flex flex-col gap-4 border-b border-gray-200 p-5 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
             <div>
@@ -818,7 +922,7 @@ export default function RecordPage<T extends StoredRecord>({
           </div>
 
           <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-            <label className="flex shrink-0 items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+            {displayMode === "list" && <label className="flex shrink-0 items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
               Show
               <select
                 value={entriesPerPage}
@@ -833,9 +937,12 @@ export default function RecordPage<T extends StoredRecord>({
                 ))}
               </select>
               entries
-            </label>
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
-            <div className="relative w-full sm:max-w-xs">
+            </label>}
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-end">
+            <div className="relative flex flex-nowrap items-center gap-2">
+              <RecordViewSwitch value={displayMode} onChange={(mode) => setDisplayMode(mode === "chart" || mode === "map" ? mode : "list")} withMap />
+            </div>
+            <div className="relative w-full sm:w-64 sm:shrink-0">
               <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 text-gray-400">⌕</span>
               <input
                 type="search"
@@ -848,9 +955,10 @@ export default function RecordPage<T extends StoredRecord>({
                 className="h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-transparent px-3 ps-9 text-base text-gray-800 shadow-theme-xs transition outline-none focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 sm:text-sm dark:border-gray-800 dark:bg-gray-dark dark:text-white/90 dark:focus:border-brand-800"
               />
             </div>
-            <div className="relative flex flex-wrap items-center gap-2">
+            <div className="relative flex flex-nowrap items-center gap-2">
               {filters.length > 0 && (
                 <button type="button" onClick={() => setPanel(panel === "filter" ? null : "filter")} className={toolBtn}>
+                  <Filter size={15} aria-hidden="true" />
                   Filter{filterCount ? ` (${filterCount})` : ""}
                 </button>
               )}
@@ -859,7 +967,7 @@ export default function RecordPage<T extends StoredRecord>({
               )}
               <ManageColumns columns={columnOptions} visibleColumns={visibleColumns} onSave={saveVisibleColumns} />
               {panel === "filter" && (
-                <div role="dialog" aria-label="Record filters" className="absolute end-0 top-12 z-20 w-64 space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">
+                <div role="dialog" aria-label="Record filters" className="absolute end-0 top-12 z-[1000] w-64 space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">
                   {filters.map((f, i) => {
                     const options: NonNullable<FilterDef<T>["options"]> = f.options ?? [...new Set(records.map(f.get).filter(Boolean))].map((value) => ({ value, label: value }));
                     return (
@@ -914,6 +1022,17 @@ export default function RecordPage<T extends StoredRecord>({
               </div>
             </div>
           )}
+          {displayMode === "chart" ? <RecordChartView rows={filtered} fields={chartFields} title={`${heading} chart`} /> : displayMode === "map" ? <div className="p-4"><RecordMapView onRecordClick={(pin) => {
+            const record = filtered.find((item) => item.id === pin.id);
+            if (record) openView(record);
+          }} records={filtered.map((record) => {
+            const part = (key: string) => String(record[key] ?? "").trim();
+            const address = [part("addressLine1") || part("flat"), part("addressLine2") || part("street"), part("city"), part("state"), part("country"), part("pincode") || part("zip")].filter(Boolean).join(", ");
+            const latitude = part("latitude") ? Number(part("latitude")) : undefined;
+            const longitude = part("longitude") ? Number(part("longitude")) : undefined;
+            const label = recordName(record).trim() || part("company") || part("email") || `Unnamed ${singular.toLowerCase()}`;
+            return { id: record.id, name: label, address, color: viewTagBadge?.(record)?.color ?? "#64748b", latitude, longitude };
+          })} /></div> : <>
           <div className="custom-scrollbar max-w-full overflow-x-auto">
             <table className="w-full min-w-[900px] text-start">
               <thead className="border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/2">
@@ -964,18 +1083,25 @@ export default function RecordPage<T extends StoredRecord>({
                     <td className="px-3 py-4 sm:px-5">
                       <div className="flex items-center justify-center gap-1 sm:gap-3">
                         {moveButtons(record)}
-                        <button type="button" onClick={() => openView(record)} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10" aria-label={`View ${recordName(record)}`} title="View">
+                        {recordRoutes ? <Link to={`${location.pathname.replace(/\/$/, "")}/${record.id}`} className="rounded-md p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200" aria-label={`View ${recordName(record)}`} title="View">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
                             <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
                             <circle cx="12" cy="12" r="2.5" />
                           </svg>
-                        </button>
-                        {canUpdate && <button type="button" onClick={() => openEdit(record)} className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 hover:text-brand-600 dark:text-brand-400 dark:hover:bg-brand-500/10" aria-label={`Edit ${recordName(record)}`} title="Edit">
+                        </Link> : <button type="button" onClick={() => openView(record)} className="rounded-md p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200" aria-label={`View ${recordName(record)}`} title="View">
+                          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" /><circle cx="12" cy="12" r="2.5" /></svg>
+                        </button>}
+                        {canUpdate && (recordRoutes ? <Link to={`${location.pathname.replace(/\/$/, "")}/${record.id}/edit`} className="action-icon rounded-md p-1.5" aria-label={`Edit ${recordName(record)}`} title="Edit">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
                             <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17l-1 3Z" />
                             <path d="m13.5 6.5 4 4" />
                           </svg>
-                        </button>}
+                        </Link> : <button type="button" onClick={() => openEdit(record)} className="action-icon rounded-md p-1.5" aria-label={`Edit ${recordName(record)}`} title="Edit">
+                          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+                            <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17l-1 3Z" />
+                            <path d="m13.5 6.5 4 4" />
+                          </svg>
+                        </button>)}
                         {canDelete && <button type="button" onClick={() => { setNotice(""); setDeleteId(record.id); }} className="rounded-md p-1.5 text-error-500 hover:bg-error-50 hover:text-error-600 dark:text-error-400 dark:hover:bg-error-500/10" aria-label={`Delete ${recordName(record)}`} title="Delete">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8">
                             <path d="M4 7h16" />
@@ -1029,6 +1155,7 @@ export default function RecordPage<T extends StoredRecord>({
                 : `No ${plural} match your search.`}
             </div>
           )}
+          </>}
         </section>
       )}
 
@@ -1041,9 +1168,18 @@ export default function RecordPage<T extends StoredRecord>({
           badge={viewBadge?.(viewRecord)}
           tagBadge={viewTagBadge?.(viewRecord)}
           blocks={viewBlocks(viewRecord)}
+          related={relatedItems}
+          timeline={timelineItems}
           actions={moveButtons(viewRecord)}
-          onBack={() => setViewId(null)}
+          onBack={() => {
+            if (recordRoutes && recordId) navigate(location.pathname.replace(/\/[^/]+\/?$/, ""));
+            setViewId(null);
+          }}
           onEdit={canUpdate ? () => {
+            if (recordRoutes && recordId) {
+              navigate(`${location.pathname.replace(/\/[^/]+\/?$/, "")}/${recordId}/edit`);
+              return;
+            }
             setViewId(null);
             openEdit(viewRecord);
           } : undefined}
@@ -1051,9 +1187,9 @@ export default function RecordPage<T extends StoredRecord>({
       )}
 
       {showForm && (
-        <div className="mx-auto w-full max-w-6xl">
+        <div className="w-full">
           <div className="flex w-full flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
-            <div className="sticky top-16 z-30 flex flex-col gap-4 border-b border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 xl:top-[76px] dark:border-gray-800 dark:bg-gray-dark">
+            <div className="flex flex-col gap-4 border-b border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
               <div>
                 <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">
                   {viewing ? `View ${singular}` : editingId ? `Edit ${singular}` : addLabel}
@@ -1082,15 +1218,34 @@ export default function RecordPage<T extends StoredRecord>({
 
             <form id="record-form" onSubmit={handleSave} noValidate>
               <fieldset disabled={viewing}>
-              <div className="space-y-5 bg-gray-50/60 p-4 sm:p-6 dark:bg-gray-950/20">
+              <div className="columns-1 gap-4 bg-gray-50/60 p-4 sm:p-6 dark:bg-gray-950/20 min-[900px]:columns-2">
                 {sections.map((section) => (
-                  <section key={section.title} className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
+                  (() => {
+                    const isMailingAddress = ["address", "address information"].includes(section.title.trim().toLowerCase());
+                    const addressFromValues = Object.values(mailingKeys).slice(0, 6).map((key) => key ? String(values[key] ?? "").trim() : "").filter(Boolean).join(", ");
+                    const latitude = mailingKeys.latitude ? Number(values[mailingKeys.latitude] ?? "") : NaN;
+                    const longitude = mailingKeys.longitude ? Number(values[mailingKeys.longitude] ?? "") : NaN;
+                    return (
+                  <section key={section.title} className="mb-4 inline-block w-full break-inside-avoid rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
                     <div className="border-b border-gray-100 pb-3 dark:border-gray-800">
                       <h4 className="text-base font-semibold text-gray-800 dark:text-white/90">{section.title}</h4>
                       {section.subtitle && <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{section.subtitle}</p>}
                     </div>
-                    <div className="mt-4 grid gap-4 md:grid-cols-2">{section.fields.map(renderField)}</div>
+                    {isMailingAddress && <AddressMapPicker
+                      address={addressFromValues}
+                      point={Number.isFinite(latitude) && Number.isFinite(longitude) ? { lat: latitude, lon: longitude } : null}
+                      onPointChange={(point) => setValues((current) => ({ ...current, ...(mailingKeys.latitude ? { [mailingKeys.latitude]: String(point.lat) } : {}), ...(mailingKeys.longitude ? { [mailingKeys.longitude]: String(point.lon) } : {}) }))}
+                      onAddressChange={(parts) => setValues((current) => {
+                        const next = { ...current };
+                        const pairs: Array<[string | undefined, string]> = [[mailingKeys.building, parts.building], [mailingKeys.street, parts.street], [mailingKeys.city, parts.city], [mailingKeys.state, parts.state], [mailingKeys.country, parts.country], [mailingKeys.postalCode, parts.postalCode], [mailingKeys.latitude, parts.latitude], [mailingKeys.longitude, parts.longitude]];
+                        pairs.forEach(([key, value]) => { if (key) next[key] = value; });
+                        return next;
+                      })}
+                    />}
+                    <div className="mt-4 grid gap-3 min-[560px]:grid-cols-2">{section.fields.map(renderField)}</div>
                   </section>
+                    );
+                  })()
                 ))}
               </div>
               </fieldset>

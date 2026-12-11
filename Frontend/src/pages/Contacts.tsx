@@ -3,6 +3,8 @@ import { listTags, type Tag } from "@/api/tags";
 import {
   createContact,
   deleteContact,
+  getContactTimeline,
+  formatContactTimelineEvent,
   getContactPhotoUrl,
   listContacts,
   toContactPayload,
@@ -35,7 +37,14 @@ import { validatePhoneCountryCode, validateLinkedInUrl } from "@/utils/linkedin"
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import SearchableTagPicker from "@/components/records/SearchableTagPicker";
 import TagBadge from "@/components/common/TagBadge";
+import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
 import ManageColumns, { usePersistentVisibleColumns } from "@/components/common/ManageColumns";
+import RecordMapView from "@/components/records/RecordMapView";
+import AddressMapPicker from "@/components/records/AddressMapPicker";
+import { listTasks } from "@/api/task";
+import { listMeetings } from "@/api/meetings";
+import { getEmailMarketingRecipients, listEmailMarketingCampaigns } from "@/api/emailMarketing";
+import { listCampaigns } from "@/api/campaigns";
 import { ChevronDown, FileText, Plus, Search, Zap } from "lucide-react";
 import {
   useCallback,
@@ -46,7 +55,7 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
 
 const emptyForm: ContactFields = {
@@ -80,6 +89,8 @@ const emptyForm: ContactFields = {
   state: "",
   country: "",
   pincode: "",
+  latitude: "",
+  longitude: "",
   otherAddressLine1: "",
   otherAddressLine2: "",
   otherCity: "",
@@ -248,6 +259,8 @@ function fromApiContact(contact: Contact): LocalContact {
     state: contact.mailing_state ?? "",
     country: contact.mailing_country ?? "",
     pincode: contact.mailing_zip ?? "",
+    latitude: contact.latitude == null ? "" : String(contact.latitude),
+    longitude: contact.longitude == null ? "" : String(contact.longitude),
     otherAddressLine1: contact.other_building ?? "",
     otherAddressLine2: contact.other_street ?? "",
     otherCity: contact.other_city ?? "",
@@ -264,6 +277,7 @@ function fromApiContact(contact: Contact): LocalContact {
 export default function Contacts({ embed }: EmbedProps = {}) {
   const location = useLocation();
   const navigate = useNavigate();
+  const { recordId, recordAction } = useParams<{ recordId?: string; recordAction?: string }>();
   const { user } = useAuth();
   const canCreate = hasPermission(user, "Contacts", "create");
   const canUpdate = hasPermission(user, "Contacts", "update");
@@ -280,6 +294,7 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const [, setLeadSourcesLoading] = useState(true);
   const [, setLeadSourcesError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
+  const [displayMode, setDisplayMode] = useState<"list" | "chart" | "map">("list");
   const [filterValues, setFilterValues] = useState<{ leadSource: string; department: string; workspace: string; owner: string; tag: string[] }>({ leadSource: "", department: "", workspace: "", owner: "", tag: [] });
   const [sortState, setSortState] = useState<{ key: ContactSortKey; direction: "asc" | "desc" } | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -294,11 +309,63 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [viewing, setViewing] = useState(false);
+  const [contactRelated, setContactRelated] = useState<{ title: string; items: { title: string; detail?: string }[] }[]>([]);
+  const [contactTimeline, setContactTimeline] = useState<{ title: string; detail?: string; date?: string }[]>([]);
   const [formValues, setFormValues] = useState<ContactFields>(emptyForm);
   const [formErrors, setFormErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState("");
   const [pageError, setPageError] = useState("");
   const [notice, setNotice] = useState("");
+  useEffect(() => {
+    let active = true;
+    if (!viewing || !editingId) { setContactRelated([]); setContactTimeline([]); return; }
+    const contact = contacts.find((item) => item.id === editingId);
+    if (!contact) return;
+    const loadCampaignModule = async () => {
+      const all: Array<{ id: string; campaign_name: string; status: string | null }> = [];
+      let page = 1;
+      let total = 0;
+      do {
+        const workspaceId = currentWorkspace?.id ?? contact.workspace;
+        const result = await listCampaigns({ workspaceId: workspaceId || undefined, page, perPage: 100 });
+        if (!result.campaigns || !("items" in result.campaigns)) break;
+        all.push(...result.campaigns.items.map((campaign) => ({ id: campaign.id, campaign_name: campaign.campaign_name, status: campaign.status })));
+        total = result.campaigns.total;
+        page += 1;
+      } while (all.length < total);
+      return all;
+    };
+    const recordWorkspaceId = currentWorkspace?.id ?? contact.workspace;
+    void Promise.allSettled([listTasks(), listMeetings({ page: 1, perPage: 100 }), listEmailMarketingCampaigns(), loadCampaignModule(), getContactTimeline(editingId, recordWorkspaceId || undefined)]).then(async ([taskResult, meetingResult, emailCampaignResult, campaignModuleResult, auditResult]) => {
+      if (!active) return;
+      const tasks = taskResult.status === "fulfilled" ? taskResult.value.filter((task) => task.contact_selection?.contact_ids?.includes(editingId)) : [];
+      const meetings = meetingResult.status === "fulfilled" ? meetingResult.value.items.filter((meeting) => meeting.participants.some((person) => person.id === editingId && person.type === "contact")) : [];
+      const tagIds = contactTagIds(contact);
+      const emailCampaigns = emailCampaignResult.status === "fulfilled" ? emailCampaignResult.value : [];
+      const campaigns = campaignModuleResult.status === "fulfilled" ? campaignModuleResult.value : [];
+      const taskRows = (rows: typeof tasks) => rows.map((task) => ({ title: task.subject, detail: `${task.status}${task.due_date ? ` · Due ${task.due_date}` : ""}` }));
+      setContactRelated([
+        { title: "Open Tasks", items: taskRows(tasks.filter((task) => task.status.toLowerCase() !== "completed")) },
+        { title: "Closed Tasks", items: taskRows(tasks.filter((task) => task.status.toLowerCase() === "completed")) },
+        { title: "Invited Meetings", items: meetings.map((meeting) => ({ title: meeting.title, detail: new Date(meeting.starts_at).toLocaleString() })) },
+        { title: "Products", items: [] },
+        { title: "Emails", items: (await Promise.allSettled(emailCampaigns.map(async (campaign) => {
+          const status = (campaign.status ?? "").toLowerCase();
+          const isTagged = campaign.tag_ids?.some((id) => tagIds.includes(id)) ?? false;
+          const isDraftOrScheduled = isTagged && (status.includes("draft") || status.includes("scheduled"));
+          const recipients = status.includes("sent") ? await getEmailMarketingRecipients(campaign.id) : [];
+          const wasSent = Boolean(contact.email) && recipients.some((recipient) => recipient.sent && recipient.email.trim().toLowerCase() === contact.email.trim().toLowerCase());
+          if (!isDraftOrScheduled && !wasSent) return null;
+          const workspaceId = currentWorkspace?.id ?? contact.workspace;
+          return { title: campaign.subject, detail: campaign.status, href: `${workspaceId ? `/workspace/${workspaceId}` : ""}/email-marketing#view-${campaign.id}` };
+        }))).flatMap((result) => result.status === "fulfilled" && result.value ? [result.value] : []) },
+        { title: "Campaigns", items: campaigns.map((campaign) => { const workspaceId = currentWorkspace?.id ?? contact.workspace; return { title: campaign.campaign_name, detail: campaign.status ?? "", href: `${workspaceId ? `/workspace/${workspaceId}` : ""}/campaigns#view-${campaign.id}` }; }) },
+      ]);
+      const auditEvents = auditResult.status === "fulfilled" ? auditResult.value.map(formatContactTimelineEvent) : [];
+      setContactTimeline([...(auditEvents.length ? auditEvents : [{ title: "Contact created", date: contact.createdAt }]), ...tasks.map((task) => ({ title: `Task: ${task.subject}`, detail: task.status, date: task.updated_at || task.created_at })), ...meetings.map((meeting) => ({ title: `Meeting: ${meeting.title}`, date: meeting.starts_at }))].sort((a, b) => String(b.date ?? "").localeCompare(String(a.date ?? ""))));
+    });
+    return () => { active = false; };
+  }, [viewing, editingId, contacts, currentWorkspace?.id]);
   useAutoDismissMessage(notice, setNotice);
   const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState("");
@@ -637,6 +704,8 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       state: contact.state,
       country: contact.country,
       pincode: contact.pincode,
+      latitude: contact.latitude,
+      longitude: contact.longitude,
       otherAddressLine1: contact.otherAddressLine1,
       otherAddressLine2: contact.otherAddressLine2,
       otherCity: contact.otherCity,
@@ -702,6 +771,8 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       state: contact.state,
       country: contact.country,
       pincode: contact.pincode,
+      latitude: contact.latitude,
+      longitude: contact.longitude,
       otherAddressLine1: contact.otherAddressLine1,
       otherAddressLine2: contact.otherAddressLine2,
       otherCity: contact.otherCity,
@@ -717,6 +788,21 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
     setWorkspaceIds(contact.workspace ? [contact.workspace] : []);
     setViewing(true);
   };
+
+  const handledRouteContact = useRef<string | null>(null);
+  useEffect(() => {
+    if (!recordId) {
+      handledRouteContact.current = null;
+      return;
+    }
+    const routeKey = `${recordId}:${recordAction ?? "view"}`;
+    if (handledRouteContact.current === routeKey) return;
+    const contact = contacts.find((item) => item.id === recordId);
+    if (!contact) return;
+    handledRouteContact.current = routeKey;
+    if (recordAction === "edit") openEditForm(contact);
+    else openViewForm(contact);
+  }, [contacts, openEditForm, recordAction, recordId]);
 
   const handledOpenContactId = useRef<string | null>(null);
   useEffect(() => {
@@ -741,6 +827,10 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       }
       return;
     }
+    if (recordId) {
+      const basePath = location.pathname.replace(/\/[^/]+(?:\/edit)?\/?$/, "");
+      navigate(basePath);
+    }
     embed?.onClose();
     setShowForm(false);
     setEditingId(null);
@@ -755,7 +845,8 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   };
 
   const updateField = (field: FieldKey, value: string | boolean) => {
-    setFormValues((current) => ({ ...current, [field]: value }));
+    const mailingFields: FieldKey[] = ["addressLine1", "addressLine2", "city", "state", "country", "pincode"];
+    setFormValues((current) => ({ ...current, [field]: value, ...(mailingFields.includes(field) ? { latitude: "", longitude: "" } : {}) }));
     setFormErrors((current) => ({ ...current, [field]: undefined }));
   };
 
@@ -1242,7 +1333,7 @@ const handleBulkTag = async () => {
         </div>
       )}
 
-      {!showForm && !showQuickForm && !embed && (
+      {!showForm && !showQuickForm && !embed && !recordId && (
         <section className="max-w-full min-w-0 overflow-visible rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
         <div className="flex flex-col gap-4 border-b border-gray-200 p-5 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
           <div>
@@ -1305,7 +1396,7 @@ const handleBulkTag = async () => {
         </div>
 
         <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-          <label className="flex items-center justify-start gap-2 text-sm text-gray-500 dark:text-gray-400">
+          {displayMode === "list" && <label className="flex items-center justify-start gap-2 text-sm text-gray-500 dark:text-gray-400">
               Show
               <select
                 value={entriesPerPage}
@@ -1322,9 +1413,11 @@ const handleBulkTag = async () => {
                 ))}
               </select>
               entries
-            </label>
-          <div className="flex items-center gap-2">
-            <div className="relative w-full sm:max-w-xs">
+            </label>}
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-nowrap sm:items-center">
+            <RecordViewSwitch value={displayMode} onChange={(mode) => setDisplayMode(mode === "chart" || mode === "map" ? mode : "list")} withMap />
+            <div className="hidden w-3 shrink-0 sm:block" aria-hidden="true" />
+            <div className="relative w-full sm:w-64 sm:shrink-0">
               <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 text-gray-400">
                 ⌕
               </span>
@@ -1383,7 +1476,25 @@ const handleBulkTag = async () => {
   </div>
 )}
 
-        <div className="custom-scrollbar max-w-full overflow-x-auto">
+        {displayMode === "map" && <div className="p-4"><RecordMapView onRecordClick={(pin) => {
+          const record = filteredContacts.find(({ contact }) => contact.id === pin.id)?.contact;
+          if (record) navigate(`${location.pathname.replace(/\/$/, "")}/${record.id}`);
+        }} records={filteredContacts.map(({ contact }) => {
+          const address = [contact.addressLine1, contact.addressLine2, contact.city, contact.state, contact.country, contact.pincode].filter(Boolean).join(", ");
+          const firstTag = contactTagIds(contact).map((id) => tags.find((tag) => tag.id === id)).find(Boolean);
+          const label = contactName(contact).trim() || contact.company.trim() || contact.email.trim() || "Unnamed contact";
+          return { id: contact.id, name: label, address, color: firstTag?.color ?? "#64748b", latitude: contact.latitude ? Number(contact.latitude) : undefined, longitude: contact.longitude ? Number(contact.longitude) : undefined };
+        })} /></div>}
+        {displayMode === "chart" && <RecordChartView rows={filteredContacts} title="Contacts chart" fields={[
+          { label: "Contact Name", get: ({ contact }) => contactName(contact) },
+          { label: "Company", get: ({ contact }) => contact.company },
+          { label: "Tags", get: ({ contact }) => contactTagIds(contact).map((id) => tags.find((tag) => tag.id === id)?.name).filter(Boolean).join(", ") },
+          { label: "Email", get: ({ contact }) => contact.email },
+          { label: "Phone", get: ({ contact }) => [contact.phoneCountryCode, contact.phone].filter(Boolean).join(" ") },
+          { label: "Workspaces", get: ({ workspaceIds }) => workspaceIds.map((id) => workspaceNames.get(id) ?? id).join(", ") },
+          { label: "Lead Source", get: ({ contact }) => contact.leadSource },
+        ]} />}
+        <div className={`custom-scrollbar max-w-full overflow-x-auto ${displayMode !== "list" ? "hidden" : ""}`}>
           <table className="w-full min-w-[900px] text-start">
               <thead className="border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/2">
                 <tr>
@@ -1482,10 +1593,9 @@ const handleBulkTag = async () => {
                             <path d="m16 11 2 2 4-4" />
                           </svg>
                         </button>}
-                        <button
-                          type="button"
-                          onClick={() => openViewForm(contact)}
-                          className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10"
+                        <Link
+                          to={`${location.pathname.replace(/\/$/, "")}/${contact.id}`}
+                          className="rounded-md p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200"
                           aria-label={`View ${contactName(contact)}`}
                           title="View"
                         >
@@ -1493,11 +1603,10 @@ const handleBulkTag = async () => {
                             <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
                             <circle cx="12" cy="12" r="2.5" />
                           </svg>
-                        </button>
-                        {canUpdate && <button
-                          type="button"
-                          onClick={() => openEditForm(contact)}
-                          className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 hover:text-brand-600 dark:text-brand-400 dark:hover:bg-brand-500/10"
+                        </Link>
+                        {canUpdate && <Link
+                          to={`${location.pathname.replace(/\/$/, "")}/${contact.id}/edit`}
+                          className="action-icon rounded-md p-1.5"
                           aria-label={`Edit ${contactName(contact)}`}
                           title="Edit"
                         >
@@ -1511,7 +1620,7 @@ const handleBulkTag = async () => {
                             <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17l-1 3Z" />
                             <path d="m13.5 6.5 4 4" />
                           </svg>
-                        </button>}
+                        </Link>}
                         {canDelete && <button
                           type="button"
                           onClick={() => {
@@ -1625,7 +1734,7 @@ const handleBulkTag = async () => {
             </div>
             <div className="flex justify-end gap-3 border-t border-gray-200 px-5 py-4 sm:px-6 dark:border-gray-800">
               <button type="button" onClick={closeQuickForm} className="h-11 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 dark:border-gray-700 dark:text-gray-300">Cancel</button>
-              <button type="submit" disabled={isSaving} className="inline-flex h-11 items-center rounded-lg bg-brand-500 px-5 text-sm font-semibold text-white shadow-theme-xs hover:bg-brand-600 disabled:cursor-wait disabled:opacity-60">
+              <button type="submit" disabled={isSaving} className="inline-flex h-11 items-center rounded-lg bg-brand-500 px-5 text-sm font-normal text-white shadow-theme-xs hover:bg-brand-600 disabled:cursor-wait disabled:opacity-60">
                 Add contacts
               </button>
             </div>
@@ -1643,7 +1752,10 @@ const handleBulkTag = async () => {
           tagBadge={assignedTag ? { name: assignedTag.name, color: assignedTag.color } : undefined}
           imageUrl={photoPreview || undefined}
           onBack={closeForm}
-          onEdit={canUpdate ? () => setViewing(false) : undefined}
+          onEdit={canUpdate && editingId ? () => {
+            const contactsPath = location.pathname.replace(/\/[^/]+\/?$/, "");
+            navigate(`${contactsPath}/${editingId}/edit`);
+          } : undefined}
           actions={
             editingId && canUpdate ? (
               <>
@@ -1692,16 +1804,18 @@ const handleBulkTag = async () => {
               { label: "Description", value: formValues.description },
             ] },
           ]}
+          related={contactRelated}
+          timeline={contactTimeline}
         />
       )}
 
       {showForm && !viewing && (
-        <div className="mx-auto w-full max-w-6xl">
+        <div className="w-full">
           <div
             aria-labelledby="contact-form-title"
             className="flex w-full flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark"
           >
-            <div className="sticky top-16 z-30 flex flex-col gap-4 border-b border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 xl:top-[76px] dark:border-gray-800 dark:bg-gray-dark">
+            <div className="flex flex-col gap-4 border-b border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
               <div>
                 <h3
                   id="contact-form-title"
@@ -1737,8 +1851,9 @@ const handleBulkTag = async () => {
               className="flex min-h-0 flex-1 flex-col"
             >
               <fieldset disabled={viewing} className="min-h-0 flex-1">
-              <div className="min-h-0 flex-1 space-y-5 overflow-y-auto bg-gray-50/60 p-4 sm:p-6 dark:bg-gray-950/20">
-                <section className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
+              <div className="grid min-h-0 flex-1 grid-cols-1 items-start gap-4 overflow-y-auto bg-gray-50/60 p-4 sm:p-6 dark:bg-gray-950/20 min-[900px]:grid-cols-2">
+                <div className="flex flex-col gap-4">
+                <section className="rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
                   <div className="mb-5 flex items-center justify-between">
                     <div>
                       {renderSectionTitle("Contact image")}
@@ -1772,7 +1887,7 @@ const handleBulkTag = async () => {
                   </div>
                   {renderSectionTitle("Profile")}
                   <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">Your basic contact information.</p>
-                  <div className="grid gap-4 md:grid-cols-2">
+                  <div className="grid gap-4 min-[560px]:grid-cols-2">
                     <label htmlFor="contact-owner" className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Contact Owner
                     <input value={contactOwnerName(formValues.contactOwner)} readOnly className={`${inputClass} cursor-not-allowed`} />
                     </label>
@@ -1871,22 +1986,6 @@ const handleBulkTag = async () => {
                     })}
                     {renderInput("linkedinUrl", "LinkedIn URL", { placeholder: "https://www.linkedin.com/in/username" })}
                     {renderInput("website", "Website", { placeholder: "https://" })}
-                    {renderInput("phoneCountryCode", "Country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
-                    {renderInput("phone", "Phone", {
-                      type: "tel",
-                      inputMode: "tel",
-                      placeholder: "Enter phone number",
-                    })}
-                    {renderInput("otherPhoneCountryCode", "Other phone country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
-                    {renderInput("otherPhone", "Other Phone", {
-                      type: "tel",
-                      inputMode: "tel",
-                      placeholder: "Enter alternate phone number",
-                    })}
-                    {renderInput("homePhoneCountryCode", "Home phone country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
-                    {renderInput("homePhone", "Home phone", { type: "tel", inputMode: "tel", placeholder: "Enter home phone" })}
-                    {renderInput("mobileCountryCode", "Mobile country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
-                    {renderInput("mobile", "Mobile", { type: "tel", inputMode: "tel", placeholder: "Enter mobile number" })}
                     {renderInput("secondaryEmail", "Secondary email", { type: "email", inputMode: "email", placeholder: "secondary@example.com" })}
                     {renderInput("dateOfBirth", "Date of birth", { type: "date" })}
                     <label className="flex items-center gap-2 self-end pb-2 text-xs text-gray-600 dark:text-gray-300">
@@ -1896,7 +1995,23 @@ const handleBulkTag = async () => {
                   </div>
                 </section>
 
-                <section className="space-y-5 rounded-xl border border-gray-200 bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
+                <section className="rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
+                  {renderSectionTitle("Phone Numbers")}
+                  <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">Country codes are kept with each contact number.</p>
+                  <div className="grid gap-4 min-[560px]:grid-cols-2">
+                    {renderInput("phoneCountryCode", "Country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
+                    {renderInput("phone", "Phone", { type: "tel", inputMode: "tel", placeholder: "Enter phone number" })}
+                    {renderInput("otherPhoneCountryCode", "Other phone country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
+                    {renderInput("otherPhone", "Other phone", { type: "tel", inputMode: "tel", placeholder: "Enter alternate number" })}
+                    {renderInput("homePhoneCountryCode", "Home phone country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
+                    {renderInput("homePhone", "Home phone", { type: "tel", inputMode: "tel", placeholder: "Enter home phone" })}
+                    {renderInput("mobileCountryCode", "Mobile country code", { type: "tel", inputMode: "tel", placeholder: "+91" })}
+                    {renderInput("mobile", "Mobile", { type: "tel", inputMode: "tel", placeholder: "Enter mobile number" })}
+                  </div>
+                </section>
+                </div>
+                <div className="flex flex-col gap-4">
+                <section className="space-y-5 rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
                   <div className="flex items-center justify-between">
                     <div>
                       {renderSectionTitle("Address")}
@@ -1921,18 +2036,25 @@ const handleBulkTag = async () => {
                     </button>
                   </div>
                   <p className="text-xs font-medium text-gray-700 dark:text-gray-300">Mailing address</p>
+                  <AddressMapPicker
+                    address={[formValues.addressLine1, formValues.addressLine2, formValues.city, formValues.state, formValues.country, formValues.pincode].filter(Boolean).join(", ")}
+                    point={formValues.latitude && formValues.longitude ? { lat: Number(formValues.latitude), lon: Number(formValues.longitude) } : null}
+                    onPointChange={(point) => setFormValues((current) => ({ ...current, latitude: String(point.lat), longitude: String(point.lon) }))}
+                    onAddressChange={(parts) => setFormValues((current) => ({ ...current, addressLine1: parts.building, addressLine2: parts.street, city: parts.city, state: parts.state, country: parts.country, pincode: parts.postalCode, latitude: parts.latitude, longitude: parts.longitude }))}
+                  />
                   {renderAddressFields()}
                   <div className="border-t border-gray-100 pt-4 dark:border-gray-800">
                     <p className="mb-4 text-xs font-medium text-gray-700 dark:text-gray-300">Other address</p>
                     {renderAddressFields(true)}
                   </div>
                 </section>
-                <section className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
+                <section className="rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
                   {renderSectionTitle("Description")}
                   <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">Notes about this contact.</p>
                   <label htmlFor="contact-description" className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Description</label>
                   <textarea id="contact-description" name="description" value={formValues.description} onChange={(event) => updateField("description", event.target.value)} placeholder="Add notes about this contact" rows={4} className={inputClass} />
                 </section>
+                </div>
 
               </div>
 

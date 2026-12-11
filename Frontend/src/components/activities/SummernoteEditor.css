@@ -1,3 +1,12 @@
+.dark .summernote-email-editor .note-editor.note-frame .note-editing-area .note-editable {
+  color: #f3f4f6 !important;
+  caret-color: #f3f4f6;
+}
+
+.dark .summernote-email-editor .note-editor.note-frame .note-placeholder {
+  color: #9ca3af !important;
+}
+
 .summernote-email-editor .note-editor.note-frame.fullscreen {
   position: fixed;
   inset: 0;

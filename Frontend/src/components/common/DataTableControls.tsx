@@ -45,7 +45,7 @@ export function FilterMenu({ fields, onChange, onClear }: FilterMenuProps) {
         {activeCount > 0 && <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-xs text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">{activeCount}</span>}
       </button>
       {isOpen && (
-        <div id={dialogId} role="dialog" aria-label="Filter records" className="absolute end-0 top-12 z-30 w-64 space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">
+        <div id={dialogId} role="dialog" aria-label="Filter records" className="absolute end-0 top-12 z-[1000] w-64 space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">
           {fields.map((field) => (
             <div key={field.id}>
               <label htmlFor={`${dialogId}-filter-${field.id}`} className="mb-1 block text-xs text-gray-500 dark:text-gray-400">{field.label}</label>

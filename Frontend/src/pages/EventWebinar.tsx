@@ -1,13 +1,14 @@
 import {
   createEventWebinar,
   deleteEventWebinar,
+  getEventWebinar,
   listEventWebinars,
   updateEventWebinar,
   type EventWebinar as EventWebinarApi,
   type EventWebinarOwnerOption,
   type EventWebinarPayload,
 } from "@/api/eventWebinar";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import {
   ChevronLeft,
@@ -20,6 +21,9 @@ import {
 import { getCurrentUser } from "@/api/auth";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
+import { Link, useLocation, useNavigate } from "react-router";
+import { clearRecordActionSearch, recordActionSearch } from "@/utils/recordActionUrl";
+import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
 
 type EventStatus = "Planning" | "Active" | "Complete";
 
@@ -135,6 +139,8 @@ function getStatusClass(status: EventStatus) {
 }
 
 export default function EventWebinar() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const canCreate = hasPermission(user, "Event Webinar", "create");
   const canUpdate = hasPermission(user, "Event Webinar", "update");
@@ -154,6 +160,8 @@ export default function EventWebinar() {
   const [saving, setSaving] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [currentUserId, setCurrentUserId] = useState("");
+  const [displayMode, setDisplayMode] = useState<"list" | "chart">("list");
+  const handledActionRef = useRef("");
 
   useEffect(() => {
     setEvents([]);
@@ -281,7 +289,34 @@ export default function EventWebinar() {
     setShowForm(true);
   };
 
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const id = params.get("event_webinar_record_id");
+    const action = params.get("event_webinar_record_action");
+    if (!id || action !== "edit") {
+      if (handledActionRef.current) {
+        handledActionRef.current = "";
+        closeForm();
+      }
+      return;
+    }
+    const actionKey = `${id}:${action}`;
+    if (handledActionRef.current === actionKey) return;
+    handledActionRef.current = actionKey;
+    const cachedEvent = events.find((event) => event.id === id);
+    if (cachedEvent) {
+      openEditForm(cachedEvent);
+      return;
+    }
+    void getEventWebinar(id)
+      .then((event) => openEditForm(toEventData(event, owners)))
+      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Unable to load event."));
+  }, [events, location.search]);
+
   const closeForm = () => {
+    if (new URLSearchParams(location.search).has("event_webinar_record_id")) {
+      navigate({ pathname: location.pathname, search: clearRecordActionSearch(location.search, "event_webinar_record") }, { replace: true });
+    }
     setShowForm(false);
     setEditingId(null);
     setForm(emptyForm);
@@ -424,7 +459,10 @@ export default function EventWebinar() {
             </select>
             entries
           </label>
-          <div className="relative w-full sm:max-w-xs">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-nowrap sm:items-center">
+          <RecordViewSwitch value={displayMode} onChange={(mode) => setDisplayMode(mode === "chart" ? "chart" : "list")} />
+          <div className="hidden w-3 shrink-0 sm:block" aria-hidden="true" />
+          <div className="relative w-full sm:w-64 sm:shrink-0">
             <Search
               size={16}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
@@ -440,6 +478,7 @@ export default function EventWebinar() {
               placeholder="Search events"
               className="h-11 w-full rounded-lg border border-gray-200 bg-transparent pl-9 pr-3 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-brand-300 focus:ring-2 focus:ring-brand-500/10 dark:border-gray-800 dark:text-white/90 dark:placeholder:text-gray-500"
             />
+          </div>
           </div>
 
         </div>
@@ -457,7 +496,7 @@ export default function EventWebinar() {
           </div>
         )}
         {/* TABLE */}
-        <div className="custom-scrollbar overflow-x-auto">
+        {displayMode === "chart" ? <div className="p-5"><RecordChartView rows={filteredEvents} title="Events and webinars chart" fields={[{ label: "Type", get: (item) => item.type }, { label: "Status", get: (item) => item.status }, { label: "Owner", get: (item) => item.owner }]} /></div> : <div className="custom-scrollbar overflow-x-auto">
           <table className="w-full min-w-[1200px] text-start">
             <thead className="border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/[0.02]">
               <tr>
@@ -575,15 +614,14 @@ export default function EventWebinar() {
 
                   {(canUpdate || canDelete) && <td className="px-3 py-4 sm:px-5">
                     <div className="flex items-center gap-1">
-                      {canUpdate && <button
-                        type="button"
-                        onClick={() => openEditForm(event)}
+                      {canUpdate && <Link
+                        to={{ pathname: location.pathname, search: recordActionSearch(location.search, "event_webinar_record", event.id, "edit") }}
                         title="Edit"
                         aria-label="Edit event"
-                        className="rounded-md p-1.5 text-brand-500 transition hover:bg-brand-50 dark:hover:bg-brand-500/10"
+                        className="action-icon rounded-md p-1.5"
                       >
                         <Pencil size={16} />
-                      </button>}
+                      </Link>}
 
                       {canDelete && <button
                         type="button"
@@ -600,7 +638,7 @@ export default function EventWebinar() {
               ))}
             </tbody>
           </table>
-        </div>
+        </div>}
 
         {/* EMPTY STATE */}
         {filteredEvents.length === 0 && (

@@ -36,14 +36,14 @@ const purchasedProducts = (value: string | boolean | undefined) => {
 };
 
 const customerColumns = (tags: Tag[]): Column<CustomerRecord>[] => [
-  { header: "Customer ID", render: (r) => text(r.customerId) || "—" },
-  { header: "Customer Name", render: (r) => {
+  { header: "Customer ID", get: (r) => r.customerId, render: (r) => text(r.customerId) || "—" },
+  { header: "Customer Name", get: customerName, render: (r) => {
     return <span className="flex flex-col items-start gap-1 font-medium text-gray-800 dark:text-white/90">
       <span>{customerName(r)}</span>
     </span>;
   } },
-  { header: "Company", render: (r) => text(r.company) || "—" },
-  { header: "Tags", render: (r) => {
+  { header: "Company", get: (r) => r.company, render: (r) => text(r.company) || "—" },
+  { header: "Tags", get: (r) => customerTagIds(r).map((id) => tags.find((tag) => tag.id === id)?.name).filter(Boolean).join(", "), render: (r) => {
     const assigned = customerTagIds(r).map((id) => tags.find((tag) => tag.id === id)).filter((tag): tag is Tag => Boolean(tag));
     return assigned.length ? <span className="flex max-w-64 flex-wrap gap-1.5">{assigned.map((tag) => <TagBadge key={tag.id} name={tag.name} color={tag.color} size="sm" />)}</span> : "—";
   } },
@@ -144,25 +144,13 @@ export default function Customers({ embed }: EmbedProps = {}) {
   const sections = useMemo<FormSection[]>(
     () => [
       {
-        title: "Customer Information",
+        title: "Profile",
         fields: [
           { key: "contactOwner", label: "Contact owner", type: "select", options: workspaceMembers.map((member) => ({ value: member.id, label: member.name })), placeholder: "Select owner", defaultValue: "" },
           { key: "firstName", label: "First name", required: true, placeholder: "Enter first name" },
           { key: "lastName", label: "Last name", placeholder: "Enter last name" },
           { key: "company", label: "Company" },
-          { key: "email", label: "Email", type: "email", placeholder: "name@example.com" },
-          { key: "linkedinUrl", label: "LinkedIn URL", placeholder: "https://www.linkedin.com/in/username", validate: validateLinkedInUrl },
-          { key: "website", label: "Website", placeholder: "https://" },
           { key: "tagIds", label: "Tags", type: "tags", options: tags.map((tag) => ({ value: tag.id, label: tag.name, color: tag.color })) },
-          { key: "phoneCountryCode", label: "Country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
-          { key: "phone", label: "Phone", type: "tel", required: true },
-          { key: "otherPhoneCountryCode", label: "Other phone country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
-          { key: "otherPhone", label: "Other phone", type: "tel" },
-          { key: "homePhoneCountryCode", label: "Home phone country code", type: "tel", validate: validatePhoneCountryCode },
-          { key: "homePhone", label: "Home phone", type: "tel" },
-          { key: "mobileCountryCode", label: "Mobile country code", type: "tel", validate: validatePhoneCountryCode },
-          { key: "mobile", label: "Mobile", type: "tel" },
-          { key: "secondaryEmail", label: "Secondary email", type: "email" },
           { key: "dateOfBirth", label: "Date of birth", type: "date" },
           { key: "department", label: "Department" },
           { key: "industry", label: "Industry" },
@@ -171,13 +159,33 @@ export default function Customers({ embed }: EmbedProps = {}) {
           { key: "skypeId", label: "Skype ID" },
           { key: "twitter", label: "Twitter" },
           { key: "leadStatus", label: "Lead status", type: "select", options: ["Not contacted", "Attempted", "Contacted", "Qualified", "Lost"] },
-          { key: "latitude", label: "Latitude", type: "number" },
-          { key: "longitude", label: "Longitude", type: "number" },
           { key: "emailOptOut", label: "Email opt out", type: "checkbox" },
-          { key: "description", label: "Description", type: "textarea" },
         ],
       },
-      { title: "Address", subtitle: "Mailing address", fields: addressFields("") },
+      {
+        title: "Contact channels",
+        fields: [
+          { key: "email", label: "Email", type: "email", placeholder: "name@example.com" },
+          { key: "secondaryEmail", label: "Secondary email", type: "email" },
+          { key: "linkedinUrl", label: "LinkedIn URL", placeholder: "https://www.linkedin.com/in/username", validate: validateLinkedInUrl },
+          { key: "website", label: "Website", placeholder: "https://" },
+        ],
+      },
+      {
+        title: "Phone numbers",
+        fields: [
+          { key: "phoneCountryCode", label: "Country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
+          { key: "phone", label: "Phone", type: "tel", required: true },
+          { key: "otherPhoneCountryCode", label: "Other phone country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
+          { key: "otherPhone", label: "Other phone", type: "tel" },
+          { key: "homePhoneCountryCode", label: "Home phone country code", type: "tel", validate: validatePhoneCountryCode },
+          { key: "homePhone", label: "Home phone", type: "tel" },
+          { key: "mobileCountryCode", label: "Mobile country code", type: "tel", validate: validatePhoneCountryCode },
+          { key: "mobile", label: "Mobile", type: "tel" },
+        ],
+      },
+      { title: "Description", subtitle: "Notes about this customer", fields: [{ key: "description", label: "Description", type: "textarea" }] },
+      { title: "Address", subtitle: "Mailing address", fields: [...addressFields(""), { key: "latitude", label: "Latitude", type: "number" }, { key: "longitude", label: "Longitude", type: "number" }] },
       { title: "Other address", fields: addressFields("other") },
       {
         title: "Purchased products",
@@ -191,6 +199,7 @@ export default function Customers({ embed }: EmbedProps = {}) {
   return (
     <RecordPage<CustomerRecord>
       permissionMenu="Customers"
+      recordRoutes
       embed={embed}
       pageTitle="Customers"
       parent={{ label: "Engagement" }}

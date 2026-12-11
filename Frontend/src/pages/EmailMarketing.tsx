@@ -43,13 +43,16 @@ import {
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
 } from "react";
 import SummernoteEditor from "@/components/activities/SummernoteEditor";
 import EmailHtmlPreview from "@/components/activities/EmailHtmlPreview";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
-import { useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
+import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
+import { clearRecordActionSearch, recordActionSearch } from "@/utils/recordActionUrl";
 
 const isContentEmpty = (html: string) =>
   html.replace(/<[^>]*>/g, "").trim().length === 0 && !/<(img|hr|table)/.test(html);
@@ -512,7 +515,7 @@ function ViewCampaignModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5"
+            className="rounded-lg p-2 text-gray-600 border border-gray-300 hover:bg-red-50 hover:border-red-300 hover:text-red-600 dark:hover:bg-white/5"
           >
             <X size={20} />
           </button>
@@ -525,16 +528,6 @@ function ViewCampaignModal({
             fitToWidth
             showNavigationControls
           />
-        </div>
-
-        <div className="flex justify-end border-t border-gray-200 px-6 py-4 dark:border-gray-800">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-600"
-          >
-            Close
-          </button>
         </div>
       </section>
     </div>
@@ -617,7 +610,7 @@ function ReportCampaignModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5"
+            className="rounded-lg p-2 text-gray-600 border border-gray-200 hover:bg-red-50 hover:border-red-300 hover:text-red-600 hover:bg-red-50 dark:hover:bg-white/5"
           >
             <X size={20} />
           </button>
@@ -782,6 +775,8 @@ function ReportCampaignModal({
 /* -------------------------------------------------------------------------- */
 
 export default function EmailMarketing() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const canCreate = hasPermission(user, "Email Marketing", "create");
   const canUpdate = hasPermission(user, "Email Marketing", "update");
@@ -808,6 +803,7 @@ export default function EmailMarketing() {
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<CampaignSortKey | null>(null);
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
+  const [displayMode, setDisplayMode] = useState<"list" | "chart">("list");
 
   const [selectedCampaign, setSelectedCampaign] =
     useState<EmailCampaign | null>(null);
@@ -822,6 +818,7 @@ export default function EmailMarketing() {
   const [replicateCampaign, setReplicateCampaign] =
     useState<EmailCampaign | null>(null);
   const [isReplicating, setIsReplicating] = useState(false);
+  const handledActionRef = useRef("");
 
   const filteredCampaigns = campaigns.filter(
     (campaign) =>
@@ -1052,6 +1049,53 @@ export default function EmailMarketing() {
     }
   };
 
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const id = params.get("email_campaign_record_id");
+    const action = params.get("email_campaign_record_action");
+    if (!id || (action !== "view" && action !== "edit")) {
+      if (handledActionRef.current) {
+        handledActionRef.current = "";
+        setShowNewCampaign(false);
+        setReplicateCampaign(null);
+        setIsReplicating(false);
+        setSelectedCampaign(null);
+        setShowViewModal(false);
+      }
+      return;
+    }
+    if (isLoading) return;
+    const actionKey = `${id}:${action}`;
+    if (handledActionRef.current === actionKey) return;
+    handledActionRef.current = actionKey;
+    const campaign = campaigns.find((item) => item.id === id);
+    if (campaign) {
+      if (action === "view") void handleViewCampaign(campaign);
+      else void handleEditCampaign(campaign);
+      return;
+    }
+    void getEmailMarketingCampaign(id).then((detail) => {
+      const source = fromApiCampaign(detail);
+      if (action === "view") {
+        setSelectedCampaign(source);
+        setShowViewModal(true);
+      } else if (canUpdate) {
+        setReplicateCampaign(source);
+        setIsReplicating(false);
+        setShowNewCampaign(true);
+      }
+    }).catch((error: unknown) => setPageError(error instanceof Error ? error.message : "Unable to open campaign."));
+  }, [campaigns, canUpdate, isLoading, location.search]);
+
+  const clearEmailCampaignAction = () => {
+    navigate({ pathname: location.pathname, search: clearRecordActionSearch(location.search, "email_campaign_record") }, { replace: true });
+    setShowNewCampaign(false);
+    setReplicateCampaign(null);
+    setIsReplicating(false);
+    setSelectedCampaign(null);
+    setShowViewModal(false);
+  };
+
   /* ---------------------------------------------------------------------- */
   /* Delete                                                                 */
   /* ---------------------------------------------------------------------- */
@@ -1083,11 +1127,7 @@ export default function EmailMarketing() {
     return (
       <EmailCampaignForm
         initialCampaign={replicateCampaign}
-        onCancel={() => {
-          setReplicateCampaign(null);
-          setIsReplicating(false);
-          setShowNewCampaign(false);
-        }}
+        onCancel={clearEmailCampaignAction}
         onSave={handleSaveCampaign}
         isSaving={isSaving}
       />
@@ -1157,7 +1197,10 @@ export default function EmailMarketing() {
               </select>
               entries
             </label>
-            <div className="relative w-full sm:max-w-xs">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-nowrap sm:items-center">
+            <RecordViewSwitch value={displayMode} onChange={(mode) => setDisplayMode(mode === "chart" ? "chart" : "list")} />
+            <div className="hidden w-3 shrink-0 sm:block" aria-hidden="true" />
+            <div className="relative w-full sm:w-64 sm:shrink-0">
               <Search
                 size={16}
                 className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
@@ -1174,12 +1217,13 @@ export default function EmailMarketing() {
                 className="h-11 w-full rounded-lg border border-gray-200 bg-transparent pl-9 pr-3 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-brand-300 focus:ring-2 focus:ring-brand-500/10 dark:border-gray-800 dark:text-white/90 dark:placeholder:text-gray-500"
               />
             </div>
+            </div>
 
           </div>
 
           {/* Table */}
 
-          <div className="custom-scrollbar overflow-x-auto">
+          {displayMode === "chart" ? <div className="p-5"><RecordChartView rows={filteredCampaigns} title="Email marketing chart" fields={[{ label: "Status", get: (item) => item.status }, { label: "Recipients", get: (item) => item.sendTo }, { label: "Campaign", get: (item) => item.campaignName }]} /></div> : <div className="custom-scrollbar overflow-x-auto">
             <table className="w-full min-w-[1100px] text-start">
               <thead className="border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/[0.02]">
                 <tr>
@@ -1290,19 +1334,19 @@ export default function EmailMarketing() {
 
                       <td className="px-3 py-4 sm:px-5">
                         <div className="flex items-center gap-1">
-                          {canEditCampaign(campaign) && <button
-                            type="button"
+                          {canEditCampaign(campaign) && <Link
+                            to={{ pathname: location.pathname, search: recordActionSearch(location.search, "email_campaign_record", campaign.id, "edit") }}
                             title="Edit draft"
                             aria-label={`Edit draft ${campaign.campaignName}`}
                             onClick={() => void handleEditCampaign(campaign)}
-                            className="rounded-md p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-brand-600 dark:text-gray-400 dark:hover:bg-white/10"
+                            className="action-icon rounded-md p-1.5"
                           >
                             <Pencil size={16} aria-hidden="true" />
-                          </button>}
+                          </Link>}
                           {/* VIEW */}
 
-                          <button
-                            type="button"
+                          <Link
+                            to={{ pathname: location.pathname, search: recordActionSearch(location.search, "email_campaign_record", campaign.id, "view") }}
                             title="View"
                             aria-label={`View ${campaign.campaignName}`}
                             onClick={() =>
@@ -1310,10 +1354,10 @@ export default function EmailMarketing() {
                                 campaign,
                               )
                             }
-                            className="rounded-md p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/10"
+                            className="rounded-md p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200"
                           >
                             <Eye size={16} aria-hidden="true" />
-                          </button>
+                          </Link>
 
                           {/* REPORT */}
 
@@ -1326,7 +1370,7 @@ export default function EmailMarketing() {
                                 campaign,
                               )
                             }
-                            className="rounded-md p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-blue-600 dark:text-gray-400 dark:hover:bg-white/10"
+                            className="rounded-md p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-[#00a6f4] dark:text-gray-400 dark:hover:bg-white/10"
                           >
                             <BarChart3 size={16} aria-hidden="true" />
                           </button>}
@@ -1369,7 +1413,7 @@ export default function EmailMarketing() {
                 )}
               </tbody>
             </table>
-          </div>
+          </div>}
 
           {/* Empty State */}
 
@@ -1435,8 +1479,7 @@ export default function EmailMarketing() {
         <ViewCampaignModal
           campaign={selectedCampaign}
           onClose={() => {
-            setShowViewModal(false);
-            setSelectedCampaign(null);
+            clearEmailCampaignAction();
           }}
         />
       )}
@@ -1972,7 +2015,7 @@ function EmailCampaignForm({
                         disabled={
                           !bulkRecipients.length
                         }
-                        className="inline-flex items-center gap-2 rounded-lg bg-[#00a6f4] px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#008ecf] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex items-center gap-2 rounded-lg bg-[#00a6f4] px-3 py-2 text-sm font-normal text-white transition-colors hover:bg-[#008ecf] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         Click to view
                       </button>
@@ -2057,7 +2100,7 @@ function EmailCampaignForm({
   <button
     type="submit"
     disabled={isSaving}
-    className="rounded-lg bg-[#00a6f4] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#008ecf] disabled:cursor-wait disabled:opacity-60"
+    className="rounded-lg bg-[#00a6f4] px-4 py-2.5 text-sm font-normal text-white transition-colors hover:bg-[#008ecf] disabled:cursor-wait disabled:opacity-60"
   >
     {isSaving ? "Saving…" : scheduledAt ? (isEditing ? "Save and schedule" : "Schedule email") : (isEditing ? "Save and send" : "Send email")}
   </button>
@@ -2138,7 +2181,7 @@ function StatusBadge({
       className={`inline-flex rounded-md px-2.5 py-1 text-xs font-medium ${
         isComplete
           ? (mailType === "test"
-            ? "bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400"
+            ? "bg-brand-50 text-brand-500 dark:bg-blue-500/15 dark:text-blue-400"
             : "bg-success-50 text-success-600 dark:bg-success-500/15 dark:text-success-400")
           : isPending
             ? "bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400"

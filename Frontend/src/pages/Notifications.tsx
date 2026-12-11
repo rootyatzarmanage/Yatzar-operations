@@ -164,7 +164,7 @@ export default function Notifications() {
                 }}
                 className={`rounded-md px-3 py-2 text-sm font-medium transition ${
                   filter === value
-                    ? "bg-white text-brand-600 shadow-theme-xs dark:bg-gray-800 dark:text-brand-300"
+                    ? "bg-white text-brand-500 shadow-theme-xs dark:bg-gray-800 dark:text-brand-300"
                     : "text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white"
                 }`}
               >
@@ -212,7 +212,7 @@ export default function Notifications() {
                   </tr>
                 );
               })}
-              {!isLoading && !error && items.length === 0 && <tr><td colSpan={4} className="py-10 text-center"><span className="inline-flex flex-col items-center gap-2 text-gray-500"><CheckCircle2 className="size-7 text-brand-500" /><span className="font-medium text-gray-800">{filter === "unread" ? "You’re all caught up" : "No notifications yet"}</span><span className="text-xs">{filter === "unread" ? "There are no unread notifications. New activity will appear here." : "Task and activity reminders will show up here when they arrive."}</span></span></td></tr>}
+              {!isLoading && !error && items.length === 0 && <tr><td colSpan={4} className="py-10 text-center"><span className="inline-flex flex-col items-center gap-2 text-gray-500"><CheckCircle2 className="size-7 text-[#00a6f4]" /><span className="font-medium text-gray-800 dark:text-gray-200">{filter === "unread" ? "You’re all caught up" : "No notifications yet"}</span><span className="text-xs">{filter === "unread" ? "There are no unread notifications. New activity will appear here." : "Task and activity reminders will show up here when they arrive."}</span></span></td></tr>}
             </tbody>
           </table>
         </div>

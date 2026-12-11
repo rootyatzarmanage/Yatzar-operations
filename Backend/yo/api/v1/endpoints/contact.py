@@ -2,6 +2,7 @@ import logging
 from uuid import UUID
  
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from sqlalchemy import select
  
 from yo.core.database import DatabaseSession
 from yo.core.exceptions import AppException
@@ -9,6 +10,7 @@ from yo.core.schemas.responses import SuccessResponse
 from yo.core.auth.dependencies import CurrentUser
 from yo.core.auth.permissions import require_permission
 from yo.repositories.contact import ContactRepository
+from yo.models.audit_log import AuditLog
 from yo.schemas.requests.contact import (
     ContactCreateRequest,
     ContactUpdateRequest,
@@ -116,6 +118,53 @@ async def list_deleted_contacts(
     service = ContactService(ContactRepository(session))
     result = await service.list_deleted_by_stage(
         stage, current_user.id, workspace_id, search, page, per_page,
+    )
+    data = ContactListResponse(
+        items=[ContactResponse.model_validate(item) for item in result["items"]],
+        total=result["total"],
+        page=result["page"],
+        per_page=result["per_page"],
+    )
+    return SuccessResponse(
+        success=True,
+        message=f"Deleted {stage} records fetched successfully",
+        data=data,
+    )
+
+
+@router.get(
+    "/{contact_id}/timeline",
+    summary="Get a contact, lead, or customer audit timeline",
+)
+async def get_contact_timeline(
+    contact_id: UUID,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    workspace_id: UUID | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=100, ge=1, le=100),
+):
+    service = ContactService(ContactRepository(session))
+    contact = await service.get_by_id(contact_id, current_user.id, workspace_id)
+    permission_menu = {"contact": "contacts", "lead": "leads", "customer": "customers"}.get(contact.stage, "contacts")
+    await RoleService(session).check_permission(current_user, permission_menu, "view")
+    query = select(AuditLog).where(AuditLog.entity_id == str(contact_id))
+    if contact.workspace_id is not None:
+        query = query.where(AuditLog.workspace_id == contact.workspace_id)
+    events = await session.scalars(query.order_by(AuditLog.event_at.desc()).offset((page - 1) * per_page).limit(per_page))
+    return SuccessResponse(
+        success=True,
+        message="Record timeline fetched successfully",
+        data=[{
+            "id": event.id,
+            "action": event.action,
+            "entity_type": event.entity_type,
+            "summary": event.summary,
+            "actor_name": event.actor_name,
+            "changed_fields": event.changed_fields,
+            "changed_values": event.changed_values,
+            "event_at": event.event_at,
+        } for event in events],
     )
     return SuccessResponse(
         success=True,

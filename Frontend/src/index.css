@@ -48,12 +48,12 @@
   --color-black: #101828;
 
   --color-brand-25: #f2f7ff;
-  --color-brand-50: #ecf3ff;
+  --color-brand-50: #EFFFFF;
   --color-brand-100: #dde9ff;
   --color-brand-200: #c2d6ff;
   --color-brand-300: #9cb9ff;
   --color-brand-400: #7592ff;
-  --color-brand-500: #465fff;
+  --color-brand-500: #00a6f4;
   --color-brand-600: #3641f5;
   --color-brand-700: #2a31d8;
   --color-brand-800: #252dae;
@@ -470,6 +470,11 @@ aside .menu-dropdown-item-inactive {
   color: #00b7ff;
 }
 
+.dark .app-sidebar .menu-item-active .menu-item-icon-size,
+.dark .app-sidebar .menu-dropdown-item-active > span:first-child {
+  color: #00a6f4 !important;
+}
+
 .app-sidebar .menu-item-inactive:hover,
 .app-sidebar .menu-dropdown-item-inactive:hover {
   background: #f3f7fa;
@@ -504,7 +509,7 @@ button.bg-blue-light-500 {
   background-color: #00a6f4;
   color: #ffffff;
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 @utility menu-item {
@@ -577,6 +582,10 @@ button.bg-blue-light-500 {
 
 @utility menu-dropdown-badge-pro-inactive {
   @apply bg-brand-50 group-hover:bg-brand-100 dark:bg-brand-500/15 dark:group-hover:bg-brand-500/20;
+}
+
+@utility action-icon {
+  @apply text-[#00a6f4] transition-colors hover:bg-[#e6f7ff] hover:text-[#008ecf] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00a6f4] dark:text-[#42bdff] dark:hover:bg-[#00a6f4]/15 dark:hover:text-[#75d5ff];
 }
 
 @utility no-scrollbar {

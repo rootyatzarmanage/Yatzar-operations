@@ -35,13 +35,13 @@ const leadPriorityStyles = {
 } as const;
 
 const leadColumns = (tags: Tag[]): Column<LeadRecord>[] => [
-  { header: "Lead Name", render: (r) => {
+  { header: "Lead Name", get: leadName, render: (r) => {
     return <span className="flex flex-col items-start gap-1 font-medium text-gray-800 dark:text-white/90">
       {r.leadPriority && <span className={`rounded px-2 py-0.5 text-[10px] font-normal ${leadPriorityStyles[r.leadPriority]}`}>{r.leadPriority}</span>}
       <span>{leadName(r)}</span>
     </span>;
   } },
-  { header: "Tags", render: (r) => {
+  { header: "Tags", get: (r) => leadTagIds(r).map((id) => tags.find((tag) => tag.id === id)?.name).filter(Boolean).join(", "), render: (r) => {
     const assigned = leadTagIds(r).map((id) => tags.find((tag) => tag.id === id)).filter((tag): tag is Tag => Boolean(tag));
     return assigned.length ? <span className="flex max-w-64 flex-wrap gap-1.5">{assigned.map((tag) => <TagBadge key={tag.id} name={tag.name} color={tag.color} size="sm" />)}</span> : "—";
   } },
@@ -147,24 +147,14 @@ export default function Leads({ embed }: EmbedProps = {}) {
   const sections = useMemo<FormSection[]>(
     () => [
       {
-        title: "Lead Information",
+        title: "Profile",
+        subtitle: "Basic lead information and qualification details.",
         fields: [
           { key: "leadOwner", label: "Lead owner", type: "select", options: workspaceMembers.map((member) => ({ value: member.id, label: member.name })), placeholder: "Select owner", defaultValue: user?.id ?? "", unknownValueLabel: "Former user" },
           { key: "company", label: "Company", required: true, placeholder: "Enter company" },
           { key: "firstName", label: "First name", required: true, placeholder: "Enter first name" },
           { key: "lastName", label: "Last name", placeholder: "Enter last name" },
           { key: "title", label: "Department", placeholder: "Enter department" },
-          { key: "email", label: "Email", type: "email", placeholder: "name@example.com" },
-          { key: "linkedinUrl", label: "LinkedIn URL", placeholder: "https://www.linkedin.com/in/username", validate: validateLinkedInUrl },
-          { key: "website", label: "Website", placeholder: "https://" },
-          { key: "phoneCountryCode", label: "Country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
-          { key: "phone", label: "Phone", type: "tel", placeholder: "Enter phone number" },
-          { key: "faxCountryCode", label: "Fax country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
-          { key: "fax", label: "Fax", placeholder: "Enter fax number"},
-          { key: "mobileCountryCode", label: "Mobile country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
-          { key: "mobile", label: "Mobile", type: "tel", placeholder: "Enter mobile number" },
-          { key: "homePhoneCountryCode", label: "Home phone country code", type: "tel", validate: validatePhoneCountryCode },
-          { key: "homePhone", label: "Home phone", type: "tel" },
           { key: "tagIds", label: "Tags", type: "tags", options: tags.map((tag) => ({ value: tag.id, label: tag.name, color: tag.color })) },
           { key: "leadSource", label: "Lead source", type: "select", options: sources },
           { key: "leadPriority", label: "Lead priority", type: "select", options: ["Cold", "Warm", "Hot"], defaultValue: "Cold" },
@@ -173,10 +163,31 @@ export default function Leads({ embed }: EmbedProps = {}) {
           { key: "employeeCount", label: "No. of employees", type: "number", placeholder: "0" },
           { key: "annualRevenue", label: "Annual revenue", type: "number", placeholder: "Rs." },
           { key: "skypeId", label: "Skype ID", placeholder: "live:your-skype-id" },
-          { key: "secondaryEmail", label: "Secondary email", type: "email", placeholder: "name@example.com" },
           { key: "dateOfBirth", label: "Date of birth", type: "date" },
           { key: "twitter", label: "Twitter", placeholder: "@" },
           { key: "emailOptOut", label: "Email opt out", type: "checkbox" },
+        ],
+      },
+      {
+        title: "Contact channels",
+        fields: [
+          { key: "email", label: "Email", type: "email", placeholder: "name@example.com" },
+          { key: "secondaryEmail", label: "Secondary email", type: "email", placeholder: "name@example.com" },
+          { key: "linkedinUrl", label: "LinkedIn URL", placeholder: "https://www.linkedin.com/in/username", validate: validateLinkedInUrl },
+          { key: "website", label: "Website", placeholder: "https://" },
+        ],
+      },
+      {
+        title: "Phone numbers",
+        fields: [
+          { key: "phoneCountryCode", label: "Country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
+          { key: "phone", label: "Phone", type: "tel", placeholder: "Enter phone number" },
+          { key: "faxCountryCode", label: "Fax country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
+          { key: "fax", label: "Fax", placeholder: "Enter fax number"},
+          { key: "mobileCountryCode", label: "Mobile country code", type: "tel", placeholder: "+91", validate: validatePhoneCountryCode },
+          { key: "mobile", label: "Mobile", type: "tel", placeholder: "Enter mobile number" },
+          { key: "homePhoneCountryCode", label: "Home phone country code", type: "tel", validate: validatePhoneCountryCode },
+          { key: "homePhone", label: "Home phone", type: "tel" },
         ],
       },
       {
@@ -209,6 +220,7 @@ export default function Leads({ embed }: EmbedProps = {}) {
   return (
     <RecordPage<LeadRecord>
       permissionMenu="Leads"
+      recordRoutes
       embed={embed}
       pageTitle="Leads"
       parent={{ label: "Engagement" }}

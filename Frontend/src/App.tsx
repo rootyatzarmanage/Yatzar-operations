@@ -25,6 +25,8 @@ import ControlPanel from "./pages/ControlPanel";
 import Notifications from "./pages/Notifications";
 import GlobalCalendar from "./pages/GlobalCalendar";
 import Announcements from "./pages/Announcements";
+import ActivityLogs from "./pages/ActivityLogs";
+import Analytics from "./pages/Analytics";
 import Trash from "./pages/Trash";
 import { hasPermission, useAuth } from "./context/AuthContext";
 import { useWorkspace } from "./context/WorkspaceContext";
@@ -109,6 +111,11 @@ function TrashPermissionRoute({ children }: { children: ReactNode }) {
   return canDeleteAnyStage ? children : <Navigate to="/" replace />;
 }
 
+function AnalyticsPermissionRoute() {
+  const { user } = useAuth();
+  return hasPermission(user, "Analytics", "view") ? <Analytics /> : <Navigate to="/" replace />;
+}
+
 function MenuPermissionRoute({ menu, children, requireWorkspace = false }: { menu: string; children: ReactNode; requireWorkspace?: boolean }) {
   const { user } = useAuth();
   const { currentWorkspace } = useWorkspace();
@@ -172,6 +179,7 @@ export default function App() {
             <Route path="/others" element={<PermissionRoute menu="Teams"><Others /></PermissionRoute>} />
             <Route path="/control-panel" element={<PermissionRoute menu="Teams" role="Super Admin"><ControlPanel /></PermissionRoute>} />
             <Route path="/announcements" element={<PermissionRoute menu="Teams" role="Super Admin"><Announcements /></PermissionRoute>} />
+            <Route path="/activity-logs" element={<PermissionRoute menu="Teams" role="Super Admin"><ActivityLogs /></PermissionRoute>} />
             <Route path="/notifications" element={<Notifications />} />
             <Route path="/calendar-overview" element={<GlobalCalendar />} />
 
@@ -198,9 +206,16 @@ export default function App() {
             {/* Workspace menu: Engagement */}
             <Route path="/workspace/:workspaceId" element={<WorkspaceScopeRoute />}>
               <Route index element={<LegacyWorkspaceRedirect section="contacts" />} />
+              <Route path="analytics" element={<AnalyticsPermissionRoute />} />
               <Route path="contacts" element={<ContactsScopeRoute><Contacts /></ContactsScopeRoute>} />
+              <Route path="contacts/:recordId" element={<ContactsScopeRoute><Contacts /></ContactsScopeRoute>} />
+              <Route path="contacts/:recordId/:recordAction" element={<ContactsScopeRoute><Contacts /></ContactsScopeRoute>} />
               <Route path="leads" element={<MenuPermissionRoute menu="Leads"><Leads /></MenuPermissionRoute>} />
+              <Route path="leads/:recordId" element={<MenuPermissionRoute menu="Leads"><Leads /></MenuPermissionRoute>} />
+              <Route path="leads/:recordId/:recordAction" element={<MenuPermissionRoute menu="Leads"><Leads /></MenuPermissionRoute>} />
               <Route path="customers" element={<MenuPermissionRoute menu="Customers"><Customers /></MenuPermissionRoute>} />
+              <Route path="customers/:recordId" element={<MenuPermissionRoute menu="Customers"><Customers /></MenuPermissionRoute>} />
+              <Route path="customers/:recordId/:recordAction" element={<MenuPermissionRoute menu="Customers"><Customers /></MenuPermissionRoute>} />
               <Route path="task" element={<PermissionRoute menu="Tasks"><Task /></PermissionRoute>} />
               <Route path="meetings" element={<PermissionRoute menu="Meetings"><Meetings /></PermissionRoute>} />
               <Route path="calls" element={<PermissionRoute menu="Calls"><Calls /></PermissionRoute>} />

@@ -8,11 +8,14 @@ import {
   type CampaignOwnerOption,
   type CampaignPayload,
 } from "@/api/campaigns";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
+import { Link, useLocation, useNavigate } from "react-router";
+import { clearRecordActionSearch, recordActionSearch } from "@/utils/recordActionUrl";
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
+import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
 import {
   Eye,
   Pencil,
@@ -136,6 +139,8 @@ const thClass =
   "px-3 py-3 text-start text-xs font-medium tracking-wide whitespace-nowrap text-gray-500 uppercase sm:px-5 dark:text-gray-400";
 
 export default function Campaign() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const canView = hasPermission(user, "Campaigns", "view");
   const canCreate = hasPermission(user, "Campaigns", "create");
@@ -155,6 +160,8 @@ export default function Campaign() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [displayMode, setDisplayMode] = useState<"list" | "chart">("list");
+  const handledActionRef = useRef("");
 
   useEffect(() => {
     setCampaigns([]);
@@ -184,6 +191,40 @@ export default function Campaign() {
       })
       .finally(() => setLoading(false));
   }, [currentWorkspace?.id, page, perPage, search]);
+
+  const openCampaign = (id: string, readOnly: boolean) => {
+    void getCampaign(id).then((source) => {
+      setEditingCampaign(source);
+      setViewingCampaign(readOnly);
+      setShowAddCampaign(false);
+    }).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Unable to load campaign."));
+  };
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const id = params.get("campaign_record_id");
+    const action = params.get("campaign_record_action");
+    if (!id || (action !== "view" && action !== "edit")) {
+      if (handledActionRef.current) {
+        handledActionRef.current = "";
+        setEditingCampaign(null);
+        setViewingCampaign(false);
+        setShowAddCampaign(false);
+      }
+      return;
+    }
+    const actionKey = `${id}:${action}`;
+    if (handledActionRef.current === actionKey) return;
+    handledActionRef.current = actionKey;
+    openCampaign(id, action === "view");
+  }, [location.search]);
+
+  const clearCampaignAction = () => {
+    navigate({ pathname: location.pathname, search: clearRecordActionSearch(location.search, "campaign_record") }, { replace: true });
+    setEditingCampaign(null);
+    setViewingCampaign(false);
+    setShowAddCampaign(false);
+  };
 
   const handleSaveCampaign = async (form: CampaignForm) => {
     if (editingCampaign ? !canUpdate : !canCreate) return;
@@ -259,11 +300,7 @@ export default function Campaign() {
       <div className="space-y-6">
       <PageBreadcrumb pageTitle="Campaigns" parent={{ label: "Marketing" }} />
       <AddCampaign
-        onCancel={() => {
-          setShowAddCampaign(false);
-          setEditingCampaign(null);
-          setViewingCampaign(false);
-        }}
+        onCancel={clearCampaignAction}
         onSave={handleSaveCampaign}
         initialForm={editingCampaign ? toForm(editingCampaign) : emptyForm}
         owners={owners}
@@ -329,7 +366,10 @@ export default function Campaign() {
             </select>
             entries
           </label>
-          <div className="relative w-full sm:max-w-xs">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-nowrap sm:items-center">
+          <RecordViewSwitch value={displayMode} onChange={(mode) => setDisplayMode(mode === "chart" ? "chart" : "list")} />
+          <div className="hidden w-3 shrink-0 sm:block" aria-hidden="true" />
+          <div className="relative w-full sm:w-64 sm:shrink-0">
             <Search
               size={16}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
@@ -345,6 +385,7 @@ export default function Campaign() {
               placeholder="Search campaigns"
               className="h-11 w-full rounded-lg border border-gray-200 bg-transparent pl-9 pr-3 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-brand-300 focus:ring-2 focus:ring-brand-500/10 dark:border-gray-800 dark:text-white/90 dark:placeholder:text-gray-500"
             />
+          </div>
           </div>
 
         </div>
@@ -362,7 +403,7 @@ export default function Campaign() {
             </div>
           )}
         {/* Table */}
-        <div className="custom-scrollbar overflow-x-auto">
+        {displayMode === "chart" ? <div className="p-5"><RecordChartView rows={filteredCampaigns} title="Campaigns chart" fields={[{ label: "Type", get: (item) => item.type }, { label: "Status", get: (item) => item.status }, { label: "Owner", get: (item) => item.owner }]} /></div> : <div className="custom-scrollbar overflow-x-auto">
           <table className="w-full min-w-[1000px] text-start">
             <thead className="border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/[0.02]">
               <tr>
@@ -413,12 +454,12 @@ export default function Campaign() {
                   </td>}
 
                   <td className="px-3 py-4 sm:px-5">
-                    <button
-                      type="button"
+                    <Link
+                      to={{ pathname: location.pathname, search: recordActionSearch(location.search, "campaign_record", campaign.id, "view") }}
                       className="text-sm font-medium text-brand-500 hover:text-brand-600 hover:underline"
                     >
                       {campaign.name}
-                    </button>
+                    </Link>
                   </td>
 
                   <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
@@ -447,43 +488,21 @@ export default function Campaign() {
 
                   {(canView || canUpdate || canDelete) && <td className="px-3 py-4 sm:px-5">
                     <div className="flex items-center gap-1">
-                      {canView && <button
-                        type="button"
+                      {canView && <Link
+                        to={{ pathname: location.pathname, search: recordActionSearch(location.search, "campaign_record", campaign.id, "view") }}
                         title="View"
-                        onClick={() => {
-                          void getCampaign(campaign.id)
-                            .then((source) => {
-                              setEditingCampaign(source);
-                              setViewingCampaign(true);
-                              setShowAddCampaign(false);
-                            })
-                            .catch((reason: unknown) =>
-                              setError(reason instanceof Error ? reason.message : "Unable to load campaign."),
-                            );
-                        }}
-                        className="rounded-md p-1.5 text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-white/[0.05] dark:hover:text-gray-300"
+                        className="rounded-md p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200"
                       >
                         <Eye size={16} />
-                      </button>}
+                      </Link>}
 
-                      {canUpdate && <button
-                        type="button"
+                      {canUpdate && <Link
+                        to={{ pathname: location.pathname, search: recordActionSearch(location.search, "campaign_record", campaign.id, "edit") }}
                         title="Edit"
-                        onClick={() => {
-                          void getCampaign(campaign.id)
-                            .then((source) => {
-                              setEditingCampaign(source);
-                              setViewingCampaign(false);
-                              setShowAddCampaign(false);
-                            })
-                            .catch((reason: unknown) =>
-                              setError(reason instanceof Error ? reason.message : "Unable to load campaign."),
-                            );
-                        }}
-                        className="rounded-md p-1.5 text-brand-500 transition hover:bg-brand-50 dark:hover:bg-brand-500/10"
+                        className="action-icon rounded-md p-1.5"
                       >
                         <Pencil size={16} />
-                      </button>}
+                      </Link>}
 
                       {canDelete && <button
                         type="button"
@@ -501,7 +520,7 @@ export default function Campaign() {
               ))}
             </tbody>
           </table>
-        </div>
+        </div>}
 
         {/* Empty State */}
         {filteredCampaigns.length === 0 && (
