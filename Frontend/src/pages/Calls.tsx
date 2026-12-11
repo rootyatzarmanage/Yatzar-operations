@@ -20,6 +20,7 @@ import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activi
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { FilterMenu, SortableTableHeader, type FilterField, type FilterOption } from "@/components/common/DataTableControls";
 import { ChevronDown, Eye, X } from "lucide-react";
+import { clearRecordActionSearch, recordActionSearch } from "@/utils/recordActionUrl";
 import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
 
 type CallType = "Outbound" | "Inbound" | "Missed";
@@ -173,6 +174,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
   const [apiError, setApiError] = useState("");
   const [reminderCall, setReminderCall] = useState<Call | null>(null);
   const [selectedCall, setSelectedCall] = useState<Call | null>(null);
+  const handledRecordAction = useRef("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   useAutoDismissMessage(apiError, setApiError);
 
@@ -243,6 +245,41 @@ export default function Calls({ embed }: EmbedProps = {}) {
       .catch((error: unknown) => { if (active) setApiError(error instanceof Error ? error.message : "Unable to open call reminder."); });
     return () => { active = false; };
   }, [location.search, currentWorkspace?.id, contacts, workspaceMembers]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const id = params.get("call_record_id");
+    const action = params.get("call_record_action");
+    if (!id || (action !== "view" && action !== "edit")) {
+      if (handledRecordAction.current) {
+        handledRecordAction.current = "";
+        setSelectedCall(null);
+        if (editingId) closeForm();
+      }
+      return;
+    }
+    if (!currentWorkspace?.id) return;
+    const actionKey = `${id}:${action}`;
+    if (handledRecordAction.current === actionKey) return;
+    handledRecordAction.current = actionKey;
+    const openRecord = (call: Call) => {
+      if (action === "view") setSelectedCall(call);
+      else {
+        setSelectedCall(null);
+        openEdit(call);
+      }
+    };
+    const call = calls.find((item) => item.id === id);
+    if (call) openRecord(call);
+    else void getCall(id).then((result) => openRecord(fromApiCall(result, contacts))).catch((error: unknown) => setApiError(error instanceof Error ? error.message : "Unable to open call."));
+  }, [calls, contacts, currentWorkspace?.id, editingId, location.search]);
+
+  const closeCallRecordAction = () => {
+    if (new URLSearchParams(location.search).has("call_record_id")) {
+      navigate({ pathname: location.pathname, search: clearRecordActionSearch(location.search, "call_record") }, { replace: true });
+    }
+    setSelectedCall(null);
+  };
 
   const isSchedule = view === "schedule";
   const isOutbound = isSchedule || form.callType === "Outbound";
@@ -372,40 +409,15 @@ export default function Calls({ embed }: EmbedProps = {}) {
     setView(call.kind);
   };
 
-  useEffect(() => {
-    const match = location.hash.match(/^#(view|edit)-(.+)$/);
-    if (!match) {
-      setSelectedCall(null);
-      if (editingId) closeForm();
-      return;
-    }
-    const [, action, encodedId] = match;
-    const call = calls.find((item) => item.id === decodeURIComponent(encodedId));
-    if (!call) return;
-    if (action === "view") setSelectedCall(call);
-    else openEdit(call);
-  }, [calls, editingId, location.hash]);
-
   const closeForm = () => {
+    if (new URLSearchParams(location.search).has("call_record_id")) {
+      navigate({ pathname: location.pathname, search: clearRecordActionSearch(location.search, "call_record") }, { replace: true });
+    }
     setView("list");
     setEditingId(null);
     setErrors({});
     embed?.onClose();
   };
-
-  useEffect(() => {
-    const match = location.hash.match(/^#(view|edit)-(.+)$/);
-    if (!match) {
-      setSelectedCall(null);
-      if (editingId) closeForm();
-      return;
-    }
-    const [, action, encodedId] = match;
-    const call = calls.find((item) => item.id === decodeURIComponent(encodedId));
-    if (!call) return;
-    if (action === "view") setSelectedCall(call);
-    else openEdit(call);
-  }, [calls, editingId, location.hash]);
 
   const handleSave = async (event: FormEvent) => {
     event.preventDefault();
@@ -642,10 +654,10 @@ export default function Calls({ embed }: EmbedProps = {}) {
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.assignedTo || "—"}</td>
                     <td className="px-3 py-4 sm:px-5">
                       <div className="flex items-center gap-1">
-                        <Link to={{ pathname: location.pathname, search: location.search, hash: `#view-${encodeURIComponent(call.id)}` }} onClick={() => setSelectedCall(call)} title="View call" aria-label={`View ${call.subject}`} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">
+                        <Link to={{ pathname: location.pathname, search: recordActionSearch(location.search, "call_record", call.id, "view") }} title="View call" aria-label={`View ${call.subject}`} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">
                           <Eye size={16} />
                         </Link>
-                        {canEditCall(call) && <Link to={{ pathname: location.pathname, search: location.search, hash: `#edit-${encodeURIComponent(call.id)}` }} onClick={() => openEdit(call)} title="Edit" aria-label="Edit" className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 dark:hover:bg-[#1b2740] dark:hover:text-[#9bb4ff]">
+                        {canEditCall(call) && <Link to={{ pathname: location.pathname, search: recordActionSearch(location.search, "call_record", call.id, "edit") }} title="Edit" aria-label="Edit" className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 dark:hover:bg-[#1b2740] dark:hover:text-[#9bb4ff]">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17l-1 3Z" /><path d="m13.5 6.5 4 4" /></svg>
                         </Link>}
                         {canDeleteCall(call) && <button type="button" onClick={() => setDeleteId(call.id)} title="Delete" aria-label="Delete" className="rounded-md p-1.5 text-error-500 transition-colors hover:bg-error-50 dark:hover:bg-red-500/15 dark:hover:text-red-300">
@@ -941,7 +953,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
       {selectedCall && (
         <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-gray-900/45 p-4">
           <section role="dialog" aria-modal="true" aria-labelledby="call-details-title" className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl dark:border-[#292929] dark:bg-[#000]">
-            <header className="flex items-center justify-between border-b border-gray-200 p-6 dark:border-gray-700"><div><h2 id="call-details-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">Call details</h2><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{selectedCall.subject}</p></div><button type="button" aria-label="Close call details" title="Close" onClick={() => setSelectedCall(null)} className="rounded-lg border border-gray-200 p-2 text-gray-600 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-gray-700 dark:text-gray-300 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"><X size={18} /></button></header>
+            <header className="flex items-center justify-between border-b border-gray-200 p-6 dark:border-gray-700"><div><h2 id="call-details-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">Call details</h2><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{selectedCall.subject}</p></div><button type="button" aria-label="Close call details" title="Close" onClick={closeCallRecordAction} className="rounded-lg border border-gray-200 p-2 text-gray-600 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-gray-700 dark:text-gray-300 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"><X size={18} /></button></header>
             <div className="space-y-6 overflow-y-auto p-6"><section><h3 className="mb-4 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Information</h3><div className="grid gap-4 sm:grid-cols-2">
               {[["Subject", selectedCall.subject], ["Call type", selectedCall.callType], ["Status", selectedCall.status], ["Call time", formatDateTime(selectedCall.startTime)], ["Duration", formatDuration(selectedCall.durationSeconds)], ["Contact", selectedCall.contactName || "—"], ["Purpose", selectedCall.purpose], ["Follow-up time", selectedCall.followUpAt ? formatDateTime(selectedCall.followUpAt) : "—"], ["Account", selectedCall.account || "—"], ["Call owner", selectedCall.owner || "—"], ["Assigned to", selectedCall.assignedTo || "—"]].map(([label, value]) => <div key={label}><span className="mb-1.5 block text-xs font-medium text-gray-500 dark:text-gray-400">{label}</span><div className="min-h-11 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{value}</div></div>)}
               <div><span className="mb-1.5 block text-xs font-medium text-gray-500 dark:text-gray-400">Calendar date</span><div className="min-h-11 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{formatDateTime(selectedCall.startTime)}</div></div>
@@ -949,7 +961,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
             <section><h3 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Description / notes</h3><div className="min-h-20 whitespace-pre-wrap rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm leading-6 text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{selectedCall.agenda ? `${selectedCall.agenda}\n\n` : ""}{selectedCall.description || "—"}</div></section>
             {selectedCall.voiceRecording && <section><h3 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Recording</h3><div className="min-h-11 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm dark:border-gray-700 dark:bg-gray-950"><a href={selectedCall.voiceRecording} target="_blank" rel="noreferrer" className="text-brand-500 underline">Open recording</a></div></section>}
             </div>
-            {canEditCall(selectedCall) && <footer className="flex justify-end border-t border-gray-200 p-4 dark:border-gray-700"><button type="button" onClick={() => { const call = selectedCall; setSelectedCall(null); openEdit(call); }} className="rounded-lg bg-[#00a6f4] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#008ecf]">Edit</button></footer>}
+            {canEditCall(selectedCall) && <footer className="flex justify-end border-t border-gray-200 p-4 dark:border-gray-700"><Link to={{ pathname: location.pathname, search: recordActionSearch(location.search, "call_record", selectedCall.id, "edit") }} className="rounded-lg bg-[#00a6f4] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#008ecf]">Edit</Link></footer>}
           </section>
         </div>
       )}

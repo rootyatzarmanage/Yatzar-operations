@@ -38,6 +38,7 @@ import {
   WorkspaceIcon,
 } from "@/icons";
 import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { hasPermission, useAuth } from "@/context/AuthContext";
@@ -917,6 +918,8 @@ function FieldControl({
 }
 
 export default function Teams() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { t } = useTranslation();
   const { user } = useAuth();
   const canView = hasPermission(user, "Teams", "view");
@@ -974,6 +977,52 @@ export default function Teams() {
   const [drafts, setDrafts] = useState<EmployeeDraft[]>([]);
   const [draftId, setDraftId] = useState<string | null>(null);
   const [pendingEmployeeId, setPendingEmployeeId] = useState<string | null>(null);
+  const clearEmployeeActionUrl = () => {
+    const params = new URLSearchParams(location.search);
+    params.delete("employee_id");
+    params.delete("employee_action");
+    navigate({ pathname: location.pathname, search: params.toString() ? `?${params}` : "" }, { replace: true });
+  };
+  const handledEmployeeAction = useRef<string | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const employeeId = params.get("employee_id");
+    const action = params.get("employee_action");
+    if (!employeeId || (action !== "view" && action !== "edit")) {
+      handledEmployeeAction.current = null;
+      return;
+    }
+    const actionKey = `${employeeId}:${action}`;
+    if (handledEmployeeAction.current === actionKey) return;
+    handledEmployeeAction.current = actionKey;
+    setApiError("");
+    if (action === "view") {
+      setIsLoadingPreview(true);
+      void getEmployee(employeeId)
+        .then(setPreviewEmployee)
+        .catch((error) => setApiError(error instanceof Error ? error.message : "Unable to load employee details."))
+        .finally(() => setIsLoadingPreview(false));
+      return;
+    }
+    setSuccessMessage("");
+    setDraftId(null);
+    setIsLoadingEmployee(true);
+    setIsCreating(true);
+    setValidationErrors({});
+    setActiveTab(0);
+    void getEmployee(employeeId)
+      .then((employee) => {
+        setFormValues(employeeToFormValues(employee));
+        setEditingCode(employee.employee_code);
+        setIsDifferentAddress(Boolean(employee.permanent_address_line1));
+      })
+      .catch((error) => {
+        setIsCreating(false);
+        setEditingCode(null);
+        setApiError(error instanceof Error ? error.message : "Unable to load employee details.");
+      })
+      .finally(() => setIsLoadingEmployee(false));
+  }, [location.search]);
   useEffect(() => () => {
     Object.values(selectedFilePreviewUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
     selectedFilePreviewUrlsRef.current = {};
@@ -1149,10 +1198,14 @@ export default function Teams() {
   }, [isCreating]);
 
   useEffect(() => {
-    const showList = () => setIsCreating(false);
+    const showList = () => {
+      setIsCreating(false);
+      setEditingCode(null);
+      clearEmployeeActionUrl();
+    };
     window.addEventListener("teams:navigate-list", showList);
     return () => window.removeEventListener("teams:navigate-list", showList);
-  }, []);
+  }, [location.pathname, location.search, navigate]);
 
   useEffect(() => {
     const c = formValues.permanent_country;
@@ -1601,7 +1654,7 @@ export default function Teams() {
                           setTypeFilter(event.target.value);
                           setPage(1);
                         }}
-                        className="h-9 w-full rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                        className="h-9 w-full rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300 dark:bg-[#1f1f1f]"
                       >
                         <option value="">All</option>
                         {typeOptions.map((type) => <option key={type} value={type}>{type}</option>)}
@@ -1618,7 +1671,7 @@ export default function Teams() {
                           setDepartmentFilter(event.target.value);
                           setPage(1);
                         }}
-                        className="h-9 w-full rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                        className="h-9 w-full rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300 dark:bg-[#1f1f1f]"
                       >
                         <option value="">All</option>
                         {departmentOptions.map((department) => <option key={department} value={department}>{department}</option>)}
@@ -1798,44 +1851,15 @@ export default function Teams() {
                     </td>
                     {(canView || canUpdate || canDelete) && <td className="px-3 py-4 sm:px-5">
                       <div className="flex items-center gap-1 text-sm font-medium sm:gap-3">
-                        {canView && <button type="button" onClick={() => { setIsLoadingPreview(true); setPreviewEmployee(null); void getEmployee(team.id).then(setPreviewEmployee).catch((error) => setApiError(error instanceof Error ? error.message : "Unable to load employee details.")).finally(() => setIsLoadingPreview(false)); }} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/10" aria-label={`Preview ${team.name}`} title="Preview details"><Eye className="size-4" /></button>}
-                        {canUpdate && <button
-                          type="button"
-                          onClick={() => {
-                            void (async () => {
-                              setApiError("");
-                              setSuccessMessage("");
-                              setDraftId(null);
-                              setIsLoadingEmployee(true);
-                              setIsCreating(true);
-                              setEditingCode(team.code);
-                              setValidationErrors({});
-                              setActiveTab(0);
-                              try {
-                                const employee = await getEmployee(team.id);
-                                setFormValues(employeeToFormValues(employee));
-                                setIsDifferentAddress(
-                                  Boolean(employee.permanent_address_line1),
-                                );
-                              } catch (error) {
-                                setIsCreating(false);
-                                setEditingCode(null);
-                                setApiError(
-                                  error instanceof Error
-                                    ? error.message
-                                    : "Unable to load employee details.",
-                                );
-                              } finally {
-                                setIsLoadingEmployee(false);
-                              }
-                            })();
-                          }}
+                        {canView && <Link to={{ pathname: location.pathname, search: `?employee_id=${encodeURIComponent(team.id)}&employee_action=view` }} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/10" aria-label={`Preview ${team.name}`} title="Preview details"><Eye className="size-4" /></Link>}
+                        {canUpdate && <Link
+                          to={{ pathname: location.pathname, search: `?employee_id=${encodeURIComponent(team.id)}&employee_action=edit` }}
                           className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 hover:text-brand-600 dark:text-brand-400 dark:hover:bg-brand-500/10"
                           aria-label={`Edit ${team.name}`}
                           title="Edit"
                         >
                           <EditIcon className="size-4" />
-                        </button>}
+                        </Link>}
                         {canDelete && <button
                           type="button"
                           onClick={() => setDeleteTarget(team)}
@@ -1917,7 +1941,7 @@ export default function Teams() {
                   type="button"
                   onClick={() => void handleSaveDraft()}
                   disabled={isSaving}
-                  className="h-10 flex-1 rounded-lg border border-brand-200 px-3 text-sm font-medium text-brand-600 hover:bg-brand-50 sm:flex-none sm:px-4 dark:border-brand-500/30 dark:text-brand-400 dark:hover:bg-brand-500/10"
+                  className="h-10 flex-1 rounded-lg border border-[#00a6f4] px-3 text-sm font-medium text-[#00a6f4] hover:bg-brand-50 sm:flex-none sm:px-4 dark:border-brand-500/30 dark:text-brand-400 dark:hover:bg-brand-500/10"
                 >
                   {isSaving ? "Saving..." : "Save as draft"}
                 </button>
@@ -2061,12 +2085,12 @@ export default function Teams() {
           <section role="dialog" aria-modal="true" aria-labelledby="employee-preview-title" className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-gray-200 bg-white shadow-theme-xl dark:border-gray-800 dark:bg-gray-dark">
             <header className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-gray-200 bg-white px-6 py-5 dark:border-gray-800 dark:bg-gray-dark">
               <div><h2 id="employee-preview-title" className="text-lg font-semibold text-gray-900 dark:text-white">{isLoadingPreview ? "Loading employee…" : previewEmployee?.employee_name || "Employee details"}</h2>{previewEmployee?.employee_code && <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{previewEmployee.employee_code}</p>}</div>
-              <button type="button" onClick={() => setPreviewEmployee(null)} disabled={isLoadingPreview} aria-label="Close employee preview" className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-white/10">×</button>
+              <button type="button" onClick={() => { setPreviewEmployee(null); clearEmployeeActionUrl(); }} disabled={isLoadingPreview} aria-label="Close employee preview" className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-white/10">×</button>
             </header>
             {previewEmployee && <div className="space-y-6 p-6">
               {typeof previewEmployee.photo === "string" && previewEmployee.photo && <img src={getEmployeeFileUrl(previewEmployee.photo)} alt={`${previewEmployee.employee_name || "Employee"} profile`} className="size-24 rounded-xl border border-gray-200 object-cover dark:border-gray-700" />}
               {fieldGroups.map((group) => <section key={group.label}><h3 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">{group.label}</h3><div className="grid gap-3 sm:grid-cols-2">{group.fields.filter((field) => field.type !== "password-toggle" && field.type !== "file").map((field) => { const rawValue = (previewEmployee as unknown as Record<string, unknown>)[field.name]; const value = typeof rawValue === "boolean" ? (rawValue ? "Yes" : "No") : typeof rawValue === "string" || typeof rawValue === "number" ? String(rawValue) : "—"; return <div key={field.name}><span className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">{field.label}</span><div className="min-h-10 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:border-gray-700 dark:bg-white/[0.02] dark:text-gray-200">{value || "—"}</div></div>; })}</div></section>)}
-              <div className="flex justify-end"><button type="button" onClick={() => setPreviewEmployee(null)} className="h-10 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5">Close</button></div>
+              <div className="flex justify-end"><button type="button" onClick={() => { setPreviewEmployee(null); clearEmployeeActionUrl(); }} className="h-10 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5">Close</button></div>
             </div>}
           </section>
         </div>

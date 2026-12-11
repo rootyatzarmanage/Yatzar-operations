@@ -7,7 +7,8 @@ import { hasPermission, useAuth } from "@/context/AuthContext";
 import { EditIcon, TrashIcon } from "@/icons";
 import { Check, ChevronDown, Eye, Palette, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
+import { clearRecordActionSearch, recordActionSearch } from "@/utils/recordActionUrl";
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import { listContacts, updateContact } from "@/api/contacts";
 import { listLeads } from "@/api/leads";
@@ -100,6 +101,7 @@ export default function Tags() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [members, setMembers] = useState<TagMember[]>([]);
   const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
+  const handledRecordAction = useRef("");
   const [addMemberId, setAddMemberId] = useState("");
   const [tagPage, setTagPage] = useState(1);
   const [memberPage, setMemberPage] = useState(1);
@@ -164,6 +166,43 @@ export default function Tags() {
     if (editingId || !tags.some((tag) => tag.color?.toUpperCase() === color.toUpperCase())) return;
     setColor(getAvailableTagColor(tags));
   }, [tags, editingId, color]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const id = params.get("tag_record_id");
+    const action = params.get("tag_record_action");
+    if (!id || (action !== "view" && action !== "edit")) {
+      if (handledRecordAction.current) {
+        handledRecordAction.current = "";
+        setSelectedTagId(null);
+        setEditingId(null);
+        setValue("");
+        setColor(getAvailableTagColor(tags));
+      }
+      return;
+    }
+    const tag = tags.find((item) => item.id === id);
+    if (!tag) return;
+    const actionKey = `${id}:${action}`;
+    if (handledRecordAction.current === actionKey) return;
+    handledRecordAction.current = actionKey;
+    if (action === "view") openTagMembers(id);
+    else {
+      setValue(tag.name);
+      setColor(tag.color);
+      setEditingId(tag.id);
+      setIsColorPickerOpen(false);
+      setError("");
+    }
+  }, [location.search, tags]);
+
+  const clearTagRecordAction = () => {
+    navigate({ pathname: location.pathname, search: clearRecordActionSearch(location.search, "tag_record") }, { replace: true });
+    setSelectedTagId(null);
+    setEditingId(null);
+    setValue("");
+    setColor(getAvailableTagColor(tags));
+  };
 
   useEffect(() => {
     if (!isColorPickerOpen) return;
@@ -373,19 +412,13 @@ export default function Tags() {
                   )}
                 </div>
                 {editingId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setValue("");
-                      setColor(getAvailableTagColor(tags));
-                      setIsColorPickerOpen(false);
-                      setEditingId(null);
-                      setError("");
-                    }}
+                    <button
+                      type="button"
+                      onClick={clearTagRecordAction}
                     className="h-11 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 dark:border-gray-800 dark:text-gray-300"
                   >
                     Cancel
-                  </button>
+                    </button>
                 )}
                 <button
                   type="submit"
@@ -435,8 +468,8 @@ export default function Tags() {
                     </div>
                   </div>
                   <div className="flex items-center gap-1 sm:shrink-0">
-                    <button type="button" onClick={() => openTagMembers(tag.id)} className="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white/90" aria-label={`View ${tag.name} members`} title="View members"><Eye className="size-4" /></button>
-                    {canUpdate && <button type="button" onClick={() => { setValue(tag.name); setColor(tag.color); setEditingId(tag.id); setIsColorPickerOpen(false); setError(""); }} className="rounded-md p-2 text-[#00a6f4] hover:bg-brand-50 dark:hover:bg-brand-500/10" aria-label={`Edit ${tag.name}`} title="Edit"><EditIcon className="size-4" /></button>}
+                    <Link to={{ pathname: location.pathname, search: recordActionSearch(location.search, "tag_record", tag.id, "view") }} className="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white/90" aria-label={`View ${tag.name} members`} title="View members"><Eye className="size-4" /></Link>
+                    {canUpdate && <Link to={{ pathname: location.pathname, search: recordActionSearch(location.search, "tag_record", tag.id, "edit") }} className="rounded-md p-2 text-[#00a6f4] hover:bg-brand-50 dark:hover:bg-brand-500/10" aria-label={`Edit ${tag.name}`} title="Edit"><EditIcon className="size-4" /></Link>}
                     {canDelete && <button type="button" onClick={() => void handleDeleteTag(tag)} disabled={deletingId === tag.id} className="rounded-md p-2 text-error-500 hover:bg-error-50 disabled:cursor-wait disabled:opacity-50 dark:hover:bg-error-500/10" aria-label={`Delete ${tag.name}`} title={deletingId === tag.id ? "Deleting…" : "Delete"}><TrashIcon className="size-4" /></button>}
                   </div>
                 </article>
@@ -468,7 +501,7 @@ export default function Tags() {
           <div>
             <h3 id="tag-members-title" className="text-lg font-semibold text-gray-800 dark:text-white/90">{selectedTag.name} members</h3>
           </div>
-          <button type="button" onClick={() => setSelectedTagId(null)} aria-label="Close tag members" className="rounded-lg border border-transparent p-2 text-gray-500 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:text-gray-400 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"><X size={18} /></button>
+          <button type="button" onClick={clearTagRecordAction} aria-label="Close tag members" className="rounded-lg border border-transparent p-2 text-gray-500 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:text-gray-400 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"><X size={18} /></button>
         </header>
         <div className="p-5">
         <div className="grid gap-5 xl:grid-cols-2">

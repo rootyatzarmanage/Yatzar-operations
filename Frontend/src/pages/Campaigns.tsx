@@ -8,10 +8,11 @@ import {
   type CampaignOwnerOption,
   type CampaignPayload,
 } from "@/api/campaigns";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
-import { Link, useLocation } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
+import { clearRecordActionSearch, recordActionSearch } from "@/utils/recordActionUrl";
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
@@ -139,6 +140,7 @@ const thClass =
 
 export default function Campaign() {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const canView = hasPermission(user, "Campaigns", "view");
   const canCreate = hasPermission(user, "Campaigns", "create");
@@ -159,6 +161,7 @@ export default function Campaign() {
   const [error, setError] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [displayMode, setDisplayMode] = useState<"list" | "chart">("list");
+  const handledActionRef = useRef("");
 
   useEffect(() => {
     setCampaigns([]);
@@ -189,21 +192,39 @@ export default function Campaign() {
       .finally(() => setLoading(false));
   }, [currentWorkspace?.id, page, perPage, search]);
 
-  useEffect(() => {
-    const match = location.hash.match(/^#(view|edit)-(.+)$/);
-    if (!match) {
-      setEditingCampaign(null);
-      setViewingCampaign(false);
-      setShowAddCampaign(false);
-      return;
-    }
-    const [, action, id] = match;
-    void getCampaign(decodeURIComponent(id)).then((source) => {
+  const openCampaign = (id: string, readOnly: boolean) => {
+    void getCampaign(id).then((source) => {
       setEditingCampaign(source);
-      setViewingCampaign(action === "view");
+      setViewingCampaign(readOnly);
       setShowAddCampaign(false);
     }).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Unable to load campaign."));
-  }, [location.hash]);
+  };
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const id = params.get("campaign_record_id");
+    const action = params.get("campaign_record_action");
+    if (!id || (action !== "view" && action !== "edit")) {
+      if (handledActionRef.current) {
+        handledActionRef.current = "";
+        setEditingCampaign(null);
+        setViewingCampaign(false);
+        setShowAddCampaign(false);
+      }
+      return;
+    }
+    const actionKey = `${id}:${action}`;
+    if (handledActionRef.current === actionKey) return;
+    handledActionRef.current = actionKey;
+    openCampaign(id, action === "view");
+  }, [location.search]);
+
+  const clearCampaignAction = () => {
+    navigate({ pathname: location.pathname, search: clearRecordActionSearch(location.search, "campaign_record") }, { replace: true });
+    setEditingCampaign(null);
+    setViewingCampaign(false);
+    setShowAddCampaign(false);
+  };
 
   const handleSaveCampaign = async (form: CampaignForm) => {
     if (editingCampaign ? !canUpdate : !canCreate) return;
@@ -279,11 +300,7 @@ export default function Campaign() {
       <div className="space-y-6">
       <PageBreadcrumb pageTitle="Campaigns" parent={{ label: "Marketing" }} />
       <AddCampaign
-        onCancel={() => {
-          setShowAddCampaign(false);
-          setEditingCampaign(null);
-          setViewingCampaign(false);
-        }}
+        onCancel={clearCampaignAction}
         onSave={handleSaveCampaign}
         initialForm={editingCampaign ? toForm(editingCampaign) : emptyForm}
         owners={owners}
@@ -438,7 +455,7 @@ export default function Campaign() {
 
                   <td className="px-3 py-4 sm:px-5">
                     <Link
-                      to={{ pathname: location.pathname, search: location.search, hash: `#view-${encodeURIComponent(campaign.id)}` }}
+                      to={{ pathname: location.pathname, search: recordActionSearch(location.search, "campaign_record", campaign.id, "view") }}
                       className="text-sm font-medium text-brand-500 hover:text-brand-600 hover:underline"
                     >
                       {campaign.name}
@@ -472,7 +489,7 @@ export default function Campaign() {
                   {(canView || canUpdate || canDelete) && <td className="px-3 py-4 sm:px-5">
                     <div className="flex items-center gap-1">
                       {canView && <Link
-                        to={{ pathname: location.pathname, search: location.search, hash: `#view-${encodeURIComponent(campaign.id)}` }}
+                        to={{ pathname: location.pathname, search: recordActionSearch(location.search, "campaign_record", campaign.id, "view") }}
                         title="View"
                         className="rounded-md p-1.5 text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-white/[0.05] dark:hover:text-gray-300"
                       >
@@ -480,7 +497,7 @@ export default function Campaign() {
                       </Link>}
 
                       {canUpdate && <Link
-                        to={{ pathname: location.pathname, search: location.search, hash: `#edit-${encodeURIComponent(campaign.id)}` }}
+                        to={{ pathname: location.pathname, search: recordActionSearch(location.search, "campaign_record", campaign.id, "edit") }}
                         title="Edit"
                         className="rounded-md p-1.5 text-brand-500 transition hover:bg-brand-50 dark:hover:bg-brand-500/10"
                       >

@@ -11,10 +11,13 @@ import {
 import { EditIcon, TrashIcon } from "@/icons";
 import { Building2, UserRoundCog } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
 
 export default function Others() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const canUpdate = hasPermission(user, "Teams", "update");
   const [departments, setDepartments] = useState<DropdownOption[]>([]);
@@ -52,6 +55,24 @@ export default function Others() {
     void refreshOptions();
   }, []);
 
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const optionId = params.get("option_id");
+    if (params.get("option_action") !== "edit" || !optionId) return;
+    const option = [...departments, ...reportingManagers].find((item) => item.id === optionId);
+    if (!option) return;
+    setActiveType(departments.some((item) => item.id === optionId) ? "departments" : "reportingManagers");
+    setValue(option.value);
+    setEditingId(option.id);
+  }, [departments, reportingManagers, location.search]);
+
+  const clearActionUrl = () => {
+    const params = new URLSearchParams(location.search);
+    params.delete("option_id");
+    params.delete("option_action");
+    navigate({ pathname: location.pathname, search: params.toString() ? `?${params}` : "" }, { replace: true });
+  };
+
   const typeLabel = activeType === "departments" ? "department" : "reporting manager";
   const values = activeType === "departments" ? departments : reportingManagers;
   const totalPages = Math.max(1, Math.ceil(values.length / entriesPerPage));
@@ -72,6 +93,7 @@ export default function Others() {
       await refreshOptions();
       setValue("");
       setEditingId(null);
+      clearActionUrl();
       setPage(1);
     } catch (error) {
       setApiError(
@@ -127,6 +149,7 @@ export default function Others() {
                 setValue("");
                 setEditingId(null);
                 setPage(1);
+                clearActionUrl();
               }}
               className="app-tab"
             >
@@ -164,18 +187,14 @@ export default function Others() {
                     <td>{item.value}</td>
                     <td className="text-end">
                       <div className="flex items-center justify-end gap-1">
-                  {canUpdate && <button
-                    type="button"
-                    onClick={() => {
-                      setValue(item.value);
-                      setEditingId(item.id);
-                    }}
+                {canUpdate && <Link
+                    to={{ pathname: location.pathname, search: `?option_id=${encodeURIComponent(item.id)}&option_action=edit` }}
                     className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-500/10"
                     aria-label={`Edit ${item.value}`}
                     title="Edit"
                   >
                     <EditIcon className="size-4" />
-                  </button>}
+                  </Link>}
                   {canUpdate && <button
                     type="button"
                     onClick={() =>

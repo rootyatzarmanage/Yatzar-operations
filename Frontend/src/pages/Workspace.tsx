@@ -23,7 +23,7 @@ import { getVisiblePageNumbers } from "@/utils/pagination";
 import { getEmployeeWorkspaceIds } from "@/utils/workspaceAccess";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
-import { useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { MoreVertical } from "lucide-react";
 
@@ -140,6 +140,7 @@ const fieldClass =
 
 export default function Workspace() {
   const { t } = useTranslation();
+  const location = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
   const canCreate = hasPermission(user, "Workspace", "create");
@@ -303,6 +304,7 @@ export default function Workspace() {
     setApiError("");
     setPlatformValues(emptyPlatform);
     setShowPassword(false);
+    clearWorkspaceActionUrl();
   };
 
   const handleAddNew = () => {
@@ -349,6 +351,21 @@ export default function Workspace() {
       mail_status: workspace.mail_status ?? "Enabled",
     });
     setShowPassword(false);
+  };
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const workspaceId = params.get("workspace_id");
+    if (params.get("workspace_action") !== "edit" || !workspaceId) return;
+    const workspace = workspaces.find((item) => item.id === workspaceId);
+    if (workspace) handleEdit(workspace);
+  }, [location.search, workspaces]);
+
+  const clearWorkspaceActionUrl = () => {
+    const params = new URLSearchParams(location.search);
+    params.delete("workspace_id");
+    params.delete("workspace_action");
+    navigate({ pathname: location.pathname, search: params.toString() ? `?${params}` : "" }, { replace: true });
   };
 
   const handleImageChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -607,11 +624,6 @@ export default function Workspace() {
     }
   };
 
-  const openWorkspace = (workspace: WorkspaceItem) => {
-    enterWorkspace({ id: workspace.id, name: workspace.name });
-    navigate(`/workspace/${workspace.id}/contacts`);
-  };
-
   return (
     <>
       <PageMeta
@@ -771,14 +783,18 @@ export default function Workspace() {
                     return (
                       <article
                         key={workspace.id}
-                        onClick={() => { setWorkspaceMenuId(null); openWorkspace(workspace); }}
-                        aria-label={`Open workspace ${workspace.name}`}
                         className={`group relative flex cursor-pointer flex-col overflow-hidden rounded-[14px] border bg-white shadow-theme-xs transition hover:border-brand-500 hover:shadow-theme-md dark:bg-[#1f1f1f] dark:hover:border-[#00a6f4] ${
                           isSelected
                             ? "border-[#00a6f4] ring-2 ring-[#00a6f4]/25"
                             : "border-gray-200 dark:border-[#303030]"
                         }`}
                       >
+                        <Link
+                          to={`/workspace/${workspace.id}/contacts`}
+                          onClick={() => { setWorkspaceMenuId(null); enterWorkspace({ id: workspace.id, name: workspace.name }); }}
+                          aria-label={`Open workspace ${workspace.name}`}
+                          className="absolute inset-0 z-20 rounded-[14px]"
+                        />
                         <div className="relative grid aspect-video w-full place-items-center overflow-hidden bg-[#c8c8c8] text-brand-500 dark:bg-[#303030] dark:text-[#00a6f4]">
                           {workspace.image ? (
                             <img
@@ -794,7 +810,7 @@ export default function Workspace() {
                           {canDelete && (
                             <label
                               onClick={(event) => event.stopPropagation()}
-                              className="absolute top-2 left-2 cursor-pointer"
+                              className="absolute top-2 left-2 z-30 cursor-pointer"
                             >
                               <input
                                 type="checkbox"
@@ -806,7 +822,7 @@ export default function Workspace() {
                             </label>
                           )}
                           {(canUpdate || canDelete) && (
-                            <div className="absolute top-2 right-2" onClick={(event) => event.stopPropagation()}>
+                            <div className="absolute top-2 right-2 z-30" onClick={(event) => event.stopPropagation()}>
                               <button
                                 type="button"
                                 aria-label={`Workspace actions for ${workspace.name}`}
@@ -819,7 +835,7 @@ export default function Workspace() {
                               </button>
                               {workspaceMenuId === workspace.id && (
                                 <div role="menu" className="absolute top-full right-0 z-30 mt-1 w-32 rounded-md border border-gray-200 bg-white p-1 shadow-lg dark:border-[#383838] dark:bg-[#111]">
-                                  {canUpdate && <button type="button" role="menuitem" onClick={() => { setWorkspaceMenuId(null); handleEdit(workspace); }} className="w-full rounded px-2.5 py-1.5 text-left text-xs text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-[#292929]">Edit</button>}
+                                  {canUpdate && <Link to={{ pathname: location.pathname, search: `?workspace_id=${encodeURIComponent(workspace.id)}&workspace_action=edit` }} role="menuitem" onClick={() => setWorkspaceMenuId(null)} className="block w-full rounded px-2.5 py-1.5 text-left text-xs text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-[#292929]">Edit</Link>}
                                   {canDelete && <button type="button" role="menuitem" onClick={() => { setWorkspaceMenuId(null); handleDelete(workspace.id); }} className="w-full rounded px-2.5 py-1.5 text-left text-xs text-error-600 hover:bg-error-50 dark:text-error-400 dark:hover:bg-red-500/15">Delete</button>}
                                 </div>
                               )}

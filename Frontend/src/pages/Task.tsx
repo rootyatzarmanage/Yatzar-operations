@@ -12,7 +12,8 @@ import { FilterMenu, SortableTableHeader, type FilterField, type FilterOption } 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { EmbedProps } from "@/components/records/embed";
 import WorkspaceAssigneeField, { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
-import { Link, useLocation } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
+import { clearRecordActionSearch, recordActionSearch } from "@/utils/recordActionUrl";
 import { ArrowRightLeft, CheckCircle2, ClockFading, Columns3, Eye, Pencil, Trash2, UserRound, X } from "lucide-react";
 import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
 import { createPortal } from "react-dom";
@@ -241,6 +242,7 @@ function Toggle({
 
 export default function Tasks({ embed }: EmbedProps = {}) {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const canCreate = hasPermission(user, "Tasks", "create");
   const canUpdate = hasPermission(user, "Tasks", "update");
@@ -495,8 +497,11 @@ export default function Tasks({ embed }: EmbedProps = {}) {
     setCompletedSort((current) => ({ key, direction: current.key === key && current.direction === "asc" ? "desc" : "asc" }));
     setCompletedPage(1);
   };
-  const visibleIds = visible.map((task) => task.id);
+  const selectionRows = displayMode === "list" ? chartTasks : visible;
+  const visibleIds = selectionRows.map((task) => task.id);
   const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+  const partiallySelected = !allSelected && visibleIds.some((id) => selectedIds.includes(id));
+  const selectedCount = selectedIds.length;
   const canEditTask = (task: Task) => canUpdate && task.ownerId === user?.id;
   const bulkDelete = async () => {
     if (!canDelete || !selectedIds.length || !window.confirm(`Delete ${selectedIds.length} tasks?`)) return;
@@ -547,11 +552,21 @@ export default function Tasks({ embed }: EmbedProps = {}) {
   };
 
   const closeForm = () => {
+    if (new URLSearchParams(location.search).has("task_id")) {
+      navigate({ pathname: location.pathname, search: clearRecordActionSearch(location.search, "task") }, { replace: true });
+    }
     setShowForm(false);
     setEditingId(null);
     setPickerOpen(false);
     setReminderOpen(false);
     embed?.onClose();
+  };
+
+  const closeTaskDetails = () => {
+    if (new URLSearchParams(location.search).has("task_id")) {
+      navigate({ pathname: location.pathname, search: clearRecordActionSearch(location.search, "task") }, { replace: true });
+    }
+    setDetailsTask(null);
   };
 
   const handleSave = async (event: FormEvent) => {
@@ -623,35 +638,6 @@ export default function Tasks({ embed }: EmbedProps = {}) {
     setReplyDraft("");
   };
 
-  useEffect(() => {
-    const match = location.hash.match(/^#(view|edit)-(.+)$/);
-    if (!match) {
-      setDetailsTask(null);
-      if (editingId) closeForm();
-      return;
-    }
-    const [, action, encodedId] = match;
-    const task = [...tasks, ...completedTasks].find((item) => item.id === decodeURIComponent(encodedId));
-    if (!task) return;
-    if (action === "view") openDetails(task);
-    else openEdit(task);
-  }, [completedTasks, editingId, location.hash, tasks]);
-
-  useEffect(() => {
-    const match = location.hash.match(/^#(view|edit)-(.+)$/);
-    if (!match) {
-      setDetailsTask(null);
-      if (editingId) closeForm();
-      return;
-    }
-    const [, action, encodedId] = match;
-    const id = decodeURIComponent(encodedId);
-    const task = [...tasks, ...completedTasks].find((item) => item.id === id);
-    if (!task) return;
-    if (action === "view") openDetails(task);
-    else openEdit(task);
-  }, [completedTasks, editingId, location.hash, tasks]);
-
   const loadReallocationPreview = async () => {
     const defaultRecipient = reallocationOptions?.active_members[0];
     if (!currentWorkspace?.id || !reallocationFromUserId || !defaultRecipient) return;
@@ -706,13 +692,29 @@ export default function Tasks({ embed }: EmbedProps = {}) {
   };
 
   useEffect(() => {
-    const taskId = new URLSearchParams(location.search).get("task_id");
+    const params = new URLSearchParams(location.search);
+    const taskId = params.get("task_id");
+    const action = params.get("task_action") === "edit" ? "edit" : "view";
     const task = taskId ? tasks.find((item) => item.id === taskId) : null;
-    if (task && openedTaskQuery.current !== task.id) {
-      openedTaskQuery.current = task.id;
-      void openDetails(task);
+    if (!taskId) {
+      openedTaskQuery.current = "";
+      setDetailsTask(null);
+      if (editingId) {
+        setEditingId(null);
+        setShowForm(false);
+      }
+      return;
     }
-  }, [location.search, tasks]);
+    const actionKey = `${taskId}:${action}`;
+    if (task && openedTaskQuery.current !== actionKey) {
+      openedTaskQuery.current = actionKey;
+      if (action === "edit") {
+        setDetailsTask(null);
+        openEdit(task);
+      }
+      else openDetails(task);
+    }
+  }, [editingId, location.search, tasks]);
 
   const moveTask = async (id: string, status: TaskStatus) => {
     const task = tasks.find((item) => item.id === id);
@@ -878,18 +880,20 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                 }}
               />
             </div>
-            {activeTaskTab === "board" && canDelete && (
+            {activeTaskTab === "board" && canDelete && displayMode !== "chart" && (
               <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
                 <input
                   type="checkbox"
                   checked={allSelected}
+                  ref={(element) => { if (element) element.indeterminate = partiallySelected; }}
+                  disabled={visibleIds.length === 0}
                   onChange={() => setSelectedIds((current) => allSelected
                     ? current.filter((id) => !visibleIds.includes(id))
                     : [...new Set([...current, ...visibleIds])])}
                   className="size-4 accent-brand-500"
-                  aria-label="Select all tasks on this page"
+                  aria-label={displayMode === "list" ? "Select all filtered tasks" : "Select all tasks on this page"}
                 />
-                Select All
+                {displayMode === "list" ? "Select all filtered" : "Select all on page"}
               </label>
             )}
             {activeTaskTab === "completed" && <div className="flex flex-wrap items-center gap-2">
@@ -901,6 +905,8 @@ export default function Tasks({ embed }: EmbedProps = {}) {
               </details>
             </div>}
           </div>
+
+          {activeTaskTab === "board" && displayMode !== "chart" && canDelete && selectedCount > 0 && <div className="flex items-center justify-between border-b border-gray-200 bg-blue-50 px-5 py-3 text-sm dark:border-gray-800 dark:bg-white/5"><span>{selectedCount} selected</span><div className="flex gap-2"><button type="button" onClick={() => setSelectedIds([])} className="rounded-lg border border-gray-200 bg-white px-3 py-2 dark:border-gray-700 dark:bg-transparent">Clear selection</button><button type="button" onClick={() => void bulkDelete()} className="rounded-lg bg-red-600 px-3 py-2 font-medium text-white">Delete {selectedCount}</button></div></div>}
 
           {activeTaskTab === "board" && displayMode === "chart" && <RecordChartView rows={chartTasks} title="Tasks chart" fields={[
             { label: "Task", get: (task) => task.subject },
@@ -914,16 +920,19 @@ export default function Tasks({ embed }: EmbedProps = {}) {
           ]} />}
 
           {activeTaskTab === "board" && displayMode === "list" && <div className="custom-scrollbar max-w-full overflow-x-auto border-t border-gray-200 dark:border-gray-800">
-            <table className="w-full min-w-[900px] text-left text-sm">
-              <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500 dark:bg-white/5 dark:text-gray-400"><tr>{["Task", "Status", "Due Date", "Priority", "Related To", "Task Owner", "Assigned To"].map((heading) => <th key={heading} className="px-4 py-3 font-medium">{heading}</th>)}</tr></thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">{chartTasks.map((task) => <tr key={task.id} className="hover:bg-gray-50 dark:hover:bg-white/5"><td className="px-4 py-3 font-medium text-gray-800 dark:text-gray-200">{task.subject}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{task.status}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{task.dueDate || "—"}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{priorityLabel(task.priority)}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{selectionLabel(task.contactMode, task.contactIds) || "—"}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{task.owner || "—"}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{task.assignedTo || "—"}</td></tr>)}</tbody>
+            <table className="w-full min-w-[1100px] text-left text-sm">
+              <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500 dark:bg-white/5 dark:text-gray-400"><tr>{canDelete && <th className="w-10 px-3 py-3"><span className="sr-only">Select task</span></th>}{["Task", "Status", "Due Date", "Priority", "Related To", "Task Owner", "Assigned To"].map((heading) => <th key={heading} className="px-4 py-3 font-medium">{heading}</th>)}<th className="px-4 py-3 text-center font-medium">Actions</th></tr></thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">{chartTasks.map((task) => <tr key={task.id} className="hover:bg-gray-50 dark:hover:bg-white/5">{canDelete && <td className="px-3 py-3"><input type="checkbox" checked={selectedIds.includes(task.id)} onChange={() => setSelectedIds((current) => current.includes(task.id) ? current.filter((id) => id !== task.id) : [...current, task.id])} aria-label={`Select ${task.subject}`} className="size-4 accent-brand-500" /></td>}<td className="px-4 py-3 font-medium text-gray-800 dark:text-gray-200">{task.subject}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{task.status}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{task.dueDate || "—"}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{priorityLabel(task.priority)}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{selectionLabel(task.contactMode, task.contactIds) || "—"}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{task.owner || "—"}</td><td className="px-4 py-3 text-gray-600 dark:text-gray-300">{task.assignedTo || "—"}</td><td className="px-4 py-3"><div className="grid w-36 grid-cols-4 items-center justify-items-center">
+                <Link to={{ pathname: location.pathname, search: recordActionSearch(location.search, "task", task.id, "view") }} title="View task" aria-label={`View ${task.subject}`} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10"><Eye size={16} /></Link>
+                {canEditTask(task) ? <Link to={{ pathname: location.pathname, search: recordActionSearch(location.search, "task", task.id, "edit") }} title="Edit task" aria-label={`Edit ${task.subject}`} className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 dark:hover:bg-white/10"><Pencil size={16} /></Link> : <span aria-hidden="true" />}
+                {task.status !== "Completed" && (canEditTask(task) || task.assignedToId === user?.id) ? <button type="button" onClick={() => setCompleteId(task.id)} title="Mark complete" aria-label={`Mark ${task.subject} complete`} className="rounded-md p-1.5 text-green-600 hover:bg-green-50 dark:hover:bg-green-500/10"><CheckCircle2 size={16} /></button> : <span aria-hidden="true" />}
+                {canDelete && task.ownerId === user?.id ? <button type="button" onClick={() => setDeleteId(task.id)} title="Delete task" aria-label={`Delete ${task.subject}`} className="rounded-md p-1.5 text-error-500 hover:bg-error-50 dark:hover:bg-error-500/10"><Trash2 size={16} /></button> : <span aria-hidden="true" />}
+              </div></td></tr>)}</tbody>
             </table>
             {!chartTasks.length && <p className="py-10 text-center text-sm text-gray-500">No tasks match your search.</p>}
           </div>}
 
           <div className={activeTaskTab === "board" && displayMode === "kanban" ? "block" : "hidden"}>
-          {canDelete && selectedIds.length > 0 && <div className="flex items-center justify-between border-b border-gray-200 bg-blue-50 px-5 py-3 text-sm dark:border-gray-800 dark:bg-white/5"><span>{selectedIds.length} selected</span><div className="flex gap-2"><button type="button" onClick={() => setSelectedIds([])} className="rounded-lg border border-gray-200 bg-white px-3 py-2 dark:border-gray-700 dark:bg-transparent">Clear selection</button><button type="button" onClick={() => void bulkDelete()} className="rounded-lg bg-red-600 px-3 py-2 font-medium text-white">Delete {selectedIds.length}</button></div></div>}
-
           <div className="@container px-5 py-5">
             <div className="grid grid-cols-1 gap-4 @min-[500px]:grid-cols-2 @min-[1040px]:grid-cols-4">
               {boardStatuses.map((status) => {
@@ -1048,11 +1057,11 @@ export default function Tasks({ embed }: EmbedProps = {}) {
                               </div>
                               <div className="-mr-1 flex items-center">
                                 {canEdit && (
-                                  <Link to={{ pathname: location.pathname, search: location.search, hash: `#edit-${encodeURIComponent(task.id)}` }} onClick={() => openEdit(task)} aria-label="Edit task" title="Edit" className={`${taskCardAction} text-[#0084d1]`}>
+                                  <Link to={{ pathname: location.pathname, search: recordActionSearch(location.search, "task", task.id, "edit") }} aria-label="Edit task" title="Edit" className={`${taskCardAction} text-[#0084d1]`}>
                                     <Pencil size={14} strokeWidth={1.5} aria-hidden="true" />
                                   </Link>
                                 )}
-                                <Link to={{ pathname: location.pathname, search: location.search, hash: `#view-${encodeURIComponent(task.id)}` }} title="View task" aria-label={`View ${task.subject}`} onClick={() => openDetails(task)} className={`${taskCardAction} text-[#cc6600]`}>
+                                <Link to={{ pathname: location.pathname, search: recordActionSearch(location.search, "task", task.id, "view") }} title="View task" aria-label={`View ${task.subject}`} className={`${taskCardAction} text-[#cc6600]`}>
                                   <Eye size={14} strokeWidth={1.5} aria-hidden="true" />
                                 </Link>
                                 {canMove && (
@@ -1526,7 +1535,7 @@ export default function Tasks({ embed }: EmbedProps = {}) {
       {detailsTask && (
         <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-gray-900/45 p-4">
           <div role="dialog" aria-modal="true" aria-labelledby="task-details-title" className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-[#000]">
-            <header className="flex items-center justify-between border-b border-gray-200 p-6 dark:border-gray-700"><div><h3 id="task-details-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">Task details</h3><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{detailsTask.subject}</p></div><button type="button" title="Close" aria-label="Close task details" onClick={() => setDetailsTask(null)} className="rounded-lg border border-gray-200 p-2 text-gray-600 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-gray-700 dark:text-gray-300 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"><X size={18} /></button></header>
+            <header className="flex items-center justify-between border-b border-gray-200 p-6 dark:border-gray-700"><div><h3 id="task-details-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">Task details</h3><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{detailsTask.subject}</p></div><button type="button" title="Close" aria-label="Close task details" onClick={closeTaskDetails} className="rounded-lg border border-gray-200 p-2 text-gray-600 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-gray-700 dark:text-gray-300 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"><X size={18} /></button></header>
             <div className="space-y-6 overflow-y-auto p-6">
               <section><h4 className="mb-4 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">Information</h4><div className="grid gap-4 sm:grid-cols-2">
                 {[["Subject", detailsTask.subject], ["Status", detailsTask.status], ["Priority", detailsTask.priority], ["Due date", `${formatDate(detailsTask.dueDate)}${detailsTask.dueTime ? ` · ${formatTime(detailsTask.dueTime)}` : ""}`], ["Task owner", detailsTask.owner], ["Assigned to", detailsTask.assignedTo || "—"], ["Account", "—"], ["Reminder", detailsTask.reminder ? "Enabled" : "Disabled"], ["Participants", selectionLabel(detailsTask.contactMode, detailsTask.contactIds) || "—"]].map(([label, value]) => <div key={label}><span className="mb-1.5 block text-xs font-medium text-gray-500 dark:text-gray-400">{label}</span><div className="min-h-11 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{value}</div></div>)}
