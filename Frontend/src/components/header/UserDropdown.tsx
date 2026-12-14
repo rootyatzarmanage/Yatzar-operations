@@ -1,27 +1,30 @@
 import { useLanguage } from "@/context/LanguageContext";
-import { useClickOutside } from "@/hooks/useClickOutside";
 import { getLanguage, languages, type Locale } from "@/i18n/languages";
 import { cn } from "@/utils";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dropdown } from "../ui/dropdown/Dropdown";
 import { useAuth } from "@/context/AuthContext";
+import { useWorkspace } from "@/context/WorkspaceContext";
 import { useNavigate } from "react-router";
+import { getStorageFileUrl } from "@/api/storage";
+import { UserRound } from "lucide-react";
+
+function getProfilePhotoUrl(photo: string | null | undefined) {
+  if (!photo) return "/images/user/owner.png";
+  return getStorageFileUrl(photo);
+}
 
 export default function UserDropdown() {
   const [isOpen, setIsOpen] = useState(false);
   const [isSubDropdownOpen, setIsSubDropdownOpen] = useState(false);
-  const subDropdownRef = useRef<HTMLLIElement>(null);
   const { t } = useTranslation();
   const { language: locale, setLanguage } = useLanguage();
   const { user, signOut } = useAuth();
+  const { leaveWorkspace } = useWorkspace();
   const navigate = useNavigate();
   const currentLang = getLanguage(locale as Locale);
   const CurrentFlagIcon = currentLang.FlagIcon;
-
-  useClickOutside(subDropdownRef, () => {
-    setIsSubDropdownOpen(false);
-  });
 
   const handleSelectLanguage = (langId: Locale) => {
     setLanguage(langId);
@@ -39,6 +42,7 @@ export default function UserDropdown() {
   };
 
   const handleSignOut = async () => {
+    leaveWorkspace();
     await signOut();
     navigate("/login", { replace: true });
   };
@@ -57,7 +61,7 @@ export default function UserDropdown() {
         className="dropdown-toggle flex items-center text-gray-700 dark:text-gray-400"
       >
         <span className="me-3 h-11 w-11 overflow-hidden rounded-full">
-          <img src={user?.photo || "/images/user/owner.png"} alt={user?.employee_name || "User"} />
+          <img src={getProfilePhotoUrl(user?.photo)} alt={user?.employee_name || "User"} className="h-full w-full object-cover" onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = "/images/user/owner.png"; }} />
         </span>
 
         <span className="me-1 block text-theme-sm font-medium">{user?.display_name || user?.employee_name || user?.username}</span>
@@ -84,7 +88,7 @@ export default function UserDropdown() {
       <Dropdown
         isOpen={isOpen}
         onClose={closeDropdown}
-        className="absolute inset-e-0 mt-4.25 flex w-65 flex-col rounded-2xl border border-gray-200 bg-white p-3 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark"
+        className="absolute inset-e-0 mt-4.25 flex w-65 flex-col rounded-2xl border border-gray-200 bg-white p-3 shadow-theme-lg dark:border-gray-800 dark:bg-[#000000]"
       >
         <div>
           <span className="block text-theme-sm font-medium text-gray-700 no-underline dark:text-gray-400">
@@ -95,8 +99,24 @@ export default function UserDropdown() {
           </span>
         </div>
 
-<ul className="flex flex-col gap-1">
-          <li className="relative" ref={subDropdownRef}>
+        <ul className="mt-2 flex flex-col gap-1 border-t border-gray-200 pt-2 dark:border-gray-800">
+          <li>
+            <button
+              type="button"
+              onClick={() => {
+                closeDropdown();
+                navigate("/profile");
+              }}
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-start text-theme-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-white/5 dark:hover:text-white"
+            >
+              <UserRound size={18} aria-hidden="true" />
+              <span>Edit profile</span>
+            </button>
+          </li>
+          <li>
+            <div className="my-1 border-t border-gray-200 dark:border-gray-800" />
+          </li>
+          <li className="relative">
             <button
               type="button"
               onClick={() => setIsSubDropdownOpen((prev) => !prev)}
@@ -127,7 +147,7 @@ export default function UserDropdown() {
                 <span>{t("userDropdown.language")}</span>
               </span>
 
-              <span className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2 py-1 text-theme-xs font-medium text-gray-700 dark:border-gray-800 dark:bg-white/3 dark:text-gray-300">
+              <span className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2 py-1 text-theme-xs font-medium text-gray-700 dark:border-gray-800 dark:bg-gray-dark dark:text-gray-300">
                 <span>{currentLang.shortName}</span>
                 <CurrentFlagIcon className="size-3.5 shrink-0 overflow-hidden rounded-full" />
               </span>

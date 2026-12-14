@@ -1,5 +1,6 @@
 from datetime import datetime
 from uuid import UUID
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -10,6 +11,8 @@ class PermissionResponse(BaseModel):
     view: bool
     update: bool
     delete: bool
+    task_visibility: str = "individual"
+    can_reallocate: bool = False
 
 
 class RoleResponse(BaseModel):
@@ -22,3 +25,32 @@ class RoleResponse(BaseModel):
     created_by: UUID | None
     updated_at: datetime
     updated_by: UUID | None
+
+
+class WorkspaceActivityMember(BaseModel):
+    user_id: UUID
+    name: str
+
+
+class ActivityVisibilityGroupResponse(BaseModel):
+    name: str
+    user_ids: list[UUID]
+
+
+class ActivityVisibilitySettingResponse(BaseModel):
+    visibility: Literal["individual", "all", "other"]
+    created_by_user_ids: list[UUID]
+    assigned_to_user_ids: list[UUID]
+    groups: list[ActivityVisibilityGroupResponse]
+
+
+class ActivityVisibilitySettingsResponse(BaseModel):
+    tasks: ActivityVisibilitySettingResponse
+    calls: ActivityVisibilitySettingResponse
+    meetings: ActivityVisibilitySettingResponse
+
+
+class WorkspaceActivityVisibilityResponse(BaseModel):
+    workspace_id: UUID
+    members: list[WorkspaceActivityMember]
+    settings: ActivityVisibilitySettingsResponse

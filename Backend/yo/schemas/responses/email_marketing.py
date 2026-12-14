@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class EmailMarketingResponse(BaseModel):
@@ -16,6 +16,7 @@ class EmailMarketingResponse(BaseModel):
     mail_type: str
     to_email: str | None = None
     tag_id: UUID | None = None
+    tag_ids: list[UUID] = Field(default_factory=list)
     subject: str
     content: str
     status: str
@@ -38,6 +39,8 @@ class EmailMarketingListItemResponse(BaseModel):
     id: UUID
     campaign_name: str
     subject: str
+    mail_type: str
+    tag_ids: list[UUID] = Field(default_factory=list)
     status: str
     sent_count: int
     scheduled_at: datetime | None = None
@@ -77,6 +80,17 @@ class EmailMarketingRecipientListResponse(BaseModel):
     per_page: int
 
 
+class EmailMarketingReportRecipientResponse(BaseModel):
+    email: str
+    sent: bool
+    opens: int
+    clicks: int
+    first_opened_at: datetime | None = None
+    last_opened_at: datetime | None = None
+    first_clicked_at: datetime | None = None
+    last_clicked_at: datetime | None = None
+
+
 class EmailMarketingReportResponse(BaseModel):
     campaign_id: UUID
     campaign_name: str
@@ -84,3 +98,7 @@ class EmailMarketingReportResponse(BaseModel):
     opens: int
     clicks: int
     last_edited: datetime | None = None
+    recipients: list[EmailMarketingReportRecipientResponse] = Field(default_factory=list)
+    total_recipients: int
+    page: int
+    per_page: int

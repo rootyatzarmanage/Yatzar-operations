@@ -6,6 +6,7 @@ export type CallStatus = "Completed" | "Scheduled" | "Missed";
 export type CallApi = {
   id: string;
   contact_id: string;
+  assigned_to: string | null;
   subject: string;
   call_type: CallType;
   call_status: CallStatus;
@@ -16,6 +17,8 @@ export type CallApi = {
   voice_recording: string | null;
   call_purpose: string | null;
   call_agenda: string | null;
+  follow_up: string | null;
+  follow_up_at: string | null;
   reminder: string | null;
   created_by: string | null;
   updated_by: string | null;
@@ -32,6 +35,7 @@ export type CallList = {
 
 export type CallPayload = {
   contact_id: string;
+  assigned_to?: string | null;
   subject: string;
   call_type: CallType;
   call_status?: CallStatus;
@@ -42,6 +46,8 @@ export type CallPayload = {
   voice_recording?: string | null;
   call_purpose?: string | null;
   call_agenda?: string | null;
+  follow_up?: string | null;
+  follow_up_at?: string | null;
   reminder?: string | null;
 };
 
@@ -51,16 +57,19 @@ export type ListCallsParams = {
   search?: string;
   page?: number;
   perPage?: number;
+  workspaceId: string;
 };
 
 export function listCalls({
   search,
   page = 1,
   perPage = 5,
-}: ListCallsParams = {}): Promise<CallList> {
+  workspaceId,
+}: ListCallsParams): Promise<CallList> {
   const query = new URLSearchParams({
     page: String(page),
     per_page: String(perPage),
+    workspace_id: workspaceId,
   });
   if (search?.trim()) query.set("search", search.trim());
   return request<CallList>(`/calls?${query.toString()}`);

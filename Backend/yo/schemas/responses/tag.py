@@ -8,7 +8,9 @@ class TagResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    workspace_id: UUID | None = None
     name: str
+    color: str
     status: int
     created_at: datetime
     deleted_at: datetime | None = None

@@ -5,6 +5,8 @@ export type PermissionValues = {
   view: boolean;
   update: boolean;
   delete: boolean;
+  task_visibility: "individual" | "all";
+  can_reallocate: boolean;
 };
 
 export type RoleRecord = {
@@ -13,6 +15,21 @@ export type RoleRecord = {
   description: string | null;
   is_system: boolean;
   permissions: Array<PermissionValues & { menu: string }>;
+};
+
+export type ActivityVisibilityMode = "individual" | "all" | "other";
+export type ActivityVisibilityGroup = { name: string; user_ids: string[] };
+export type ActivityVisibilitySetting = {
+  visibility: ActivityVisibilityMode;
+  created_by_user_ids: string[];
+  assigned_to_user_ids: string[];
+  groups: ActivityVisibilityGroup[];
+};
+export type ActivityVisibilityMenu = "tasks" | "calls" | "meetings";
+export type WorkspaceActivityVisibility = {
+  workspace_id: string;
+  members: Array<{ user_id: string; name: string }>;
+  settings: Record<ActivityVisibilityMenu, ActivityVisibilitySetting>;
 };
 
 export function listRoles() {
@@ -42,5 +59,22 @@ export function updateRole(
 export function deleteRole(id: string) {
   return request<{ deleted_id: string }>(`/roles/${id}`, {
     method: "DELETE",
+  });
+}
+
+export function getRoleActivityVisibility(roleId: string, workspaceId: string) {
+  const query = new URLSearchParams({ workspace_id: workspaceId });
+  return request<WorkspaceActivityVisibility>(`/roles/${encodeURIComponent(roleId)}/activity-visibility?${query}`);
+}
+
+export function updateRoleActivityVisibility(
+  roleId: string,
+  workspaceId: string,
+  settings: Record<ActivityVisibilityMenu, ActivityVisibilitySetting>,
+) {
+  const query = new URLSearchParams({ workspace_id: workspaceId });
+  return request<WorkspaceActivityVisibility>(`/roles/${encodeURIComponent(roleId)}/activity-visibility?${query}`, {
+    method: "PUT",
+    body: JSON.stringify(settings),
   });
 }

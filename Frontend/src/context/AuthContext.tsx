@@ -5,6 +5,7 @@ import { getCurrentUser, loginRequest, logoutRequest, getAuthToken, setAuthToken
 type AuthContextValue = {
   user: AuthUser | null;
   isLoading: boolean;
+  refreshUser: () => Promise<void>;
   signIn: (identifier: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
 };
@@ -12,12 +13,12 @@ type AuthContextValue = {
 export function hasPermission(
   user: AuthUser | null,
   menu: string,
-  action: "create" | "view" | "update" | "delete" = "view",
+  action: "create" | "view" | "update" | "delete" | "reallocate" = "view",
 ) {
   const normalizeMenu = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
   const expectedMenu = normalizeMenu(menu);
   return user?.permissions?.some(
-    (permission) => normalizeMenu(permission.menu) === expectedMenu && permission[action],
+    (permission) => normalizeMenu(permission.menu) === expectedMenu && (action === "reallocate" ? permission.can_reallocate : permission[action]),
   ) ?? false;
 }
 
@@ -82,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, isLoading, refreshUser, signIn, signOut }}>
       {children}
     </AuthContext.Provider>
   );

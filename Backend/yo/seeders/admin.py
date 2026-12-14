@@ -1,13 +1,14 @@
+import asyncio
 from datetime import date
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from yo.core.config import settings
 from yo.core.security import hash_password
 from yo.models.employee import Employee
 from yo.models.permission import Menu, Role, RolePermission
-from yo.models.support import DropdownOption
 from yo.models.user import User
 
 
@@ -15,7 +16,11 @@ MENU_SEEDS = [
     ("Teams", "teams", "/teams"),
     ("App Permission", "appPermission", "/app-permission"),
     ("Workspace", "workspace", "/workspace"),
+    ("Analytics", "analytics", "/analytics"),
     ("Contacts", "contacts", "/contacts"),
+    ("Tags", "tags", "/tags"),
+    ("Leads", "leads", "/leads"),
+    ("Customers", "customers", "/customers"),
     ("Tasks", "tasks", "/tasks"),
     ("Meetings", "meetings", "/meetings"),
     ("Calls", "calls", "/calls"),
@@ -26,12 +31,12 @@ MENU_SEEDS = [
 
 ROLE_SEEDS = {
     "Super Admin": {"all": True},
-    "Admin": {"Teams": (True, True, True, True), "Workspace": (True, True, True, False), "Contacts": (True, True, True, False)},
-    "Manager": {"Teams": (True, True, True, False), "Workspace": (False, True, True, False), "Contacts": (True, True, True, False)},
-    "Team Leader": {"Teams": (False, True, True, False), "Workspace": (False, True, False, False), "Contacts": (False, True, False, False)},
-    "Accountant": {"Workspace": (True, True, True, False), "Contacts": (False, True, False, False)},
+    "Admin": {"Teams": (True, True, True, True), "Workspace": (True, True, True, False), "Contacts": (True, True, True, False), "Leads": (True, True, True, False), "Customers": (True, True, True, False)},
+    "Manager": {"Teams": (True, True, True, False), "Workspace": (False, True, True, False), "Contacts": (True, True, True, False), "Leads": (True, True, True, False), "Customers": (True, True, True, False)},
+    "Team Leader": {"Teams": (False, True, True, False), "Workspace": (False, True, False, False), "Contacts": (False, True, False, False), "Leads": (False, True, False, False), "Customers": (False, True, False, False)},
+    "Accountant": {"Workspace": (True, True, True, False), "Contacts": (False, True, False, False), "Leads": (False, True, False, False), "Customers": (False, True, False, False)},
     "Employee": {"Teams": (False, True, False, False), "Workspace": (False, True, False, False)},
-    "Viewer": {"Teams": (False, True, False, False), "App Permission": (False, True, False, False), "Workspace": (False, True, False, False), "Contacts": (False, True, False, False)},
+    "Viewer": {"Teams": (False, True, False, False), "App Permission": (False, True, False, False), "Workspace": (False, True, False, False), "Contacts": (False, True, False, False), "Leads": (False, True, False, False), "Customers": (False, True, False, False)},
 }
 
 INDIA_LOCATIONS = {
@@ -60,16 +65,7 @@ INDIA_LOCATIONS = {
 }
 
 
-async def seed_support_data(session: AsyncSession) -> None:
-    for kind, values in {"department": ["Operations", "Finance", "Technology", "People"], "reporting_manager": ["Musharof Chowdhury", "Aarav Mehta", "Meera Nair"]}.items():
-        for value in values:
-            exists = await session.scalar(select(DropdownOption).where(DropdownOption.kind == kind, DropdownOption.value == value, DropdownOption.deleted_at.is_(None)))
-            if not exists:
-                session.add(DropdownOption(kind=kind, value=value))
-
-
 async def seed_default_data(session: AsyncSession) -> None:
-    await seed_support_data(session)
     menus = {}
     for name, key, path in MENU_SEEDS:
         menu = await session.scalar(select(Menu).where(Menu.key == key))
@@ -98,25 +94,36 @@ async def seed_default_data(session: AsyncSession) -> None:
 
     admin = await session.scalar(select(User).where(User.username == settings.DEFAULT_SUPER_ADMIN_USERNAME))
     if not admin:
-        session.add(User(username=settings.DEFAULT_SUPER_ADMIN_USERNAME, email=settings.DEFAULT_SUPER_ADMIN_EMAIL, password_hash=hash_password(settings.DEFAULT_SUPER_ADMIN_PASSWORD), role=roles["Super Admin"], is_active=True))
+        session.add(User(username=settings.DEFAULT_SUPER_ADMIN_USERNAME, email=settings.DEFAULT_SUPER_ADMIN_EMAIL, password_hash=await run_in_threadpool(hash_password, settings.DEFAULT_SUPER_ADMIN_PASSWORD), role=roles["Super Admin"], is_active=True))
     else:
         admin.role = roles["Super Admin"]
         admin.is_active = True
         admin.deleted_at = None
         admin.email = settings.DEFAULT_SUPER_ADMIN_EMAIL
-        admin.password_hash = hash_password(settings.DEFAULT_SUPER_ADMIN_PASSWORD)
+        admin.password_hash = await run_in_threadpool(hash_password, settings.DEFAULT_SUPER_ADMIN_PASSWORD)
 
-    sample_employees = [
-        ("EMP-2026-0001", "Aarav Mehta", "aarav.mehta@yatzar.com", "Admin", "Operations", "Mumbai HQ", "Full-time", "Active"),
-        ("EMP-2026-0002", "Meera Nair", "meera.nair@yatzar.com", "Manager", "Finance", "Bengaluru", "Full-time", "Active"),
-        ("EMP-2026-0003", "Kabir Shah", "kabir.shah@yatzar.com", "Employee", "Technology", "Pune", "Contract", "On Leave"),
-        ("EMP-2026-0004", "Anaya Rao", "anaya.rao@yatzar.com", "Viewer", "People", "Delhi", "Part-time", "Active"),
-    ]
+    sample_employees = []
     for code, name, email, role_name, department, location, employee_type, status in sample_employees:
         exists = await session.scalar(select(Employee).where(Employee.employee_code == code))
         if exists:
             continue
         username = email.split("@", 1)[0]
-        user = User(username=username, email=email, password_hash=hash_password(settings.DEFAULT_SUPER_ADMIN_PASSWORD), role=roles[role_name], is_active=True)
+        user = User(username=username, email=email, password_hash=await run_in_threadpool(hash_password, settings.DEFAULT_SUPER_ADMIN_PASSWORD), role=roles[role_name], is_active=True)
         session.add(Employee(user=user, status=1, employee_code=code, employee_name=name, employee_type=employee_type, date_of_birth=date(1995, 1, 1), gender="Other", mobile_number="+91-9000000000", email=email, address_line1="1 Main Street", country="India", state="Maharashtra", district="Mumbai", pincode="400001", date_of_joining=date(2026, 1, 1), department=department, designation="Team Member", work_location=location, employment_status=status))
     await session.commit()
+    from yo.services.role import clear_permission_cache
+    await clear_permission_cache()
+
+
+async def main() -> None:
+    from yo.core.database import AsyncSessionLocal, engine
+    from yo.core.logging_config import configure_logging
+
+    configure_logging()
+    async with AsyncSessionLocal() as session:
+        await seed_default_data(session)
+    await engine.dispose()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

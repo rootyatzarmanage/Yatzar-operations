@@ -1,9 +1,27 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router";
 import { Dropdown } from "../ui/dropdown/Dropdown";
+import { listNotifications, markNotificationRead, NOTIFICATIONS_UPDATED_EVENT, notificationTargetPath, type NotificationItem } from "@/api/notifications";
 
 export default function NotificationDropdown() {
   const [isOpen, setIsOpen] = useState(false);
-  const [notifying] = useState(false);
+  const [items, setItems] = useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const navigate = useNavigate();
+  useEffect(() => {
+    const refresh = () => {
+      void listNotifications(false, 1, 6)
+        .then((result) => { setItems(result.items); setUnreadCount(result.unread_count); })
+        .catch((error: unknown) => console.error("Unable to load notifications.", error));
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 20000);
+    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, refresh);
+    };
+  }, []);
 
   const toggleDropdown = () => {
     setIsOpen(!isOpen);
@@ -16,17 +34,26 @@ export default function NotificationDropdown() {
   const handleClick = () => {
     toggleDropdown();
   };
+  const openNotification = (item: NotificationItem) => {
+    setIsOpen(false);
+    navigate(notificationTargetPath(item));
+    if (!item.read_at) {
+      void markNotificationRead(item.id).catch((error: unknown) => {
+        console.error("Unable to mark notification as read.", error);
+      });
+    }
+  };
 
   return (
     <div className="relative">
       <button
-        className="dropdown-toggle relative flex h-11 w-11 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white"
+        className="dropdown-toggle relative flex h-11 w-11 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:border-gray-800 dark:bg-[#000000] dark:text-gray-400 dark:hover:text-white"
         onClick={handleClick}
-        aria-label="Notifications"
+        aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
       >
-        {notifying && (
-          <span className="absolute inset-e-0 top-0.5 z-10 flex h-2 w-2 rounded-full bg-orange-400">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400 opacity-75"></span>
+        {unreadCount > 0 && (
+          <span aria-hidden="true" className="absolute inset-e-0 top-0.5 z-10 flex h-5 min-w-5 items-center justify-center rounded-full bg-orange-500 px-1 text-[10px] font-semibold leading-none text-white shadow-sm">
+            {unreadCount > 99 ? "99+" : unreadCount}
           </span>
         )}
         <svg
@@ -48,7 +75,7 @@ export default function NotificationDropdown() {
       <Dropdown
         isOpen={isOpen}
         onClose={closeDropdown}
-        className="absolute -inset-s-13.5 mt-4.25 flex h-auto min-w-[280px] sm:w-87.5 flex-col rounded-2xl border border-gray-200 bg-white p-4 shadow-theme-lg xl:inset-s-auto xl:inset-e-0 dark:border-gray-800 dark:bg-gray-dark"
+        className="absolute -inset-s-13.5 mt-4.25 flex h-auto min-w-[280px] sm:w-87.5 flex-col rounded-2xl border border-gray-200 bg-white p-4 shadow-theme-lg xl:inset-s-auto xl:inset-e-0 dark:border-gray-800 dark:bg-[#000000]"
       >
         <div className="mb-3 flex items-center justify-between border-b border-gray-100 pb-3 dark:border-gray-700">
           <h5 className="text-base font-semibold text-gray-800 dark:text-gray-200">
@@ -76,29 +103,28 @@ export default function NotificationDropdown() {
           </button>
         </div>
 
-        <div className="flex flex-col items-center justify-center py-6 text-center">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 text-gray-400 dark:bg-gray-800 dark:text-gray-500">
-            <svg
-              className="h-6 w-6"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={1.5}
-                d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
-              />
-            </svg>
-          </div>
-          <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
-            No notifications
-          </p>
-          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            You're all caught up!
-          </p>
+        <div className="max-h-80 overflow-y-auto">
+          {items.map((item) => {
+            const isRead = Boolean(item.read_at);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => void openNotification(item)}
+                className="block w-full rounded-lg px-3 py-2 text-left transition-colors"
+              >
+                <span className={`block text-sm font-medium ${isRead ? "text-gray-500 dark:text-gray-400" : "text-gray-900 dark:text-white"}`}>
+                  {item.title}
+                </span>
+                <span className={`mt-1 block text-xs ${isRead ? "text-gray-500 dark:text-gray-400" : "text-gray-900 dark:text-gray-200"}`}>
+                  {item.message}
+                </span>
+              </button>
+            );
+          })}
+          {items.length === 0 && <div className="py-6 text-center"><p className="text-sm font-medium text-gray-800 dark:text-gray-200">No notifications</p><p className="mt-1 text-xs text-gray-500">You’re all caught up.</p></div>}
         </div>
+        <button type="button" onClick={() => { setIsOpen(false); navigate("/notifications"); }} className="mt-2 w-full border-t border-gray-100 pt-3 text-sm font-medium text-brand-600 dark:border-gray-700">View all</button>
       </Dropdown>
     </div>
   );

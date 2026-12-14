@@ -1,13 +1,14 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import or_, select, func , cast, String
+from sqlalchemy import or_, select, func , cast, String, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yo.repositories.workspace import WorkspaceRepository
 
 from yo.models.meeting import Meeting
 from yo.repositories.base import BaseRepository
+from yo.core.search import ilike_pattern
 
 
 class MeetingRepository(BaseRepository):
@@ -15,30 +16,48 @@ class MeetingRepository(BaseRepository):
         super().__init__(Meeting, session)
         self.workspace_id = workspace_id
 
-    async def get_meeting(self, meeting_id: uuid.UUID) -> Meeting | None:
+    async def get_meeting(self, meeting_id: uuid.UUID, user_id: uuid.UUID, visibility: dict | None = None) -> Meeting | None:
         result = await self.session.execute(
             select(Meeting).where(
                 Meeting.id == meeting_id,
+                self.user_can_access(user_id, visibility),
                 Meeting.deleted_at.is_(None),
                 Meeting.workspace_id == self.workspace_id,
             )
         )
         return result.scalar_one_or_none()
 
-    async def list_meetings(self, user_id: uuid.UUID, search: str | None = None,page: int = 1,per_page: int = 5) -> dict:
+    @staticmethod
+    def user_can_access(user_id: uuid.UUID, visibility: dict | None = None):
+        visibility = visibility or {"visibility": "individual"}
+        if visibility.get("visibility") == "all":
+            return true()
+        if visibility.get("visibility") == "other":
+            return or_(
+                Meeting.created_by.in_(visibility.get("created_by_user_ids", [])),
+                Meeting.assigned_to.in_(visibility.get("assigned_to_user_ids", [])),
+            )
+        return or_(
+            Meeting.created_by == user_id,
+            Meeting.assigned_to == user_id,
+            Meeting.participants.contains([{"id": str(user_id), "type": "team"}]),
+        )
+
+    async def list_meetings(self, user_id: uuid.UUID, search: str | None = None,page: int = 1,per_page: int = 5, visibility: dict | None = None) -> dict:
         conditions = [
             Meeting.deleted_at.is_(None),
             WorkspaceRepository.scope_condition(Meeting.workspace_id, user_id, self.workspace_id),
+            self.user_can_access(user_id, visibility),
         ]
 
-        if search and search.strip():
-            term = f"%{search.strip()}%"
+        term = ilike_pattern(search)
+        if term:
             conditions.append(
                 or_(
-                    Meeting.title.ilike(term),
-                    Meeting.location.ilike(term),
-                    Meeting.related_to.ilike(term),
-                    cast(Meeting.participants, String).ilike(term),
+                    Meeting.title.ilike(term, escape="\\"),
+                    Meeting.location.ilike(term, escape="\\"),
+                    Meeting.related_to.ilike(term, escape="\\"),
+                    cast(Meeting.participants, String).ilike(term, escape="\\"),
                 )
             )
 

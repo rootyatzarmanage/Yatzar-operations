@@ -29,14 +29,15 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def encode_session(user_id: str) -> str:
-    payload = json.dumps({"sub": user_id, "exp": int(time.time()) + settings.SESSION_MAX_AGE}, separators=(",", ":")).encode()
+def encode_session(user_id: str, session_version: int = 0) -> str:
+    now = int(time.time())
+    payload = json.dumps({"sub": user_id, "iat": now, "ver": session_version, "exp": now + settings.SESSION_MAX_AGE}, separators=(",", ":")).encode()
     encoded = base64.urlsafe_b64encode(payload).decode().rstrip("=")
     signature = hmac_new(settings.SESSION_SECRET.encode(), encoded.encode(), "sha256").hexdigest()
     return f"{encoded}.{signature}"
 
 
-def decode_session(token: str | None) -> str | None:
+def decode_session_claims(token: str | None) -> dict | None:
     if not token or "." not in token:
         return None
     encoded, signature = token.split(".", 1)
@@ -49,6 +50,11 @@ def decode_session(token: str | None) -> str | None:
         if payload["exp"] < int(time.time()):
             return None
         uuid.UUID(user_id)
-        return user_id
+        return payload
     except (ValueError, KeyError, TypeError, json.JSONDecodeError):
         return None
+
+
+def decode_session(token: str | None) -> str | None:
+    payload = decode_session_claims(token)
+    return payload.get("sub") if payload else None

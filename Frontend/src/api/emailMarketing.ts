@@ -1,14 +1,36 @@
 import { request } from "@/api/client";
 
+export type EmailImage = { filename: string; url: string };
+
+export function listEmailImages(): Promise<EmailImage[]> {
+  return request<EmailImage[]>("/email-marketing/images");
+}
+
+export function uploadEmailImage(file: File): Promise<EmailImage> {
+  const formData = new FormData();
+  formData.append("file", file);
+  return request<EmailImage>("/email-marketing/images", {
+    method: "POST",
+    body: formData,
+  });
+}
+
+export function deleteEmailImage(filename: string): Promise<{ deleted: string }> {
+  return request<{ deleted: string }>(`/email-marketing/images/${encodeURIComponent(filename)}`, {
+    method: "DELETE",
+  });
+}
+
 export type EmailMarketingCampaign = {
   id: string;
   workspace_id: string;
   campaign_name: string;
   platform: string;
   from_email: string;
-  mail_type: "Test Email" | "Bulk Email" | string;
+  mail_type: string;
   to_email: string | null;
   tag_id: string | null;
+  tag_ids: string[];
   subject: string;
   content: string;
   status: string;
@@ -29,6 +51,8 @@ export type EmailMarketingListItem = Pick<
   | "workspace_id"
   | "campaign_name"
   | "subject"
+  | "mail_type"
+  | "tag_ids"
   | "status"
   | "sent_count"
   | "scheduled_at"
@@ -52,6 +76,7 @@ export type EmailMarketingCreatePayload = {
   mail_type: "Test Email" | "Bulk Email";
   to_email?: string | null;
   tag_id?: string | null;
+  tag_ids?: string[];
   selection_mode?: "all" | "selected" | null;
   selected_user_ids?: string[];
   subject: string;
@@ -80,6 +105,19 @@ export type EmailMarketingReport = {
   opens: number;
   clicks: number;
   last_edited: string | null;
+  recipients: Array<{
+    email: string;
+    sent: boolean;
+    opens: number;
+    clicks: number;
+    first_opened_at: string | null;
+    last_opened_at: string | null;
+    first_clicked_at: string | null;
+    last_clicked_at: string | null;
+  }>;
+  total_recipients: number;
+  page: number;
+  per_page: number;
 };
 
 export async function listEmailMarketingCampaigns(
@@ -110,6 +148,25 @@ export function createEmailMarketingCampaign(payload: EmailMarketingCreatePayloa
   });
 }
 
+export function createEmailMarketingCampaignDraft(payload: EmailMarketingCreatePayload) {
+  return request<EmailMarketingCampaign>("/email-marketing/draft", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateEmailMarketingCampaign(
+  campaignId: string,
+  payload: EmailMarketingCreatePayload,
+  saveAsDraft = false,
+) {
+  const suffix = saveAsDraft ? "/draft" : "";
+  return request<EmailMarketingCampaign>(`/email-marketing/${campaignId}${suffix}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function scheduleEmailMarketingCampaign(campaignId: string, scheduledAt: string) {
   return request<EmailMarketingCampaign>(`/email-marketing/${campaignId}/schedule`, {
     method: "PATCH",
@@ -117,8 +174,19 @@ export function scheduleEmailMarketingCampaign(campaignId: string, scheduledAt: 
   });
 }
 
-export function getEmailMarketingReport(campaignId: string) {
-  return request<EmailMarketingReport>(`/email-marketing/${campaignId}/report`);
+export async function getEmailMarketingReport(campaignId: string): Promise<EmailMarketingReport> {
+  const firstPage = await request<EmailMarketingReport>(
+    `/email-marketing/${campaignId}/report?page=1&per_page=100`,
+  );
+  const recipients = [...firstPage.recipients];
+  for (let page = 2; recipients.length < firstPage.total_recipients; page += 1) {
+    const nextPage = await request<EmailMarketingReport>(
+      `/email-marketing/${campaignId}/report?page=${page}&per_page=${firstPage.per_page}`,
+    );
+    if (!nextPage.recipients.length) break;
+    recipients.push(...nextPage.recipients);
+  }
+  return { ...firstPage, recipients };
 }
 
 export async function getEmailMarketingRecipients(

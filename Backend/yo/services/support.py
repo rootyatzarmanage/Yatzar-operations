@@ -103,3 +103,20 @@ class SupportService:
         await self.repository.soft_delete_option(
             option
         )
+
+    async def get_option_usage(self, option_id: UUID) -> dict:
+        option = await self.get_option(option_id)
+        employees = await self.repository.list_option_usage(option)
+        return {
+            "option_id": str(option.id),
+            "value": option.value,
+            "kind": option.kind,
+            "employees": [
+                {
+                    "id": str(employee.id),
+                    "employee_code": employee.employee_code,
+                    "name": employee.display_name or employee.employee_name or employee.employee_code,
+                }
+                for employee in employees
+            ],
+        }

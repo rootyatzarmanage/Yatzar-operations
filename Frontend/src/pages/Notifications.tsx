@@ -1,0 +1,266 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
+import {
+  Bell,
+  CalendarDays,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock3,
+} from "lucide-react";
+import {
+  listNotifications,
+  markNotificationRead,
+  notificationTargetPath,
+  type NotificationList,
+  type NotificationItem,
+} from "@/api/notifications";
+import PageBreadcrumb from "@/components/common/PageBreadCrumb";
+import PageMeta from "@/components/common/PageMeta";
+import { getVisiblePageNumbers } from "@/utils/pagination";
+
+type NotificationFilter = "all" | "unread";
+
+function getNotificationType(sourceType: string) {
+  const type = sourceType.toLowerCase();
+  if (type === "task") return { label: "Task", icon: CheckCircle2 };
+  if (type === "calendar" || type === "meeting" || type === "call") {
+    return {
+      label: type.charAt(0).toUpperCase() + type.slice(1),
+      icon: CalendarDays,
+    };
+  }
+  return {
+    label: sourceType.replace(/[_-]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()),
+    icon: Bell,
+  };
+}
+
+function formatNotificationDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+export default function Notifications() {
+  const [notificationList, setNotificationList] = useState<NotificationList | null>(null);
+  const [filter, setFilter] = useState<NotificationFilter>("all");
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(10);
+  const [error, setError] = useState("");
+  const [isLoading, setIsLoading] = useState(true);
+  const requestId = useRef(0);
+  const navigate = useNavigate();
+
+  const refresh = useCallback(async (background = false) => {
+    const activeRequestId = ++requestId.current;
+    if (!background) setIsLoading(true);
+
+    try {
+      const result = await listNotifications(filter === "unread", page, perPage);
+      if (activeRequestId !== requestId.current) return;
+      setNotificationList(result);
+      setError("");
+    } catch (reason) {
+      if (activeRequestId === requestId.current) {
+        setError(reason instanceof Error ? reason.message : "Unable to load notifications.");
+      }
+    } finally {
+      if (activeRequestId === requestId.current) {
+        setIsLoading(false);
+      }
+    }
+  }, [filter, page, perPage]);
+
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => void refresh(true), 30000);
+    return () => {
+      window.clearInterval(timer);
+      requestId.current += 1;
+    };
+  }, [refresh]);
+
+  const open = (item: NotificationItem) => {
+    navigate(notificationTargetPath(item));
+    if (!item.read_at) {
+      void markNotificationRead(item.id).catch((reason: unknown) => {
+        console.error("Unable to mark notification as read.", reason);
+      });
+    }
+  };
+
+  const total = notificationList?.total ?? 0;
+  const unreadCount = notificationList?.unread_count ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / perPage));
+  const currentPage = Math.min(page, totalPages);
+  const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
+  const items = notificationList?.items ?? [];
+
+  return (
+    <>
+      <PageMeta
+        title="Notifications | Yatzar Operations"
+        description="Activity and reminder notifications"
+      />
+      <PageBreadcrumb pageTitle="Notifications" />
+      <div className="mb-6 grid gap-4 sm:grid-cols-2">
+        <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-theme-xs dark:border-gray-800 dark:bg-gray-dark">
+          <p className="text-sm font-medium text-gray-500 dark:text-gray-400">Unread notifications</p>
+          <p className="mt-2 text-3xl font-semibold tracking-tight text-gray-900 dark:text-white">
+            {isLoading && !notificationList ? "—" : unreadCount}
+          </p>
+          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Items waiting for you</p>
+        </section>
+        <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-theme-xs dark:border-gray-800 dark:bg-gray-dark">
+          <p className="text-sm font-medium text-gray-500 dark:text-gray-400">
+            {filter === "unread" ? "Unread in this view" : "Total notifications"}
+          </p>
+          <p className="mt-2 text-3xl font-semibold tracking-tight text-gray-900 dark:text-white">
+            {isLoading && !notificationList ? "—" : total}
+          </p>
+          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            {filter === "unread" ? "Switch to All to see your full activity" : "Across your workspaces"}
+          </p>
+        </section>
+      </div>
+
+      <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
+        <header className="flex flex-col gap-4 border-b border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 dark:border-gray-800">
+          <div>
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Activity Feed</h2>
+            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              Select a notification to open the related activity.
+            </p>
+            <label className="mt-3 flex w-fit items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+              Show
+              <select
+                value={perPage}
+                onChange={(event) => {
+                  setPerPage(Number(event.target.value));
+                  setPage(1);
+                }}
+                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-[#303030] dark:bg-[#1f1f1f] dark:text-gray-300"
+              >
+                {[10, 20, 50].map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
+              entries
+            </label>
+          </div>
+          <div role="group" aria-label="Notification filter" className="flex w-fit rounded-lg bg-gray-100 p-1 dark:bg-white/5">
+            {(["all", "unread"] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={filter === value}
+                onClick={() => {
+                  setFilter(value);
+                  setPage(1);
+                }}
+                className={`rounded-md px-3 py-2 text-sm font-medium transition ${
+                  filter === value
+                    ? "bg-white text-brand-500 shadow-theme-xs dark:bg-gray-800 dark:text-brand-300"
+                    : "text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white"
+                }`}
+              >
+                {value === "all" ? "All" : "Unread"}
+                {value === "unread" && unreadCount > 0 && (
+                  <span className="ms-2 rounded-full bg-brand-100 px-2 py-0.5 text-xs text-brand-700 dark:bg-brand-500/20 dark:text-brand-300">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        </header>
+
+        {error && (
+          <div role="alert" className="m-5 flex flex-col gap-3 rounded-xl border border-error-200 bg-error-50 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-error-500/30 dark:bg-error-500/10">
+            <p className="text-sm text-error-700 dark:text-error-300">{error}</p>
+            <button type="button" onClick={() => void refresh()} className="text-sm font-medium text-error-700 underline underline-offset-2 dark:text-error-300">
+              Try again
+            </button>
+          </div>
+        )}
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-start">
+            <thead><tr><th>Type</th><th>Activity</th><th>Date</th><th className="text-end">Action</th></tr></thead>
+            <tbody>
+              {isLoading ? (
+                <tr><td colSpan={4}><div className="flex items-center gap-4 py-2"><span className="size-8 animate-pulse rounded-lg bg-gray-100 dark:bg-white/5" /><span className="h-3 w-2/3 animate-pulse rounded bg-gray-100 dark:bg-white/5" /></div></td></tr>
+              ) : items.map((item) => {
+                const { label, icon: TypeIcon } = getNotificationType(item.source_type);
+                return (
+                  <tr key={item.id}>
+                    <td><span className="inline-flex items-center gap-2"><TypeIcon className="size-4 text-gray-500" /><span>{label}</span></span></td>
+                    <td>
+                      <button type="button" onClick={() => void open(item)} className="group block w-full min-w-0 text-start">
+                        <span className={`block truncate font-semibold ${item.read_at ? "text-gray-500 dark:text-gray-400" : "text-gray-900 group-hover:text-brand-600 dark:text-white dark:group-hover:text-brand-300"}`}>
+                          {item.title}{!item.read_at && <span className="ms-2 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-600">New</span>}
+                        </span>
+                        <span className={`mt-1 block truncate text-xs ${item.read_at ? "text-gray-500 dark:text-gray-400" : "text-gray-700 dark:text-gray-300"}`}>{item.message}</span>
+                      </button>
+                    </td>
+                    <td><span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-gray-500"><Clock3 className="size-3.5" /><time dateTime={item.created_at}>{formatNotificationDate(item.created_at)}</time></span></td>
+                    <td className="text-end"><button type="button" onClick={() => void open(item)} className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-brand-600 dark:text-gray-400 dark:hover:bg-[#1b2740] dark:hover:text-[#9bb4ff]" aria-label={`Open notification: ${item.title}`} title="Open"><ChevronRight className="size-4" /></button></td>
+                  </tr>
+                );
+              })}
+              {!isLoading && !error && items.length === 0 && <tr><td colSpan={4} className="py-10 text-center"><span className="inline-flex flex-col items-center gap-2 text-gray-500"><CheckCircle2 className="size-7 text-[#00a6f4]" /><span className="font-medium text-gray-800 dark:text-gray-200">{filter === "unread" ? "You’re all caught up" : "No notifications yet"}</span><span className="text-xs">{filter === "unread" ? "There are no unread notifications. New activity will appear here." : "Task and activity reminders will show up here when they arrive."}</span></span></td></tr>}
+            </tbody>
+          </table>
+        </div>
+
+        {total > 0 && (
+          <footer className="flex flex-col gap-3 border-t border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 dark:border-gray-800">
+            <span className="text-sm text-gray-500 dark:text-gray-400">
+              Showing <b className="text-gray-800 dark:text-white/90">{(currentPage - 1) * perPage + 1}–{Math.min(currentPage * perPage, total)}</b> of{" "}
+              <b className="text-gray-800 dark:text-white/90">{total}</b>
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                aria-label="Previous page"
+                disabled={currentPage === 1}
+                onClick={() => setPage(currentPage - 1)}
+                className="flex size-9 items-center justify-center rounded-lg border border-gray-200 text-gray-600 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-800 dark:text-gray-300"
+              >
+                <ChevronLeft className="size-4" />
+              </button>
+              {pageNumbers.map((pageNumber) => (
+                <button
+                  key={pageNumber}
+                  type="button"
+                  onClick={() => setPage(pageNumber)}
+                  aria-current={currentPage === pageNumber ? "page" : undefined}
+                  className={`size-9 rounded-lg border text-sm ${
+                    currentPage === pageNumber
+                      ? "border-brand-500 bg-brand-500 text-white"
+                      : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"
+                  }`}
+                >
+                  {pageNumber}
+                </button>
+              ))}
+              <button
+                type="button"
+                aria-label="Next page"
+                disabled={currentPage === totalPages}
+                onClick={() => setPage(currentPage + 1)}
+                className="flex size-9 items-center justify-center rounded-lg border border-gray-200 text-gray-600 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-800 dark:text-gray-300"
+              >
+                <ChevronRight className="size-4" />
+              </button>
+            </div>
+          </footer>
+        )}
+      </section>
+    </>
+  );
+}

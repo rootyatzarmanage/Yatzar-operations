@@ -4,8 +4,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, status
 
 from yo.core.database import DatabaseSession
+from yo.core.auth.dependencies import CurrentUser
 from yo.core.schemas.responses import SuccessResponse
 from yo.schemas.requests.role import RoleCreateRequest, RoleUpdateRequest
+from yo.schemas.requests.role import ActivityVisibilityUpdateRequest
 from yo.schemas.responses.role import RoleResponse
 from yo.services.role import RoleService
 from yo.api.v1.endpoints.auth import require_user
@@ -17,7 +19,7 @@ router = APIRouter(prefix="/roles", tags=["Roles"], dependencies=[Depends(requir
 def serialize_role(role) -> RoleResponse:
     return RoleResponse(
         id=role.id, name=role.name, description=role.description, is_system=role.is_system,
-        permissions=[{"menu": item.menu.name, "create": item.can_create, "view": item.can_view, "update": item.can_update, "delete": item.can_delete} for item in role.permissions if item.deleted_at is None and item.menu.deleted_at is None and item.menu.is_active],
+        permissions=[{"menu": item.menu.name, "create": item.can_create, "view": item.can_view, "update": item.can_update, "delete": item.can_delete, "task_visibility": item.task_visibility or "individual", "can_reallocate": item.can_reallocate or (role.is_system and role.name == "Super Admin")} for item in role.permissions if item.deleted_at is None and item.menu.deleted_at is None and item.menu.is_active],
         created_at=role.created_at, created_by=role.created_by, updated_at=role.updated_at, updated_by=role.updated_by,
     )
 
@@ -50,3 +52,30 @@ async def delete_role(role_id: UUID, session: DatabaseSession) -> SuccessRespons
 async def get_role(role_id: UUID, session: DatabaseSession) -> SuccessResponse[RoleResponse]:
     role = await RoleService(session).get_by_id(role_id)
     return SuccessResponse(message="Role retrieved successfully", data=serialize_role(role))
+
+
+@router.get("/{role_id}/activity-visibility", dependencies=[Depends(require_permission("appPermission", "view"))])
+async def get_workspace_activity_visibility(
+    role_id: UUID,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    workspace_id: UUID,
+):
+    result = await RoleService(session).workspace_activity_visibility(
+        role_id, workspace_id, current_user.id,
+    )
+    return SuccessResponse(message="Activity visibility retrieved successfully", data=result.model_dump())
+
+
+@router.put("/{role_id}/activity-visibility", dependencies=[Depends(require_permission("appPermission", "update"))])
+async def update_workspace_activity_visibility(
+    role_id: UUID,
+    payload: ActivityVisibilityUpdateRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    workspace_id: UUID,
+):
+    result = await RoleService(session).update_workspace_activity_visibility(
+        role_id, workspace_id, payload, current_user.id,
+    )
+    return SuccessResponse(message="Activity visibility updated successfully", data=result.model_dump())
