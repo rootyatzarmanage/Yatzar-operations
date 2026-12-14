@@ -222,11 +222,20 @@ export default function RecordPage<T extends StoredRecord>({
   const [moveTarget, setMoveTarget] = useState<{ record: T; move: RecordMove<T> } | null>(null);
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<"filter" | null>(null);
+  const filterPanelRef = useRef<HTMLDivElement | null>(null);
   const [filterValues, setFilterValues] = useState<Record<number, string>>({});
   const [sortState, setSortState] = useState<{ i: number; dir: "asc" | "desc" } | null>(null);
   const [displayMode, setDisplayMode] = useState<"list" | "chart" | "map">("list");
   const [relatedItems, setRelatedItems] = useState<{ title: string; items: { title: string; detail?: string }[] }[]>([]);
   const [timelineItems, setTimelineItems] = useState<{ title: string; detail?: string; date?: string }[]>([]);
+  useEffect(() => {
+    if (panel !== "filter") return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !filterPanelRef.current?.contains(event.target)) setPanel(null);
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
+  }, [panel]);
   const columnOptions = useMemo(() => columns.map((column) => ({ id: column.header, label: column.header })), [columns]);
   const columnStorageKey = `yatzar:visible-columns:${permissionMenu.toLowerCase()}:${currentWorkspace?.id ?? "all"}`;
   const { visibleColumns, saveVisibleColumns } = usePersistentVisibleColumns(columnStorageKey, columnOptions);
@@ -966,7 +975,7 @@ export default function RecordPage<T extends StoredRecord>({
               )}
               <ManageColumns columns={columnOptions} visibleColumns={visibleColumns} onSave={saveVisibleColumns} />
               {panel === "filter" && (
-                <div role="dialog" aria-label="Record filters" className="absolute end-0 top-12 z-[1000] w-64 space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">
+                <div ref={filterPanelRef} role="dialog" aria-label="Record filters" className="absolute end-0 top-12 z-[1000] w-64 space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">
                   {filters.map((f, i) => {
                     const options: NonNullable<FilterDef<T>["options"]> = f.options ?? [...new Set(records.map(f.get).filter(Boolean))].map((value) => ({ value, label: value }));
                     return (
@@ -986,6 +995,7 @@ export default function RecordPage<T extends StoredRecord>({
                             onChange={(ids) => { setFilterValues((current) => ({ ...current, [i]: JSON.stringify(ids) })); setPage(1); }}
                             multiple
                             showCheckboxes
+                            showSelectAll
                             label={f.label.toLowerCase()}
                           />
                         ) : (

@@ -48,14 +48,28 @@ class TagService:
         normalized_name = self.normalize_name(name)
         if not normalized_name:
             raise AppException("Tag name cannot be empty.", 400)
-        color = await self._ensure_unique_color(request.color, request.workspace_id)
-
-        existing_tags = await self.repository.session.scalars(select(Tag).where(
+        existing_tags = list(await self.repository.session.scalars(select(Tag).where(
             Tag.workspace_id == request.workspace_id,
-            Tag.deleted_at.is_(None),
-        ))
-        if any(self.normalize_name(tag.name) == normalized_name for tag in existing_tags):
+        )))
+        same_name = next(
+            (tag for tag in existing_tags if self.normalize_name(tag.name) == normalized_name),
+            None,
+        )
+        if same_name and same_name.deleted_at is None:
             raise AppException("Tag name already exists.", 409)
+
+        color = await self._ensure_unique_color(request.color, request.workspace_id)
+        if same_name:
+            # Tags are soft-deleted and their name remains unique per workspace.
+            # Reuse the row so existing CRM records keep their tag relationship.
+            return await self.repository.update_tag(same_name, {
+                "name": name,
+                "color": color,
+                "status": request.status,
+                "deleted_at": None,
+                "deleted_by": None,
+                "created_by": user_id,
+            })
 
         return await self.repository.create_tag(
             name=name,

@@ -179,7 +179,7 @@ export default function App() {
             <Route path="/others" element={<PermissionRoute menu="Teams"><Others /></PermissionRoute>} />
             <Route path="/control-panel" element={<PermissionRoute menu="Teams" role="Super Admin"><ControlPanel /></PermissionRoute>} />
             <Route path="/announcements" element={<PermissionRoute menu="Teams" role="Super Admin"><Announcements /></PermissionRoute>} />
-            <Route path="/activity-logs" element={<PermissionRoute menu="Teams" role="Super Admin"><ActivityLogs /></PermissionRoute>} />
+            <Route path="/activity-logs" element={<PermissionRoute menu="Activity Logs"><ActivityLogs /></PermissionRoute>} />
             <Route path="/notifications" element={<Notifications />} />
             <Route path="/calendar-overview" element={<GlobalCalendar />} />
 

@@ -19,6 +19,7 @@ from yo.models.control_panel import (
 from yo.models.activity_notification_recipient import ActivityNotificationRecipient
 from yo.models.audit_log import AuditLog
 from yo.models.task import Task
+from yo.services.role import RoleService
 from yo.schemas.requests.control_panel import EmailNotificationSettingsRequest
 from yo.schemas.requests.activity_workflow import ActivityMailSettingsRequest, ActivityNotificationRecipientsRequest
 from yo.schemas.responses.activity_workflow import ActivityMailSettingsResponse, ActivityMailSettingResponse, TaskMailSettingResponse, ActivityNotificationRecipientsResponse, ActivityRecipientListsResponse
@@ -170,7 +171,7 @@ async def list_activity_logs(
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=25, ge=1, le=100),
 ):
-    require_super_admin(current_user)
+    await RoleService(session).check_permission(current_user, "activityLogs", "view")
     query = select(AuditLog)
     count_query = select(func.count(AuditLog.id))
     if search and search.strip():
