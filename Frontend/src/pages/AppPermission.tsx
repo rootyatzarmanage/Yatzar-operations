@@ -77,6 +77,7 @@ const knownMenuItems: MenuItem[] = [
   { name: "Teams", icon: UsersIcon },
   { name: "App Permission", icon: ShieldIcon },
   { name: "Workspace", icon: WorkspaceIcon },
+  { name: "Activity Logs", icon: AnalyticsIcon },
   { name: "Analytics", icon: AnalyticsIcon },
   { name: "Contacts", icon: ContactsIcon },
   { name: "Tags", icon: GridIcon },

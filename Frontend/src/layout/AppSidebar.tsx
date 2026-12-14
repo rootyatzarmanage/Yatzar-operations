@@ -43,6 +43,7 @@ function permissionMenuForPath(path: string): string | null {
     "/others": "Teams",
     "/app-permission": "App Permission",
     "/workspace": "Workspace",
+    "/activity-logs": "Activity Logs",
     "/contacts": "Contacts",
     "/tags": "Tags",
     "/leads": "Leads",
@@ -211,7 +212,6 @@ const AppSidebar: React.FC = () => {
         }
         if (!activeWorkspace && item.path === "/control-panel" && user?.role !== "Super Admin") return false;
         if (!activeWorkspace && item.path === "/announcements" && user?.role !== "Super Admin") return false;
-        if (!activeWorkspace && item.path === "/activity-logs" && user?.role !== "Super Admin") return false;
         return item.subItems
           ? item.subItems.length > 0
           : !item.path || canViewPath(user, item.path);
