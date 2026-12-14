@@ -1,23 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { MapPinned, Search, X } from "lucide-react";
 
-export type AddressParts = { building: string; street: string; city: string; state: string; country: string; postalCode: string; latitude: string; longitude: string };
 type Point = { lat: number; lon: number };
 type SearchResult = Point & { display_name: string };
-type Props = { address: string; point: Point | null; onAddressChange: (parts: AddressParts) => void; onPointChange?: (point: Point) => void };
-
-const parseAddress = (address: Record<string, string | undefined>, point: Point): AddressParts => ({
-  building: [address.house_number, address.building].filter(Boolean).join(" "),
-  street: address.road ?? address.pedestrian ?? address.residential ?? address.footway ?? "",
-  city: address.city ?? address.town ?? address.village ?? address.municipality ?? address.suburb ?? "",
-  state: address.state ?? address.state_district ?? "",
-  country: address.country ?? "",
-  postalCode: address.postcode ?? "",
-  latitude: String(point.lat),
-  longitude: String(point.lon),
-});
+type Props = { address: string; point: Point | null; onPointChange?: (point: Point) => void };
 
 function MapCanvas({ point, onPick, className }: { point: Point | null; onPick: (point: Point) => void; className: string }) {
   const [node, setNode] = useState<HTMLDivElement | null>(null);
@@ -42,7 +30,13 @@ function MapCanvas({ point, onPick, className }: { point: Point | null; onPick: 
   }, [node]);
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !point) return;
+    if (!map) return;
+    if (!point) {
+      markerRef.current?.remove();
+      markerRef.current = null;
+      map.setView([20.5937, 78.9629], 5);
+      return;
+    }
     const position = L.latLng(point.lat, point.lon);
     map.setView(position, Math.max(map.getZoom(), 14));
     if (!markerRef.current) markerRef.current = L.marker(position, { draggable: true }).addTo(map);
@@ -52,44 +46,15 @@ function MapCanvas({ point, onPick, className }: { point: Point | null; onPick: 
   return <div ref={setNode} className={className} />;
 }
 
-export default function AddressMapPicker({ address, point, onAddressChange, onPointChange }: Props) {
+export default function AddressMapPicker({ address, point, onPointChange }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [previewPoint, setPreviewPoint] = useState<Point | null>(point);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState("");
-  const skipGeocodeFor = useRef("");
   const pointChangeRef = useRef(onPointChange);
   pointChangeRef.current = onPointChange;
-  const reverseGeocode = useCallback(async (next: Point) => {
-    try {
-      const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&lat=${next.lat}&lon=${next.lon}`);
-      if (!response.ok) throw new Error("Unable to look up this location.");
-      const result = await response.json() as { address?: Record<string, string | undefined> };
-      const parts = parseAddress(result.address ?? {}, next);
-      const composed = [parts.building, parts.street, parts.city, parts.state, parts.country, parts.postalCode].filter(Boolean).join(", ");
-      skipGeocodeFor.current = composed;
-      onAddressChange(parts);
-      setQuery(composed);
-      setError("");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to look up this location."); }
-  }, [onAddressChange]);
-
-  useEffect(() => {
-    const clean = address.trim();
-    if (clean.length < 5 || clean === skipGeocodeFor.current) return;
-    let active = true;
-    const timer = window.setTimeout(async () => {
-      try {
-        const response = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&q=${encodeURIComponent(clean)}`);
-        if (!response.ok || !active) return;
-        const found: Array<{ lat: string; lon: string }> = await response.json();
-        if (active && found[0]) pointChangeRef.current?.({ lat: Number(found[0].lat), lon: Number(found[0].lon) });
-      } catch { /* Keep typed address available when lookup is offline. */ }
-    }, 1200);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [address]);
 
   const searchLocation = async () => {
     const searchText = query.trim();
@@ -107,12 +72,12 @@ export default function AddressMapPicker({ address, point, onAddressChange, onPo
     finally { setSearching(false); }
   };
 
-  const choosePoint = (next: Point) => { setPreviewPoint(next); void reverseGeocode(next); };
+  const choosePoint = (next: Point) => { setPreviewPoint(next); pointChangeRef.current?.(next); };
   return <>
     <div className="mt-4 rounded-xl border border-gray-200 p-3 dark:border-gray-800">
       <div className="mb-2 flex items-center justify-between gap-3"><p className="text-sm font-medium text-gray-700 dark:text-gray-300">Map preview</p><button type="button" onClick={() => { setOpen(true); setQuery(address); setPreviewPoint(point); }} className="inline-flex h-9 items-center gap-2 rounded-lg border border-gray-200 px-3 text-sm font-medium text-[#00a6f4] hover:bg-[#eaf8ff] dark:border-gray-700 dark:hover:bg-white/5"><MapPinned size={15}/>Locate on map</button></div>
       <MapCanvas point={point} onPick={choosePoint} className="h-52 overflow-hidden rounded-lg" />
-      <p className="mt-2 text-xs text-gray-500">Type the mailing address above to preview it, or locate and select a point on the map. © OpenStreetMap contributors</p>
+      <p className="mt-2 text-xs text-gray-500">The map uses latitude and longitude only. Select a point or enter coordinates; address fields stay manual. © OpenStreetMap contributors</p>
     </div>
     {open && <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-gray-900/55 p-3 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="address-map-title">
       <section className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl dark:bg-gray-dark">
