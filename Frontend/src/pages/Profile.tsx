@@ -14,6 +14,10 @@ import {
   type EmployeeRecord,
 } from "@/api/employees";
 import { listCountries, listDistricts, listStates } from "@/api/locations";
+import {
+  EducationField,
+  type EducationEntry,
+} from "@/components/teams/EducationField";
 import { FieldControl } from "@/components/teams/EmployeeFormControls";
 import {
   employeeFieldGroups,
@@ -48,7 +52,7 @@ const HIDDEN_DOCUMENT_FIELDS = new Set([
   "offer_letter_file",
   "remarks",
 ]);
-const FRONTEND_ONLY_PROFILE_FIELDS = new Set(["bank_branch"]);
+const FRONTEND_ONLY_PROFILE_FIELDS = new Set(["bank_branch", "experience"]);
 const PERMANENT_ADDRESS_FIELDS = [
   "permanent_address_line1",
   "permanent_address_line2",
@@ -113,9 +117,13 @@ const profileFieldGroups: FieldGroup[] = employeeFieldGroups
     if (group.label === "Documents / Other") {
       return {
         ...group,
-        fields: group.fields.filter(
-          (field) => !HIDDEN_DOCUMENT_FIELDS.has(field.name),
-        ),
+        fields: group.fields
+          .filter((field) => !HIDDEN_DOCUMENT_FIELDS.has(field.name))
+          .map((field) =>
+            field.name === "experience"
+              ? { ...field, label: "Education", type: "education" }
+              : field,
+          ),
       };
     }
     return group;
@@ -141,6 +149,40 @@ function saveStoredBankBranch(userId: string | undefined, value: string) {
   try {
     if (value.trim()) window.localStorage.setItem(key, value.trim());
     else window.localStorage.removeItem(key);
+  } catch {
+    // Ignore storage quota or private browsing errors.
+  }
+}
+
+function getEducationStorageKey(userId?: string) {
+  return userId ? `yo_profile_education:${userId}` : "";
+}
+
+function loadStoredEducation(userId?: string): EducationEntry[] {
+  const key = getEducationStorageKey(userId);
+  if (!key) return [];
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredEducation(
+  userId: string | undefined,
+  entries: EducationEntry[],
+) {
+  const key = getEducationStorageKey(userId);
+  if (!key) return;
+  try {
+    if (entries.length) {
+      window.localStorage.setItem(key, JSON.stringify(entries));
+    } else {
+      window.localStorage.removeItem(key);
+    }
   } catch {
     // Ignore storage quota or private browsing errors.
   }
@@ -201,6 +243,7 @@ export default function Profile() {
     photo: user?.photo ?? "",
   });
   const [employeeRecord, setEmployeeRecord] = useState<EmployeeRecord | null>(null);
+  const [educationEntries, setEducationEntries] = useState<EducationEntry[]>([]);
   const [isDifferentAddress, setIsDifferentAddress] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<Record<string, File>>({});
   const [selectedFilePreviewUrls, setSelectedFilePreviewUrls] = useState<
@@ -380,6 +423,7 @@ export default function Profile() {
             null);
 
         setEmployeeRecord(matchedEmployee);
+        setEducationEntries(loadStoredEducation(user?.id));
 
         if (matchedEmployee) {
           const employeeValues = employeeRecordToProfileValues(matchedEmployee);
@@ -607,6 +651,9 @@ export default function Profile() {
       if (sectionFieldNames.has("bank_branch")) {
         saveStoredBankBranch(user?.id, formValues.bank_branch ?? "");
       }
+      if (sectionFieldNames.has("experience")) {
+        saveStoredEducation(user?.id, educationEntries);
+      }
       if (employeeRecord && canUpdateTeams) {
         const payload: Record<string, unknown> = {};
         for (const fieldName of sectionFieldNames) {
@@ -704,6 +751,23 @@ export default function Profile() {
           }
           setSectionNoticeKey(group.label);
           setSectionNoticeText("Bank branch saved.");
+          return;
+        }
+        if (group.label === "Documents / Other") {
+          const hasServerDocChanges =
+            Boolean(selectedFiles.id_proof_file) ||
+            ["id_proof_file", "skills", "qualifications"].some(
+              (key) =>
+                (formValues[key] ?? "").trim() !==
+                String(employeeRecord?.[key] ?? "").trim(),
+            );
+          if (hasServerDocChanges) {
+            throw new Error(
+              "You do not have permission to update document fields.",
+            );
+          }
+          setSectionNoticeKey(group.label);
+          setSectionNoticeText("Education saved.");
           return;
         }
         if (!canSaveViaProfileEndpoint) {
@@ -1150,6 +1214,20 @@ export default function Profile() {
                       </h4>
                     )}
                     {group.fields.map((field) => {
+                      if (field.type === "education") {
+                        return (
+                          <div key={field.name} className="md:col-span-2">
+                            <EducationField
+                              entries={educationEntries}
+                              onChange={(nextEntries) => {
+                                setEducationEntries(nextEntries);
+                                saveStoredEducation(user?.id, nextEntries);
+                                setSectionNoticeText("");
+                              }}
+                            />
+                          </div>
+                        );
+                      }
                       const isReadOnly = READ_ONLY_PROFILE_FIELDS.includes(
                         field.name,
                       );
