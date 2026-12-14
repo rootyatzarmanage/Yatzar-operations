@@ -1,6 +1,7 @@
 import re
+from datetime import date
 
-from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 
 class ProfileUpdateRequest(BaseModel):
@@ -23,6 +24,67 @@ class ProfileUpdateRequest(BaseModel):
     state: str
     district: str
     pincode: str
+
+
+class EmployeeProfileUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    date_of_birth: date | None = None
+    gender: str | None = Field(default=None, max_length=20)
+    blood_group: str | None = Field(default=None, max_length=10)
+    marital_status: str | None = Field(default=None, max_length=30)
+    mobile_number: str | None = Field(default=None, max_length=30)
+    alternate_phone: str | None = Field(default=None, max_length=30)
+    email: EmailStr | None = Field(default=None, max_length=255)
+    emergency_contact_name: str | None = Field(default=None, max_length=150)
+    emergency_contact_number: str | None = Field(default=None, max_length=30)
+    address_line1: str | None = Field(default=None, max_length=255)
+    address_line2: str | None = Field(default=None, max_length=255)
+    country: str | None = Field(default=None, max_length=100)
+    state: str | None = Field(default=None, max_length=100)
+    district: str | None = Field(default=None, max_length=100)
+    pincode: str | None = Field(default=None, max_length=20)
+    permanent_address_line1: str | None = Field(default=None, max_length=255)
+    permanent_address_line2: str | None = Field(default=None, max_length=255)
+    permanent_country: str | None = Field(default=None, max_length=100)
+    permanent_state: str | None = Field(default=None, max_length=100)
+    permanent_district: str | None = Field(default=None, max_length=100)
+    permanent_pincode: str | None = Field(default=None, max_length=20)
+    aadhar_number: str | None = Field(default=None, max_length=30)
+    pan_number: str | None = Field(default=None, max_length=20)
+    uan_number: str | None = Field(default=None, max_length=30)
+    bank_name: str | None = Field(default=None, max_length=150)
+    account_number: str | None = Field(default=None, max_length=50)
+    ifsc_code: str | None = Field(default=None, max_length=20)
+    experience: str | None = Field(default=None, max_length=100)
+    skills: str | None = None
+    qualifications: str | None = None
+
+    @field_validator(
+        "gender", "blood_group", "marital_status", "mobile_number", "alternate_phone",
+        "emergency_contact_name", "emergency_contact_number", "address_line1",
+        "address_line2", "country", "state", "district", "pincode",
+        "permanent_address_line1", "permanent_address_line2", "permanent_country",
+        "permanent_state", "permanent_district", "permanent_pincode",
+        "aadhar_number", "pan_number", "uan_number", "bank_name", "account_number",
+        "ifsc_code", "experience", "skills", "qualifications",
+        mode="before",
+    )
+    @classmethod
+    def strip_profile_values(cls, value: str | None) -> str | None:
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def validate_required_values(self):
+        required_fields = {
+            "date_of_birth", "gender", "mobile_number", "email", "address_line1",
+            "country", "state", "district", "pincode",
+        }
+        for field_name in required_fields & self.model_fields_set:
+            value = getattr(self, field_name)
+            if value is None or (isinstance(value, str) and not value):
+                raise ValueError(f"{field_name} cannot be blank.")
+        return self
 
 
 class ChangePasswordRequest(BaseModel):

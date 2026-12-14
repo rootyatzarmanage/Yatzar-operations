@@ -32,6 +32,16 @@ class EmployeeRepository:
         )
         return result.unique().scalar_one_or_none()
 
+    async def get_active_employee_for_user(self, user_id: UUID) -> Employee | None:
+        result = await self.session.execute(
+            self._employee_query().where(
+                Employee.user_id == user_id,
+                Employee.status == 1,
+                Employee.deleted_at.is_(None),
+            )
+        )
+        return result.unique().scalar_one_or_none()
+
     async def get_workspaces_by_ids(
         self,
         workspace_ids: list[UUID],

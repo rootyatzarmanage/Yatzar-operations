@@ -203,6 +203,11 @@ to be changed before delivery.
 | POST   | `/api/v1/auth/login`              | Sign in with a username/email and password |
 | GET    | `/api/v1/auth/me`                 | Get the current signed-in user |
 | POST   | `/api/v1/auth/logout`             | Clear the signed-in session |
+| GET    | `/api/v1/profile/employee`        | Get the signed-in employee's own profile |
+| PUT    | `/api/v1/profile/employee`        | Update allowed personal profile fields |
+| POST   | `/api/v1/profile/employee/photo`  | Upload the signed-in employee's profile photo |
+| POST   | `/api/v1/profile/employee/files/id-proof` | Upload the signed-in employee's ID proof |
+| POST   | `/api/v1/profile/employee/change-password` | Change the signed-in employee's password |
 | POST   | `/api/v1/employees`               | Create a Teams employee |
 | GET    | `/api/v1/employees`               | List active employees   |
 | GET    | `/api/v1/employees/{employee_id}` | Get an employee         |
@@ -212,6 +217,12 @@ to be changed before delivery.
 | POST   | `/api/v1/roles`                   | Create a role           |
 | PUT    | `/api/v1/roles/{role_id}`         | Update role permissions |
 | DELETE | `/api/v1/roles/{role_id}`         | Soft-delete a role      |
+
+Employee profile routes are scoped to the authenticated user's active employee
+record. They reject Super Admin and non-employee accounts, and do not accept
+changes to employee codes, employment details, workspace assignments, or login
+access. Existing generic `/api/v1/profile` routes remain available for the
+separate Admin/Super Admin profile flow.
 
 Example request:
 

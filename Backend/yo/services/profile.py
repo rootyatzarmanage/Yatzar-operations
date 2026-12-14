@@ -3,10 +3,16 @@ from starlette.concurrency import run_in_threadpool
 
 from yo.core.exceptions import AppException
 from yo.core.security import hash_password, verify_password
+from yo.models.employee import Employee
 from yo.models.user import User
+from yo.repositories.employee import EmployeeRepository
 from yo.repositories.user import UserRepository
-from yo.schemas.requests.profile import ChangePasswordRequest, ProfileUpdateRequest
-from yo.schemas.responses.profile import ProfileResponse
+from yo.schemas.requests.profile import (
+    ChangePasswordRequest,
+    EmployeeProfileUpdateRequest,
+    ProfileUpdateRequest,
+)
+from yo.schemas.responses.profile import EmployeeProfileResponse, ProfileResponse
 
 
 class ProfileService:
@@ -76,3 +82,34 @@ class ProfileService:
         except IntegrityError as exc:
             raise AppException("That email address is already in use.", 409) from exc
         return self.get_profile(user)
+
+
+class EmployeeProfileService:
+    def __init__(self, repository: EmployeeRepository):
+        self.repository = repository
+
+    async def get_employee(self, user: User) -> Employee:
+        employee = await self.repository.get_active_employee_for_user(user.id)
+        if employee is None:
+            raise AppException("An active employee profile is required.", 403)
+        role_name = (
+            employee.user.role.name.strip().casefold()
+            if employee.user is not None and employee.user.role is not None
+            else ""
+        )
+        if role_name == "super admin":
+            raise AppException("Employee profile access is not available for Super Admin.", 403)
+        return employee
+
+    async def get_profile(self, user: User) -> EmployeeProfileResponse:
+        employee = await self.get_employee(user)
+        return EmployeeProfileResponse.model_validate(employee)
+
+    async def update_profile(
+        self, user: User, request: EmployeeProfileUpdateRequest,
+    ) -> EmployeeProfileResponse:
+        employee = await self.get_employee(user)
+        values = request.model_dump(exclude_unset=True)
+        values["updated_by"] = user.id
+        employee = await self.repository.update_employee(employee, values)
+        return EmployeeProfileResponse.model_validate(employee)

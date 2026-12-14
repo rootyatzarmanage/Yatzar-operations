@@ -2,17 +2,20 @@
 
 import PageMeta from "@/components/common/PageMeta";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
-import { hasPermission, useAuth } from "@/context/AuthContext";
+import { useAuth } from "@/context/AuthContext";
 import { ApiValidationError, request } from "@/api/client";
 import { getStorageFileUrl } from "@/api/storage";
-import { getProfile, updateProfile, uploadProfilePhoto } from "@/api/profile";
 import {
-  getEmployee,
-  listEmployees,
-  updateEmployee,
-  uploadEmployeeFile,
-  type EmployeeRecord,
-} from "@/api/employees";
+  changeEmployeeProfilePassword,
+  getEmployeeProfile,
+  getProfile,
+  updateEmployeeProfile,
+  updateProfile,
+  uploadEmployeeProfileFile,
+  uploadEmployeeProfilePhoto,
+  uploadProfilePhoto,
+  type EmployeeProfile,
+} from "@/api/profile";
 import { listCountries, listDistricts, listStates } from "@/api/locations";
 import { FieldControl } from "@/components/teams/EmployeeFormControls";
 import {
@@ -49,6 +52,7 @@ const HIDDEN_DOCUMENT_FIELDS = new Set([
   "remarks",
 ]);
 const FRONTEND_ONLY_PROFILE_FIELDS = new Set(["bank_branch"]);
+const PROFILE_FILE_FIELDS = new Set(["photo", "id_proof_file"]);
 const PERMANENT_ADDRESS_FIELDS = [
   "permanent_address_line1",
   "permanent_address_line2",
@@ -155,7 +159,7 @@ function getProfilePhotoUrl(photo: string | null | undefined) {
   return getStorageFileUrl(photo);
 }
 
-function employeeRecordToProfileValues(employee: EmployeeRecord): TeamFormValues {
+function employeeRecordToProfileValues(employee: EmployeeProfile): TeamFormValues {
   const values: TeamFormValues = {};
   for (const group of profileFieldGroups) {
     for (const field of group.fields) {
@@ -172,8 +176,6 @@ function employeeRecordToProfileValues(employee: EmployeeRecord): TeamFormValues
 export default function Profile() {
   const { user, refreshUser } = useAuth();
   const isAdmin = user?.role === "Super Admin" || user?.role === "Admin";
-  const canViewTeams = hasPermission(user, "Teams", "view");
-  const canUpdateTeams = hasPermission(user, "Teams", "update");
   const photoInputRef = useRef<HTMLInputElement>(null);
   const saveLock = useRef(false);
 
@@ -200,7 +202,7 @@ export default function Profile() {
     pincode: "",
     photo: user?.photo ?? "",
   });
-  const [employeeRecord, setEmployeeRecord] = useState<EmployeeRecord | null>(null);
+  const [employeeRecord, setEmployeeRecord] = useState<EmployeeProfile | null>(null);
   const [isDifferentAddress, setIsDifferentAddress] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<Record<string, File>>({});
   const [selectedFilePreviewUrls, setSelectedFilePreviewUrls] = useState<
@@ -346,38 +348,24 @@ export default function Profile() {
       setProfileLoading(true);
       setProfileError("");
       try {
-        const [profile, employees] = await Promise.all([
-          getProfile(),
-          !isAdmin && canViewTeams
-            ? listEmployees().catch(() => [])
-            : Promise.resolve([]),
+        const [profile, matchedEmployee] = await Promise.all([
+          isAdmin ? getProfile() : Promise.resolve(null),
+          isAdmin ? Promise.resolve(null) : getEmployeeProfile(),
         ]);
         if (!active) return;
 
-        const profileName = splitName(profile.name);
-        setAdminForm({
-          ...profileName,
-          email: profile.email,
-          mobile: profile.mobile,
-          country: profile.country || "India",
-          state: profile.state || "Tamil Nadu",
-          district: profile.district || "Coimbatore",
-          pincode: profile.pincode,
-        });
-
-        const matchedEmployee = isAdmin
-          ? null
-          : (employees.find((item) => item.user_id && item.user_id === user?.id) ??
-            employees.find(
-              (item) =>
-                (item.login_email &&
-                  user?.email &&
-                  item.login_email.toLowerCase() === user.email.toLowerCase()) ||
-                (item.username &&
-                  user?.username &&
-                  item.username.toLowerCase() === user.username.toLowerCase()),
-            ) ??
-            null);
+        if (profile) {
+          const profileName = splitName(profile.name);
+          setAdminForm({
+            ...profileName,
+            email: profile.email,
+            mobile: profile.mobile,
+            country: profile.country || "India",
+            state: profile.state || "Tamil Nadu",
+            district: profile.district || "Coimbatore",
+            pincode: profile.pincode,
+          });
+        }
 
         setEmployeeRecord(matchedEmployee);
 
@@ -389,16 +377,18 @@ export default function Profile() {
               employeeValues.bank_branch || loadStoredBankBranch(user?.id),
             employee_code: matchedEmployee.employee_code || "",
             employee_name:
-              matchedEmployee.employee_name || profile.name || name,
-            email: employeeValues.email || profile.email || "",
-            mobile_number: employeeValues.mobile_number || profile.mobile || "",
-            country: employeeValues.country || profile.country || "India",
-            state: employeeValues.state || profile.state || "Tamil Nadu",
-            district: employeeValues.district || profile.district || "Coimbatore",
-            pincode: employeeValues.pincode || profile.pincode || "",
+              matchedEmployee.employee_name || profile?.name || name,
+            email: employeeValues.email || profile?.email || "",
+            mobile_number:
+              employeeValues.mobile_number || profile?.mobile || "",
+            country: employeeValues.country || profile?.country || "India",
+            state: employeeValues.state || profile?.state || "Tamil Nadu",
+            district:
+              employeeValues.district || profile?.district || "Coimbatore",
+            pincode: employeeValues.pincode || profile?.pincode || "",
             photo:
               employeeValues.photo ||
-              profile.profile_image ||
+              profile?.profile_image ||
               user?.photo ||
               "",
           });
@@ -408,14 +398,14 @@ export default function Profile() {
             ...current,
             bank_branch: loadStoredBankBranch(user?.id),
             employee_code: "",
-            employee_name: profile.name || name,
-            email: profile.email || "",
-            mobile_number: profile.mobile || "",
-            country: profile.country || "India",
-            state: profile.state || "Tamil Nadu",
-            district: profile.district || "Coimbatore",
-            pincode: profile.pincode || "",
-            photo: profile.profile_image || user?.photo || "",
+            employee_name: profile?.name || name,
+            email: profile?.email || "",
+            mobile_number: profile?.mobile || "",
+            country: profile?.country || "India",
+            state: profile?.state || "Tamil Nadu",
+            district: profile?.district || "Coimbatore",
+            pincode: profile?.pincode || "",
+            photo: profile?.profile_image || user?.photo || "",
           }));
           setIsDifferentAddress(false);
         }
@@ -436,7 +426,7 @@ export default function Profile() {
     return () => {
       active = false;
     };
-  }, [canViewTeams, isAdmin, name, user?.email, user?.id, user?.photo, user?.username]);
+  }, [isAdmin, name, user?.email, user?.id, user?.photo, user?.username]);
 
   const updateAdminField = (field: keyof AdminProfileForm, value: string) => {
     setAdminForm((current) => ({ ...current, [field]: value }));
@@ -607,139 +597,72 @@ export default function Profile() {
       if (sectionFieldNames.has("bank_branch")) {
         saveStoredBankBranch(user?.id, formValues.bank_branch ?? "");
       }
-      if (employeeRecord && canUpdateTeams) {
-        const payload: Record<string, unknown> = {};
-        for (const fieldName of sectionFieldNames) {
-          if (selectedFiles[fieldName] || FRONTEND_ONLY_PROFILE_FIELDS.has(fieldName)) {
-            continue;
-          }
-          const rawValue = formValues[fieldName] ?? "";
-          const trimmed = rawValue.trim();
-          if (!trimmed) {
-            if (!REQUIRED_EMPLOYEE_UPDATE_FIELDS.has(fieldName)) {
-              payload[fieldName] = null;
-            }
-          } else {
-            payload[fieldName] = trimmed;
-          }
-        }
-
-        if (group.label === "Address") {
-          if (isDifferentAddress) {
-            for (const fieldName of PERMANENT_ADDRESS_FIELDS) {
-              const trimmed = (formValues[fieldName] ?? "").trim();
-              payload[fieldName] = trimmed || null;
-            }
-          } else {
-            for (const fieldName of PERMANENT_ADDRESS_FIELDS) {
-              payload[fieldName] = null;
-            }
-          }
-        }
-
-        if (Object.keys(payload).length > 0) {
-          await updateEmployee(employeeRecord.id, payload);
-        }
-
-        if (sectionFieldNames.has("photo") && selectedFiles.photo) {
-          await uploadProfilePhoto(selectedFiles.photo);
-          setPhotoLoadFailed(false);
-        }
-
-        for (const fieldName of sectionFieldNames) {
-          if (fieldName === "photo" || !selectedFiles[fieldName]) continue;
-          const fileType =
-            fieldName === "resume_file"
-              ? "resume"
-              : fieldName === "offer_letter_file"
-                ? "offerletter"
-                : "id-proof";
-          await uploadEmployeeFile(
-            employeeRecord.id,
-            fileType,
-            selectedFiles[fieldName],
-          );
-        }
-
-        const refreshed = await getEmployee(employeeRecord.id);
-        setEmployeeRecord(refreshed);
-        setFormValues({
-          ...employeeRecordToProfileValues(refreshed),
-          bank_branch:
-            String(refreshed.bank_branch ?? "") ||
-            formValues.bank_branch ||
-            loadStoredBankBranch(user?.id),
-        });
-        setIsDifferentAddress(Boolean(refreshed.permanent_address_line1));
-        clearSectionFiles(sectionFieldNames);
-        await refreshUser();
-      } else {
-        if (sectionFieldNames.has("photo") && selectedFiles.photo) {
-          await uploadProfilePhoto(selectedFiles.photo);
-          setPhotoLoadFailed(false);
-          clearSectionFiles(new Set(["photo"]));
-          await refreshUser();
-        }
-        const canSaveViaProfileEndpoint =
-          group.label === "Profile" ||
-          group.label === "Contact Details" ||
-          group.label === "Address";
-        if (group.label === "Statutory / Compliance") {
-          const hasServerStatutoryChanges = [
-            "aadhar_number",
-            "pan_number",
-            "uan_number",
-            "bank_name",
-            "account_number",
-            "ifsc_code",
-          ].some(
-            (key) =>
-              (formValues[key] ?? "").trim() !==
-              String(employeeRecord?.[key] ?? "").trim(),
-          );
-          if (hasServerStatutoryChanges) {
-            throw new Error(
-              "You do not have permission to update statutory fields.",
-            );
-          }
-          setSectionNoticeKey(group.label);
-          setSectionNoticeText("Bank branch saved.");
-          return;
-        }
-        if (!canSaveViaProfileEndpoint) {
-          throw new Error(
-            "You do not have permission to update this section.",
-          );
-        }
-        const saved = await updateProfile({
-          name:
-            formValues.employee_name ||
-            user?.display_name ||
-            user?.employee_name ||
-            user?.username ||
-            "",
-          email: employeeRecord
-            ? user?.email || formValues.email || ""
-            : formValues.email || user?.email || "",
-          mobile: formValues.mobile_number || "",
-          country: formValues.country || "",
-          state: formValues.state || "",
-          district: formValues.district || "",
-          pincode: formValues.pincode || "",
-        });
-        setFormValues((current) => ({
-          ...current,
-          employee_name: saved.name || current.employee_name,
-          email: employeeRecord ? current.email : saved.email,
-          mobile_number: saved.mobile,
-          country: saved.country || "India",
-          state: saved.state || "Tamil Nadu",
-          district: saved.district || "Coimbatore",
-          pincode: saved.pincode,
-          photo: saved.profile_image || current.photo,
-        }));
-        await refreshUser();
+      if (!employeeRecord) {
+        throw new Error("An active employee profile is required.");
       }
+
+      const payload: Record<string, unknown> = {};
+      for (const fieldName of sectionFieldNames) {
+        if (
+          PROFILE_FILE_FIELDS.has(fieldName) ||
+          selectedFiles[fieldName] ||
+          FRONTEND_ONLY_PROFILE_FIELDS.has(fieldName)
+        ) {
+          continue;
+        }
+        const rawValue = formValues[fieldName] ?? "";
+        const trimmed = rawValue.trim();
+        if (!trimmed) {
+          if (!REQUIRED_EMPLOYEE_UPDATE_FIELDS.has(fieldName)) {
+            payload[fieldName] = null;
+          }
+        } else {
+          payload[fieldName] = trimmed;
+        }
+      }
+
+      if (group.label === "Address") {
+        if (isDifferentAddress) {
+          for (const fieldName of PERMANENT_ADDRESS_FIELDS) {
+            const trimmed = (formValues[fieldName] ?? "").trim();
+            payload[fieldName] = trimmed || null;
+          }
+        } else {
+          for (const fieldName of PERMANENT_ADDRESS_FIELDS) {
+            payload[fieldName] = null;
+          }
+        }
+      }
+
+      if (Object.keys(payload).length > 0) {
+        await updateEmployeeProfile(payload);
+      }
+
+      if (sectionFieldNames.has("photo") && selectedFiles.photo) {
+        await uploadEmployeeProfilePhoto(selectedFiles.photo);
+        setPhotoLoadFailed(false);
+      }
+
+      for (const fieldName of sectionFieldNames) {
+        if (fieldName === "photo" || !selectedFiles[fieldName]) continue;
+        if (fieldName !== "id_proof_file") {
+          throw new Error("This document cannot be uploaded from your profile.");
+        }
+        await uploadEmployeeProfileFile(selectedFiles[fieldName]);
+      }
+
+      const refreshed = await getEmployeeProfile();
+      setEmployeeRecord(refreshed);
+      setFormValues({
+        ...employeeRecordToProfileValues(refreshed),
+        bank_branch:
+          String(refreshed.bank_branch ?? "") ||
+          formValues.bank_branch ||
+          loadStoredBankBranch(user?.id),
+      });
+      setIsDifferentAddress(Boolean(refreshed.permanent_address_line1));
+      clearSectionFiles(sectionFieldNames);
+      await refreshUser();
       setSectionNoticeKey(group.label);
       setSectionNoticeText(`${group.label} saved.`);
     } catch (error) {
@@ -827,7 +750,9 @@ export default function Profile() {
     }
     setPhotoSaving(true);
     try {
-      const uploaded = await uploadProfilePhoto(file);
+      const uploaded = isAdmin
+        ? await uploadProfilePhoto(file)
+        : await uploadEmployeeProfilePhoto(file);
       setPhotoLoadFailed(false);
       setFormValues((current) => ({ ...current, photo: uploaded.photo }));
       updateFile("photo", null);
@@ -850,10 +775,14 @@ export default function Profile() {
     setPasswordError("");
     setPasswordNotice("");
     try {
-      await request<null>("/profile/change-password", {
-        method: "POST",
-        body: JSON.stringify(passwordForm),
-      });
+      if (isAdmin) {
+        await request<null>("/profile/change-password", {
+          method: "POST",
+          body: JSON.stringify(passwordForm),
+        });
+      } else {
+        await changeEmployeeProfilePassword(passwordForm);
+      }
       setPasswordNotice("Password changed successfully.");
       setPasswordForm({
         current_password: "",
