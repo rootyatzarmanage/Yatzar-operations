@@ -1,14 +1,14 @@
 import { SidebarProvider, useSidebar } from "@/context/SidebarContext";
-import { WorkspaceProvider, useWorkspace } from "@/context/WorkspaceContext";
+import { WorkspaceProvider } from "@/context/WorkspaceContext";
 import { cn } from "@/utils";
 import { Outlet } from "react-router";
+import UtilityDock from "@/components/common/UtilityDock";
 import AppHeader from "./AppHeader";
 import AppSidebar from "./AppSidebar";
 import Backdrop from "./Backdrop";
 
 const LayoutContent: React.FC = () => {
-  const { isExpanded, isHovered, isMobileOpen } = useSidebar();
-  const { currentWorkspace } = useWorkspace();
+  const { isExpanded, isMobileOpen } = useSidebar();
 
   return (
     <div className="min-h-screen xl:flex">
@@ -18,17 +18,18 @@ const LayoutContent: React.FC = () => {
       <div
         className={cn(
           "min-w-0 flex-1 transition-[margin] duration-300 ease-in-out",
-          currentWorkspace || isExpanded || isHovered
-            ? "xl:ms-72.5"
+          isExpanded || isMobileOpen
+            ? "xl:ms-[250px]"
             : "xl:ms-22.5",
           isMobileOpen ? "ms-0" : "",
         )}
       >
         <AppHeader />
-        <main className="mx-auto max-w-(--breakpoint-2xl) p-4 md:p-6">
+        <main className="mx-auto max-w-(--breakpoint-2xl) p-4 pb-18 md:p-6 md:pb-18">
           <Outlet />
         </main>
       </div>
+      <UtilityDock />
     </div>
   );
 };

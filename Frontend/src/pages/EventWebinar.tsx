@@ -1,13 +1,14 @@
 import {
   createEventWebinar,
   deleteEventWebinar,
+  getEventWebinar,
   listEventWebinars,
   updateEventWebinar,
   type EventWebinar as EventWebinarApi,
   type EventWebinarOwnerOption,
   type EventWebinarPayload,
 } from "@/api/eventWebinar";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import {
   ChevronLeft,
@@ -19,7 +20,10 @@ import {
 } from "lucide-react";
 import { getCurrentUser } from "@/api/auth";
 import { hasPermission, useAuth } from "@/context/AuthContext";
-import SearchableSelect from "@/components/common/SearchableSelect";
+import { getVisiblePageNumbers } from "@/utils/pagination";
+import { Link, useLocation, useNavigate } from "react-router";
+import { clearRecordActionSearch, recordActionSearch } from "@/utils/recordActionUrl";
+import RecordChartView, { RecordViewSwitch } from "@/components/records/RecordChartView";
 
 type EventStatus = "Planning" | "Active" | "Complete";
 
@@ -67,8 +71,7 @@ function toEventData(
     ownerId: event.campaign_owner_id ?? "",
     owner:
       owners.find((owner) => owner.id === event.campaign_owner_id)?.name ??
-      event.campaign_owner_id ??
-      "",
+      (event.campaign_owner_id ? "Unknown user" : ""),
     expectedRevenue: event.expected_revenue == null ? "" : String(event.expected_revenue),
     budgetedCost: event.budgeted_cost == null ? "" : String(event.budgeted_cost),
     actualCost: event.actual_cost == null ? "" : String(event.actual_cost),
@@ -136,6 +139,8 @@ function getStatusClass(status: EventStatus) {
 }
 
 export default function EventWebinar() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const canCreate = hasPermission(user, "Event Webinar", "create");
   const canUpdate = hasPermission(user, "Event Webinar", "update");
@@ -155,6 +160,8 @@ export default function EventWebinar() {
   const [saving, setSaving] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [currentUserId, setCurrentUserId] = useState("");
+  const [displayMode, setDisplayMode] = useState<"list" | "chart">("list");
+  const handledActionRef = useRef("");
 
   useEffect(() => {
     setEvents([]);
@@ -225,6 +232,7 @@ export default function EventWebinar() {
 
   const totalPages = Math.max(1, Math.ceil(total / entriesPerPage));
   const currentPage = Math.min(page, totalPages);
+  const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
   const visibleEvents = filteredEvents;
   const visibleIds = visibleEvents.map((event) => event.id);
   const allSelected =
@@ -281,7 +289,34 @@ export default function EventWebinar() {
     setShowForm(true);
   };
 
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const id = params.get("event_webinar_record_id");
+    const action = params.get("event_webinar_record_action");
+    if (!id || action !== "edit") {
+      if (handledActionRef.current) {
+        handledActionRef.current = "";
+        closeForm();
+      }
+      return;
+    }
+    const actionKey = `${id}:${action}`;
+    if (handledActionRef.current === actionKey) return;
+    handledActionRef.current = actionKey;
+    const cachedEvent = events.find((event) => event.id === id);
+    if (cachedEvent) {
+      openEditForm(cachedEvent);
+      return;
+    }
+    void getEventWebinar(id)
+      .then((event) => openEditForm(toEventData(event, owners)))
+      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Unable to load event."));
+  }, [events, location.search]);
+
   const closeForm = () => {
+    if (new URLSearchParams(location.search).has("event_webinar_record_id")) {
+      navigate({ pathname: location.pathname, search: clearRecordActionSearch(location.search, "event_webinar_record") }, { replace: true });
+    }
     setShowForm(false);
     setEditingId(null);
     setForm(emptyForm);
@@ -358,7 +393,7 @@ export default function EventWebinar() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-semibold text-gray-800 dark:text-white/90">
-            Event webinar
+            Event Webinar
           </h1>
         </div>
 
@@ -377,7 +412,7 @@ export default function EventWebinar() {
           <ChevronRight size={14} />
 
           <span className="text-gray-800 dark:text-white/90">
-            Event webinar
+            Event Webinar
           </span>
         </div>
       </div>
@@ -388,7 +423,7 @@ export default function EventWebinar() {
         <div className="flex flex-col gap-4 border-b border-gray-200 p-5 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
           <div>
             <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">
-              Event webinar
+              Event Webinar
             </h2>
 
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
@@ -408,7 +443,26 @@ export default function EventWebinar() {
 
         {/* SEARCH + ENTRIES */}
         <div className="flex flex-col gap-3 border-b border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 dark:border-gray-800">
-          <div className="relative w-full sm:max-w-xs">
+          <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+            Show
+            <select
+              value={entriesPerPage}
+              onChange={(e) => {
+                setEntriesPerPage(Number(e.target.value));
+                setPage(1);
+              }}
+              className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 outline-none dark:border-[#303030] dark:bg-[#1f1f1f] dark:text-gray-300"
+            >
+              {[5, 10, 25, 50].map((count) => (
+                <option key={count} value={count}>{count}</option>
+              ))}
+            </select>
+            entries
+          </label>
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-nowrap sm:items-center">
+          <RecordViewSwitch value={displayMode} onChange={(mode) => setDisplayMode(mode === "chart" ? "chart" : "list")} />
+          <div className="hidden w-3 shrink-0 sm:block" aria-hidden="true" />
+          <div className="relative w-full sm:w-64 sm:shrink-0">
             <Search
               size={16}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
@@ -425,23 +479,8 @@ export default function EventWebinar() {
               className="h-11 w-full rounded-lg border border-gray-200 bg-transparent pl-9 pr-3 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-brand-300 focus:ring-2 focus:ring-brand-500/10 dark:border-gray-800 dark:text-white/90 dark:placeholder:text-gray-500"
             />
           </div>
+          </div>
 
-          <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-            Show
-
-            <SearchableSelect
-              size="sm"
-              value={entriesPerPage}
-              onChange={(val) => {
-                setEntriesPerPage(Number(val));
-                setPage(1);
-              }}
-              options={[5, 10, 25, 50]}
-              className="h-9 w-20"
-            />
-
-            entries
-          </label>
         </div>
         {canDelete && selectedCount > 0 && (
           <div className="flex items-center justify-between border-b border-gray-200 bg-blue-50 px-5 py-3 text-sm dark:border-gray-800 dark:bg-white/5">
@@ -457,7 +496,7 @@ export default function EventWebinar() {
           </div>
         )}
         {/* TABLE */}
-        <div className="custom-scrollbar overflow-x-auto">
+        {displayMode === "chart" ? <div className="p-5"><RecordChartView rows={filteredEvents} title="Events and webinars chart" fields={[{ label: "Type", get: (item) => item.type }, { label: "Status", get: (item) => item.status }, { label: "Owner", get: (item) => item.owner }]} /></div> : <div className="custom-scrollbar overflow-x-auto">
           <table className="w-full min-w-[1200px] text-start">
             <thead className="border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/[0.02]">
               <tr>
@@ -575,15 +614,14 @@ export default function EventWebinar() {
 
                   {(canUpdate || canDelete) && <td className="px-3 py-4 sm:px-5">
                     <div className="flex items-center gap-1">
-                      {canUpdate && <button
-                        type="button"
-                        onClick={() => openEditForm(event)}
+                      {canUpdate && <Link
+                        to={{ pathname: location.pathname, search: recordActionSearch(location.search, "event_webinar_record", event.id, "edit") }}
                         title="Edit"
                         aria-label="Edit event"
-                        className="rounded-md p-1.5 text-brand-500 transition hover:bg-brand-50 dark:hover:bg-brand-500/10"
+                        className="action-icon rounded-md p-1.5"
                       >
                         <Pencil size={16} />
-                      </button>}
+                      </Link>}
 
                       {canDelete && <button
                         type="button"
@@ -600,7 +638,7 @@ export default function EventWebinar() {
               ))}
             </tbody>
           </table>
-        </div>
+        </div>}
 
         {/* EMPTY STATE */}
         {filteredEvents.length === 0 && (
@@ -621,7 +659,7 @@ export default function EventWebinar() {
             events
           </span>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={currentPage === 1}
@@ -632,14 +670,17 @@ export default function EventWebinar() {
               Previous
             </button>
 
-            {filteredEvents.length > 0 && (
+            {pageNumbers.map((pageNumber) => (
               <button
+                key={pageNumber}
                 type="button"
-                className="h-9 min-w-9 rounded-lg bg-brand-500 px-3 text-sm font-medium text-white"
+                onClick={() => setPage(pageNumber)}
+                aria-current={currentPage === pageNumber ? "page" : undefined}
+                className={`h-9 min-w-9 rounded-lg border px-3 text-sm font-medium ${currentPage === pageNumber ? "border-brand-500 bg-brand-500 text-white" : "border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"}`}
               >
-                {currentPage}
+                {pageNumber}
               </button>
-            )}
+            ))}
 
             <button
               type="button"
@@ -684,19 +725,13 @@ function EventForm({
   onCancel,
   onSave,
 }: EventFormProps) {
-  const handleSelect = (name: string, value: string) => {
-    onChange({
-      target: { name, value },
-    } as unknown as React.ChangeEvent<HTMLSelectElement>);
-  };
-
   return (
     <div className="space-y-6">
       {/* PAGE HEADER */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-semibold text-gray-800 dark:text-white/90">
-            Event webinar
+            Event Webinar
           </h1>
         </div>
 
@@ -710,7 +745,7 @@ function EventForm({
           <ChevronRight size={14} />
 
           <span className="text-gray-800 dark:text-white/90">
-            Event webinar
+            Event Webinar
           </span>
         </div>
       </div>
@@ -732,7 +767,7 @@ function EventForm({
               onClick={onCancel}
               className="h-10 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-white/[0.03]"
             >
-              Cancel
+              ← Back to table
             </button>
 
             <button
@@ -782,23 +817,21 @@ function EventForm({
                   Webinar duration
                 </label>
 
-                <SearchableSelect
+                <select
                   id="duration"
                   name="duration"
                   value={form.duration}
-                  onChange={(val) => handleSelect("duration", val)}
+                  onChange={onChange}
                   className={inputClass}
                   required
-                  placeholder="-None-"
-                  options={[
-                    { value: "", label: "-None-" },
-                    "45 minutes",
-                    "1 hour",
-                    "1.5 hours",
-                    "2 hours",
-                    "3 hours",
-                  ]}
-                />
+                >
+                  <option value="">-None-</option>
+                  <option value="45 minutes">45 minutes</option>
+                  <option value="1 hour">1 hour</option>
+                  <option value="1.5 hours">1.5 hours</option>
+                  <option value="2 hours">2 hours</option>
+                  <option value="3 hours">3 hours</option>
+                </select>
               </div>
             </div>
           </section>
@@ -819,18 +852,20 @@ function EventForm({
                   Campaign owner
                 </label>
 
-                <SearchableSelect
+                <select
                   id="owner"
                   name="owner"
                   value={form.owner}
-                  onChange={(val) => handleSelect("owner", val)}
+                  onChange={onChange}
                   className={inputClass}
-                  placeholder="Select campaign owner"
-                  options={[
-                    { value: "", label: "Select campaign owner" },
-                    ...owners.map((owner) => ({ value: owner.id, label: owner.name })),
-                  ]}
-                />
+                >
+                  <option value="">Select campaign owner</option>
+                  {owners.map((owner) => (
+                    <option key={owner.id} value={owner.id}>
+                      {owner.name}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               {/* TYPE */}
@@ -842,15 +877,18 @@ function EventForm({
                   Type
                 </label>
 
-                <SearchableSelect
+                <select
                   id="type"
                   name="type"
                   value={form.type}
-                  onChange={(val) => handleSelect("type", val)}
+                  onChange={onChange}
                   className={inputClass}
                   required
-                  options={["Webinar", "Event", "Workshop"]}
-                />
+                >
+                  <option value="Webinar">Webinar</option>
+                  <option value="Event">Event</option>
+                  <option value="Workshop">Workshop</option>
+                </select>
               </div>
 
               {/* CAMPAIGN NAME */}
@@ -882,20 +920,18 @@ function EventForm({
                   Status
                 </label>
 
-                <SearchableSelect
+                <select
                   id="status"
                   name="status"
                   value={form.status}
-                  onChange={(val) => handleSelect("status", val)}
+                  onChange={onChange}
                   className={inputClass}
-                  placeholder="-None-"
-                  options={[
-                    { value: "", label: "-None-" },
-                    "Planning",
-                    "Active",
-                    "Complete",
-                  ]}
-                />
+                >
+                  <option value="">-None-</option>
+                  <option value="Planning">Planning</option>
+                  <option value="Active">Active</option>
+                  <option value="Complete">Complete</option>
+                </select>
               </div>
 
               {/* EXPECTED REVENUE */}

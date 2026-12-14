@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yo.models.event_webinar import EventWebinar
 from yo.models.user import User
 from yo.repositories.workspace import WorkspaceRepository
+from yo.core.search import ilike_pattern
 
 
 class EventWebinarRepository:
@@ -36,15 +37,15 @@ class EventWebinarRepository:
             WorkspaceRepository.scope_condition(EventWebinar.workspace_id, user_id, self.workspace_id),
         ]
 
-        if search and search.strip():
-            term = f"%{search.strip()}%"
+        term = ilike_pattern(search)
+        if term:
             conditions.append(
                 or_(
-                    EventWebinar.campaign_name.ilike(term),
-                    EventWebinar.type.ilike(term),
-                    EventWebinar.status.ilike(term),
-                    EventWebinar.duration.ilike(term),
-                    EventWebinar.description.ilike(term),
+                    EventWebinar.campaign_name.ilike(term, escape="\\"),
+                    EventWebinar.type.ilike(term, escape="\\"),
+                    EventWebinar.status.ilike(term, escape="\\"),
+                    EventWebinar.duration.ilike(term, escape="\\"),
+                    EventWebinar.description.ilike(term, escape="\\"),
                 )
             )
 

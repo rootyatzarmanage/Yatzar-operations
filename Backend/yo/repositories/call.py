@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy import String, cast, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yo.repositories.workspace import WorkspaceRepository
@@ -9,19 +9,13 @@ from yo.repositories.workspace import WorkspaceRepository
 from yo.models.call import Call
 from yo.models.contact import Contact
 from yo.repositories.contact import ContactRepository
+from yo.core.search import ilike_pattern
 
 
 class CallRepository:
     def __init__(self, session: AsyncSession, workspace_id: uuid.UUID | None):
         self.session = session
         self.workspace_id = workspace_id
-
-    def access_condition(self, user_id: uuid.UUID):
-        return select(Contact.id).where(
-            Contact.id == Call.contact_id, Contact.deleted_at.is_(None),
-            ContactRepository.access_condition(user_id),
-            Contact.workspace_id == Call.workspace_id,
-        ).exists()
 
     async def get_contact(self, contact_id: uuid.UUID, user_id: uuid.UUID):
         result = await self.session.execute(
@@ -34,11 +28,23 @@ class CallRepository:
         )
         return result.scalar_one_or_none()
 
-    async def get_call(self, call_id: uuid.UUID, user_id: uuid.UUID):
+    @staticmethod
+    def visibility_condition(visibility: dict | None, user_id: uuid.UUID):
+        visibility = visibility or {"visibility": "individual"}
+        if visibility.get("visibility") == "all":
+            return true()
+        if visibility.get("visibility") == "other":
+            return or_(
+                Call.created_by.in_(visibility.get("created_by_user_ids", [])),
+                Call.assigned_to.in_(visibility.get("assigned_to_user_ids", [])),
+            )
+        return or_(Call.created_by == user_id, Call.assigned_to == user_id)
+
+    async def get_call(self, call_id: uuid.UUID, user_id: uuid.UUID, visibility: dict | None = None):
         result = await self.session.execute(
             select(Call).where(
                 Call.id == call_id,
-                self.access_condition(user_id),
+                self.visibility_condition(visibility, user_id),
                 Call.deleted_at.is_(None),
                 Call.workspace_id == self.workspace_id,
             )
@@ -52,18 +58,19 @@ class CallRepository:
         page: int = 1,
         per_page: int = 5,
         call_id: uuid.UUID | None = None,
+        visibility: dict | None = None,
     ) -> dict:
         conditions = [
             Call.deleted_at.is_(None),
             WorkspaceRepository.scope_condition(Call.workspace_id, user_id, self.workspace_id),
-            self.access_condition(user_id),
+            self.visibility_condition(visibility, user_id),
         ]
 
         if call_id is not None:
             conditions.append(Call.id == call_id)
 
-        if search and search.strip():
-            term = f"%{search.strip()}%"
+        term = ilike_pattern(search)
+        if term:
 
             contact_exists = (
                 select(Contact.id)
@@ -71,9 +78,9 @@ class CallRepository:
                     Contact.id == Call.contact_id,
                     Contact.deleted_at.is_(None),
                     or_(
-                        Contact.first_name.ilike(term),
-                        Contact.last_name.ilike(term),
-                        Contact.company.ilike(term),
+                        Contact.first_name.ilike(term, escape="\\"),
+                        Contact.last_name.ilike(term, escape="\\"),
+                        Contact.company.ilike(term, escape="\\"),
                     ),
                 )
                 .exists()
@@ -81,13 +88,13 @@ class CallRepository:
 
             conditions.append(
                 or_(
-                    Call.subject.ilike(term),
-                    Call.call_type.ilike(term),
-                    Call.call_status.ilike(term),
-                    Call.related_to.ilike(term),
-                    Call.call_purpose.ilike(term),
-                    Call.call_agenda.ilike(term),
-                    cast(Call.contact_id, String).ilike(term),
+                    Call.subject.ilike(term, escape="\\"),
+                    Call.call_type.ilike(term, escape="\\"),
+                    Call.call_status.ilike(term, escape="\\"),
+                    Call.related_to.ilike(term, escape="\\"),
+                    Call.call_purpose.ilike(term, escape="\\"),
+                    Call.call_agenda.ilike(term, escape="\\"),
+                    cast(Call.contact_id, String).ilike(term, escape="\\"),
                     contact_exists,
                 )
             )

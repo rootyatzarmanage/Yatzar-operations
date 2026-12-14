@@ -56,6 +56,7 @@ export type CampaignsResponse = {
 };
 
 export type ListCampaignsParams = {
+  workspaceId?: string;
   campaignId?: string;
   search?: string;
   page?: number;
@@ -65,12 +66,14 @@ export type ListCampaignsParams = {
 
 export function listCampaigns({
   campaignId,
+  workspaceId,
   search,
   page = 1,
   perPage = 5,
   includeOptions = false,
 }: ListCampaignsParams = {}): Promise<CampaignsResponse> {
   const query = new URLSearchParams();
+  if (workspaceId) query.set("workspace_id", workspaceId);
   if (campaignId) query.set("campaign_id", campaignId);
   if (search?.trim()) query.set("search", search.trim());
   query.set("page", String(page));

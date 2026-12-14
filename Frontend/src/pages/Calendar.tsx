@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Filter, Plus } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Filter, Pencil, Plus, X } from "lucide-react";
 import PageMeta from "@/components/common/PageMeta";
 import PageBreadCrumb from "@/components/common/PageBreadCrumb";
 import SearchableSelect from "@/components/common/SearchableSelect";
@@ -18,6 +18,9 @@ import Tasks from "@/pages/Task";
 import Meetings from "@/pages/Meetings";
 import Calls from "@/pages/Calls";
 import { hasPermission, useAuth } from "@/context/AuthContext";
+import { useLocation } from "react-router";
+import { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
+import { useWorkspace } from "@/context/WorkspaceContext";
 
 /* ------------------------------------------------------------------ types */
 type View = "day" | "week" | "month" | "year";
@@ -39,6 +42,7 @@ type Item = {
   ad?: boolean; // all day
   du?: number; // duration in minutes
   rm?: number | null; // my reminder lead time in minutes
+  completed?: boolean;
 };
 type Timed = Item & { a: number; z: number; c: number; w: number };
 
@@ -88,7 +92,7 @@ const EVC: Record<string, string> = {
 const colorOf = (y: string) => EVC[y] || "#4361ee";
 
 const btnPrimary =
-  "flex h-10 items-center gap-2 rounded-lg bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700";
+  "flex h-10 items-center gap-2 rounded-lg bg-[#00a6f4] px-4 text-sm font-medium text-white hover:bg-[#008ecf]";
 const iconBtn =
   "flex h-10 w-10 items-center justify-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800";
 const menuBox =
@@ -97,12 +101,15 @@ const menuItem =
   "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800";
 const fieldCls =
   "mt-1 w-full rounded-lg border bg-white px-3 py-2.5 text-sm text-gray-800 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 dark:bg-gray-950 dark:text-white";
-const bdr = "border-gray-200 dark:border-gray-700";
+const bdr = "border-gray-200 dark:border-[#303030]";
 
 /* ---------------------------------------------------------------- helpers */
 const pad = (n: number) => String(n).padStart(2, "0");
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const minutesOf = (v: string) => Number(v.slice(11, 13)) * 60 + Number(v.slice(14, 16));
+const minutesOf = (v: string) => {
+  const date = new Date(v);
+  return date.getHours() * 60 + date.getMinutes();
+};
 const t12 = (hhmm: string) => {
   const [h, m] = hhmm.split(":").map(Number);
   return `${h % 12 || 12}:${pad(m)} ${h < 12 ? "AM" : "PM"}`;
@@ -157,8 +164,18 @@ function Swatch({ color }: { color: string }) {
 
 /* ------------------------------------------------------------------- page */
 export default function Calendar() {
+  const location = useLocation();
   const { user } = useAuth();
+  const { currentWorkspace } = useWorkspace();
+  const workspaceMembers = useWorkspaceMembers();
+  const memberName = (id?: string | null) => {
+    if (!id) return "—";
+    return workspaceMembers.find((member) => member.id === id)?.name
+      ?? (id === user?.id ? user?.display_name || user?.employee_name || user?.username : "Unknown user");
+  };
   const canCreateContacts = hasPermission(user, "Contacts", "create");
+  const canCreateLeads = hasPermission(user, "Leads", "create");
+  const canCreateCustomers = hasPermission(user, "Customers", "create");
   const canCreateTasks = hasPermission(user, "Tasks", "create");
   const canCreateMeetings = hasPermission(user, "Meetings", "create");
   const canCreateCalls = hasPermission(user, "Calls", "create");
@@ -170,6 +187,10 @@ export default function Calendar() {
   const canViewCalls = hasPermission(user, "Calls", "view");
   const canViewEvents = hasPermission(user, "Event Webinar", "view");
   const [calD, setCalD] = useState(() => new Date());
+  useEffect(() => {
+    const date = new URLSearchParams(location.search).get("date");
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) setCalD(new Date(`${date}T12:00:00`));
+  }, [location.search]);
   const [view, setView] = useState<View>("month");
   const [menu, setMenu] = useState<MenuKey>(null);
   const [filters, setFilters] = useState<Record<FilterKey, boolean>>({ Event: true, Task: true, Meeting: true, Call: true });
@@ -181,6 +202,8 @@ export default function Calendar() {
   const [tick, setTick] = useState(0);
   const [form, setForm] = useState<{ kind: FormKind; editId?: string } | null>(null);
   const [ev, setEv] = useState<EvForm | null>(null);
+  const [evEditing, setEvEditing] = useState(false);
+  const [selectedItem, setSelectedItem] = useState<Item | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [dragS, setDragS] = useState<string | null>(null);
   const [dragE, setDragE] = useState<string | null>(null);
@@ -215,13 +238,13 @@ export default function Calendar() {
     void listMeetings({ page: 1, perPage: 100 })
       .then((r) => { if (active) setMeetings(r.items); })
       .catch(() => undefined);
-    void listCalls({ page: 1, perPage: 100 })
+    if (currentWorkspace?.id) void listCalls({ page: 1, perPage: 100, workspaceId: currentWorkspace.id })
       .then((r) => { if (active) setCalls(r.items); })
       .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, [tick]);
+  }, [tick, currentWorkspace?.id]);
 
   /* ---- calendar events (own + invited), re-fetched when the visible range changes */
   useEffect(() => {
@@ -234,16 +257,6 @@ export default function Calendar() {
     };
   }, [tick, range]);
 
-  /* ---- close dropdown menus on outside click */
-  useEffect(() => {
-    if (!menu) return;
-    const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenu(null);
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [menu]);
-
   /* ---- all calendar items */
   const items = useMemo<Item[]>(() => {
     const out: Item[] = [];
@@ -254,8 +267,8 @@ export default function Calendar() {
         k: "meetings",
         id: m.id,
         t: m.title,
-        s: m.starts_at.slice(0, 10),
-        e: (m.ends_at || m.starts_at).slice(0, 10),
+        s: ymd(new Date(m.starts_at)),
+        e: ymd(new Date(m.ends_at || m.starts_at)),
         y: "Meeting",
         tf: m.starts_at,
         tt: m.ends_at,
@@ -264,22 +277,31 @@ export default function Calendar() {
     });
     if (canViewTasks) tasks.forEach((x) => {
       if (!x.due_date) return;
-      out.push({ k: "tasks", id: x.id, t: x.subject, s: x.due_date.slice(0, 10), e: x.due_date.slice(0, 10), y: "Task" });
+      out.push({ k: "tasks", id: x.id, t: x.subject, s: x.due_date.slice(0, 10), e: x.due_date.slice(0, 10), y: "Task", completed: x.status === "Completed" });
     });
     if (canViewCalls) calls.forEach((c) => {
       if (!c.call_start_time) return;
+      const callDate = ymd(new Date(c.call_start_time));
       out.push({
         k: "calls",
         id: c.id,
         t: c.subject,
-        s: c.call_start_time.slice(0, 10),
-        e: c.call_start_time.slice(0, 10),
+        s: callDate,
+        e: callDate,
         y: "Call",
         tf: c.call_start_time,
         du: (c.duration_minutes ?? 0) + (c.duration_seconds ?? 0) / 60,
       });
+      if (c.follow_up_at) {
+        const followUpDate = ymd(new Date(c.follow_up_at));
+        out.push({ k: "calls", id: c.id, t: `Follow up: ${c.subject}`, s: followUpDate, e: followUpDate, y: "Call", tf: c.follow_up_at });
+      }
     });
     calEvents.forEach((c) => {
+      const allowed = c.event_type === "Task" ? canViewTasks
+        : c.event_type === "Meeting" ? canViewMeetings
+        : c.event_type === "Call" ? canViewCalls : canViewEvents;
+      if (!allowed) return;
       const rm = c.my_response === "declined" ? null : c.my_reminder_minutes;
       expand(c, range[0], range[1]).forEach((o) =>
         out.push({ k: "ce", id: c.id, t: c.title, s: o.tf.slice(0, 10), e: o.tt.slice(0, 10), y: c.event_type, tf: o.tf, tt: o.tt, ad: c.all_day, rm }),
@@ -351,8 +373,10 @@ export default function Calendar() {
   /* ---- quick event modal */
   const evOpen = (id?: string, a?: string, b?: string, ft?: string, tt?: string, ty?: string) => {
     const ce = id ? calEvents.find((c) => c.id === id) : undefined;
-    if (!ce && (id ? !canUpdateEvents : (ty === "Meeting" ? !canCreateMeetings : !canCreateEvents))) return;
     const ed = id && !ce ? events.find((e) => e.id === id) : undefined;
+    if (!id && (ty === "Meeting" ? !canCreateMeetings : !canCreateEvents)) return;
+    if (id && !ce && !ed) return;
+    setEvEditing(!id);
     const from = a || today;
     const s = ce ? localIso(new Date(ce.starts_at)) : "";
     const z = ce ? localIso(new Date(ce.ends_at)) : "";
@@ -386,6 +410,7 @@ export default function Calendar() {
   };
   const evClose = () => {
     setEv(null);
+    setEvEditing(false);
     clearSel();
   };
   const evPatch = (p: Partial<EvForm>) => setEv((cur) => (cur ? { ...cur, ...p } : cur));
@@ -584,21 +609,6 @@ export default function Calendar() {
   const selA = dragS && dragE ? (dragS < dragE ? dragS : dragE) : "";
   const selB = dragS && dragE ? (dragS < dragE ? dragE : dragS) : "";
 
-  /* ---- Escape key */
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (form) {
-        if (hostRef.current && hostRef.current.querySelectorAll(".fixed").length === 0) closeForm();
-      } else if (ev) {
-        setEv(null);
-        clearSel();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [form, ev, closeForm]);
-
   /* ---- in-app reminder popup (like Google Calendar) */
   const shownReminders = useRef(new Set<string>());
   useEffect(() => {
@@ -625,7 +635,14 @@ export default function Calendar() {
   /* ---- click handlers for items */
   const openItem = (it: Item) => {
     if (it.k === "ev" || it.k === "ce") evOpen(it.id);
-    else openForm(it.k === "tasks" ? "tasks" : it.k === "meetings" ? "meetings" : "calls", it.id);
+    else setSelectedItem(it);
+  };
+
+  const editSelectedItem = () => {
+    if (!selectedItem) return;
+    const kind = selectedItem.k === "tasks" ? "tasks" : selectedItem.k === "meetings" ? "meetings" : "calls";
+    setSelectedItem(null);
+    openForm(kind, selectedItem.id);
   };
 
   const chip = (it: Item) => (
@@ -635,7 +652,7 @@ export default function Calendar() {
       title={it.y}
       onClick={(e) => { e.stopPropagation(); openItem(it); }}
       className="mt-1 cursor-pointer truncate rounded-md border-l-4 px-2 py-1 text-xs text-gray-800 dark:text-gray-100"
-      style={{ borderColor: colorOf(it.y), background: `${colorOf(it.y)}1a` }}
+      style={{ borderColor: colorOf(it.y), background: `${colorOf(it.y)}1a`, opacity: it.completed ? 0.58 : 1 }}
     >
       {it.t || "(no title)"}
     </div>
@@ -692,8 +709,10 @@ export default function Calendar() {
       .filter((e) => e.s <= k && k <= e.e)
       .forEach((e) => {
         if (e.tf && !e.ad) {
-          const a = e.tf.slice(0, 10) === k ? minutesOf(e.tf) : 0;
-          let z = e.tt ? (e.tt.slice(0, 10) === k ? minutesOf(e.tt) : 1440) : Math.min(1440, minutesOf(e.tf) + (e.du || 30));
+          const startsOnDay = ymd(new Date(e.tf)) === k;
+          const endsOnDay = e.tt ? ymd(new Date(e.tt)) === k : startsOnDay;
+          const a = startsOnDay ? minutesOf(e.tf) : 0;
+          let z = e.tt ? (endsOnDay ? minutesOf(e.tt) : 1440) : Math.min(1440, minutesOf(e.tf) + (e.du || 30));
           if (z <= a) z = Math.min(1440, a + 30);
           tm.push({ ...e, a, z, c: 0, w: 1 });
         } else allDay.push(e);
@@ -804,9 +823,9 @@ export default function Calendar() {
         <div
           key={k}
           data-d={k}
-          className={`cursor-pointer border-b border-r p-2 hover:bg-gray-50 dark:hover:bg-gray-800/40 ${bdr} ${view === "week" ? "min-h-[260px]" : "min-h-[110px]"} ${sel ? "!bg-indigo-500/15 shadow-[inset_0_0_0_1px_#4361ee]" : ""}`}
+          className={`workspace-calendar-grid-cell cursor-pointer border-b border-r p-2 hover:bg-gray-50 dark:hover:bg-[#101010] ${out ? "workspace-calendar-grid-cell-outside bg-gray-50 dark:bg-[#050505]" : "bg-white dark:bg-black"} ${bdr} ${view === "week" ? "min-h-[260px]" : "min-h-[110px]"} ${sel ? "!bg-indigo-500/15 shadow-[inset_0_0_0_1px_#4361ee]" : ""}`}
         >
-          <div className={`text-right text-sm ${out ? "text-gray-400" : "text-gray-800 dark:text-gray-200"} ${k === today ? "font-semibold !text-brand-500" : ""}`}>{d.getDate()}</div>
+          <div className={`text-right text-sm ${out ? "text-gray-400 dark:text-[#999]" : "text-gray-800 dark:text-gray-200"} ${k === today ? "font-semibold !text-brand-500" : ""}`}>{d.getDate()}</div>
           {items.filter((e) => e.s <= k && k <= e.e).map((it) => chip(it))}
         </div>
       );
@@ -820,7 +839,11 @@ export default function Calendar() {
   /* ----------------------------------------------------------------- render */
   const guestType = ev ? GUEST_TYPES.includes(ev.type) : false;
   const timesVisible = ev ? ev.type === "Meeting" || ev.type === "Call" || (guestType && !ev.allDay) : false;
-  const ro = !!ev && !!ev.ce && !ev.ce.is_organizer;
+  const eventPermission = ev?.type === "Task" ? hasPermission(user, "Tasks", "update")
+    : ev?.type === "Meeting" ? hasPermission(user, "Meetings", "update")
+    : ev?.type === "Call" ? hasPermission(user, "Calls", "update") : canUpdateEvents;
+  const evCanEdit = !!ev && (!ev.ce || ev.ce.is_organizer) && eventPermission;
+  const ro = !!ev && (!evEditing || (!!ev.ce && !ev.ce.is_organizer));
   const errCls = (b?: boolean) => (b ? "border-red-500" : "border-gray-200 dark:border-gray-700");
 
   return (
@@ -831,7 +854,7 @@ export default function Calendar() {
           <PageBreadCrumb pageTitle="Calendar" />
         </div>
 
-        <section className="overflow-visible rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900">
+        <section className="overflow-visible rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-[#303030] dark:bg-[#000]">
           <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-5">
             <div ref={menuRef} className="flex flex-wrap items-center gap-2">
               <button type="button" aria-label="Previous" onClick={() => step(-1)} className={iconBtn}><ChevronLeft size={17} /></button>
@@ -842,8 +865,8 @@ export default function Calendar() {
                 {menu === "engagement" && (
                   <div className={`${menuBox} left-0 w-44 p-1`}>
                     <button type="button" className={menuItem} onClick={() => openForm("contacts")}><Swatch color={EVC.Contact} />Add Contact</button>
-                    {canCreateContacts && <button type="button" className={menuItem} onClick={() => openForm("leads")}><Swatch color={EVC.Lead} />Add Leads</button>}
-                    {canCreateContacts && <button type="button" className={menuItem} onClick={() => openForm("customers")}><Swatch color={EVC.Customer} />Add Customer</button>}
+                    {canCreateLeads && <button type="button" className={menuItem} onClick={() => openForm("leads")}><Swatch color={EVC.Lead} />Add Leads</button>}
+                    {canCreateCustomers && <button type="button" className={menuItem} onClick={() => openForm("customers")}><Swatch color={EVC.Customer} />Add Customer</button>}
                   </div>
                 )}
               </div>}
@@ -907,7 +930,7 @@ export default function Calendar() {
           </div>
 
           {(view === "week" || view === "month") && (
-            <div className="grid grid-cols-7 border-y border-gray-200 bg-gray-50 text-center text-xs font-medium text-gray-500 dark:border-gray-700 dark:bg-gray-800/60">
+            <div className="grid grid-cols-7 border-y border-gray-200 bg-gray-50 text-center text-xs font-medium text-gray-500 dark:border-[#303030] dark:bg-[#000] dark:text-gray-400">
               {["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"].map((d) => <div key={d} className="py-4">{d}</div>)}
             </div>
           )}
@@ -922,15 +945,15 @@ export default function Calendar() {
         </section>
 
         <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-          <CalendarDays className="mr-1 inline" size={13} /> Drag across dates to add an event. Click an item to edit it.
+          <CalendarDays className="mr-1 inline" size={13} /> Drag across dates to add an event. Click an item to view details; use the pencil to edit.
         </p>
       </div>
 
       {/* ---------------- quick "Add to calendar" modal ---------------- */}
       {ev && (
         <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-gray-900/50 p-4">
-          <form onSubmit={(e) => void evSubmit(e)} noValidate className="my-4 w-full max-w-lg space-y-4 rounded-2xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-700 dark:bg-gray-900">
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{ro ? "Event details" : ev.editId ? "Edit event" : "Add to calendar"}</h2>
+          <form onSubmit={(e) => void evSubmit(e)} noValidate className={`my-4 max-h-[90vh] w-full space-y-4 overflow-y-auto rounded-2xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-700 dark:bg-gray-900 ${ro ? "max-w-3xl" : "max-w-lg"}`}>
+            <div className="flex items-center justify-between"><h2 className="text-lg font-semibold text-gray-900 dark:text-white">{ro ? "Event details" : ev.editId ? "Edit event" : "Add to calendar"}</h2>{ro && evCanEdit && <button type="button" title="Edit event" aria-label="Edit event" onClick={() => setEvEditing(true)} className="action-icon rounded-lg border border-gray-200 p-2 dark:border-gray-700"><Pencil size={16} /></button>}</div>
             <fieldset disabled={ro} className="m-0 min-w-0 space-y-4 border-0 p-0">
               <div className="grid grid-cols-2 gap-4">
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">Type
@@ -1073,16 +1096,134 @@ export default function Calendar() {
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-              {ev.editId && (!ev.ce || ev.ce.is_organizer) && <button type="button" onClick={() => void evDelete()} className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 dark:border-gray-700 dark:hover:bg-gray-800">Delete</button>}
+              {ev.editId && !ro && evCanEdit && (!ev.ce || ev.ce.is_organizer) && <button type="button" onClick={() => void evDelete()} className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 dark:border-gray-700 dark:hover:bg-gray-800">Delete</button>}
               {ev.ce && <button type="button" onClick={() => { if (ev.ce) void downloadCalendarIcs(ev.ce.id); }} className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">Download .ics</button>}
               <span className="ml-auto flex gap-3">
                 <button type="button" onClick={evClose} className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">{ro ? "Close" : "Cancel"}</button>
-                {!ro && <button type="submit" disabled={saving} className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60">{guestType && ev.sendInvites && (ev.guests.length > 0 || ev.guestInput.trim() !== "") ? "Send" : "Save"}</button>}
+                {!ro && evCanEdit && <button type="submit" disabled={saving} className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60">{guestType && ev.sendInvites && (ev.guests.length > 0 || ev.guestInput.trim() !== "") ? "Send" : "Save"}</button>}
               </span>
             </div>
           </form>
         </div>
       )}
+
+      {selectedItem && (() => {
+        const record = selectedItem.k === "tasks" ? tasks.find((x) => x.id === selectedItem.id)
+          : selectedItem.k === "meetings" ? meetings.find((x) => x.id === selectedItem.id)
+          : calls.find((x) => x.id === selectedItem.id);
+        const editable = selectedItem.k === "tasks" ? hasPermission(user, "Tasks", "update") && (record as TaskApi | undefined)?.task_owner_id === user?.id
+          : selectedItem.k === "meetings" ? hasPermission(user, "Meetings", "update")
+          : hasPermission(user, "Calls", "update");
+        const when = selectedItem.tf ? new Date(selectedItem.tf).toLocaleString() : selectedItem.s;
+        const details = selectedItem.k === "tasks" ? (record as TaskApi | undefined)?.description
+          : selectedItem.k === "meetings" ? (record as MeetingApi | undefined)?.description
+          : (record as CallApi | undefined)?.call_agenda || (record as CallApi | undefined)?.follow_up;
+        const formatDateTime = (value?: string | null) => {
+          if (!value) return "—";
+          if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+            return new Date(`${value}T12:00:00`).toLocaleDateString();
+          }
+          const date = new Date(value);
+          return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+        };
+        const callRecord = record as CallApi | undefined;
+        const callDuration = [
+          callRecord?.duration_minutes !== null && callRecord?.duration_minutes !== undefined
+            ? `${callRecord.duration_minutes} min`
+            : "",
+          callRecord?.duration_seconds !== null && callRecord?.duration_seconds !== undefined
+            ? `${callRecord.duration_seconds} sec`
+            : "",
+        ].filter(Boolean).join(" ") || "—";
+        const callContact = contacts.find((contact) => contact.id === callRecord?.contact_id);
+        const detailFields: { label: string; value: unknown }[] = selectedItem.k === "tasks"
+          ? [
+            { label: "Subject", value: (record as TaskApi | undefined)?.subject },
+            { label: "Status", value: (record as TaskApi | undefined)?.status },
+            { label: "Priority", value: (record as TaskApi | undefined)?.priority },
+            { label: "Due date", value: formatDateTime((record as TaskApi | undefined)?.due_date) },
+            { label: "Task owner", value: (record as TaskApi | undefined)?.task_owner_name || memberName((record as TaskApi | undefined)?.task_owner_id) },
+            { label: "Assigned to", value: memberName((record as TaskApi | undefined)?.assigned_to) },
+            { label: "Account", value: (record as TaskApi | undefined)?.account },
+            { label: "Reminder", value: (record as TaskApi | undefined)?.reminder_enabled ? formatDateTime((record as TaskApi | undefined)?.reminder_at) : "Disabled" },
+          ]
+          : selectedItem.k === "meetings"
+            ? [
+              { label: "Title", value: (record as MeetingApi | undefined)?.title },
+              { label: "Starts", value: formatDateTime((record as MeetingApi | undefined)?.starts_at) },
+              { label: "Ends", value: formatDateTime((record as MeetingApi | undefined)?.ends_at) },
+              { label: "Venue", value: (record as MeetingApi | undefined)?.venue },
+              { label: "Location", value: (record as MeetingApi | undefined)?.location },
+              { label: "Meeting link", value: (record as MeetingApi | undefined)?.meeting_link },
+              { label: "Provider", value: (record as MeetingApi | undefined)?.meeting_provider },
+              { label: "Participants", value: `${(record as MeetingApi | undefined)?.participants.length ?? 0}` },
+              { label: "Repeat", value: (record as MeetingApi | undefined)?.repeat_frequency },
+              { label: "Reminder", value: (record as MeetingApi | undefined)?.reminder },
+            ]
+            : [
+              { label: "Subject", value: (record as CallApi | undefined)?.subject },
+              { label: "Call type", value: (record as CallApi | undefined)?.call_type },
+              { label: "Status", value: (record as CallApi | undefined)?.call_status },
+              { label: "Call time", value: formatDateTime((record as CallApi | undefined)?.call_start_time) },
+              { label: "Duration", value: callDuration },
+              { label: "Contact", value: callContact
+                ? `${callContact.first_name ?? ""} ${callContact.last_name ?? ""}`.trim() || callContact.email || "Unnamed"
+                : "—" },
+              { label: "Purpose", value: (record as CallApi | undefined)?.call_purpose },
+              { label: "Follow-up time", value: formatDateTime((record as CallApi | undefined)?.follow_up_at) },
+            ];
+        const displayValue = (value: unknown) => {
+          if (typeof value === "boolean") return value ? "Yes" : "No";
+          if (value === null || value === undefined || value === "") return "—";
+          return String(value);
+        };
+        return (
+          <div className="fixed inset-0 z-50 grid place-items-center bg-gray-900/50 p-4">
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-label={`${selectedItem.y} details`}
+              className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900"
+            >
+              <header className="flex items-center justify-between border-b border-gray-200 p-6 dark:border-gray-700">
+                <div>
+                  <h2 className="text-xl font-semibold text-gray-900 dark:text-white">{selectedItem.y} details</h2>
+                  <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{selectedItem.t}</p>
+                </div>
+                <button type="button" title="Close" aria-label={`Close ${selectedItem.y} details`} onClick={() => setSelectedItem(null)} className="rounded-lg border border-gray-200 p-2 text-gray-600 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-gray-700 dark:text-gray-200 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"><X size={18} /></button>
+              </header>
+              <div className="space-y-6 overflow-y-auto p-6" aria-readonly="true">
+                <section>
+                  <h3 className="mb-4 border-b border-gray-100 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-800 dark:text-white/90">Information</h3>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {detailFields.map((field) => (
+                      <div key={field.label}>
+                        <span className="mb-1.5 block text-xs font-medium text-gray-500 dark:text-gray-400">{field.label}</span>
+                        <div className="min-h-11 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">
+                          {displayValue(field.value)}
+                        </div>
+                      </div>
+                    ))}
+                    <div>
+                      <span className="mb-1.5 block text-xs font-medium text-gray-500 dark:text-gray-400">Calendar date</span>
+                      <div className="min-h-11 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{when}</div>
+                    </div>
+                  </div>
+                </section>
+                {details && (
+                  <section>
+                    <h3 className="mb-3 border-b border-gray-100 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-800 dark:text-white/90">Description / notes</h3>
+                    <div className="min-h-20 whitespace-pre-wrap rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm leading-6 text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">{details}</div>
+                  </section>
+                )}
+              </div>
+              {editable && <footer className="flex justify-end border-t border-gray-200 p-4 dark:border-gray-700">
+                <button type="button" onClick={editSelectedItem} className="rounded-lg bg-[#00a6f4] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#008ecf]">Edit</button>
+              </footer>}
+            </section>
+          </div>
+        );
+      })()}
 
       {/* ---------------- real page forms (Contact, Lead, Customer, Task, Meeting, Call) ---------------- */}
       {form && (

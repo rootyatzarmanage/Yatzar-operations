@@ -1,4 +1,5 @@
-import { Route, BrowserRouter as Router, Routes } from "react-router";
+import { Route, BrowserRouter as Router, Routes, Outlet, useNavigate, useParams, Navigate } from "react-router";
+import { useEffect, useState, type ReactNode } from "react";
 import { ScrollToTop } from "./components/common/ScrollToTop";
 import AppLayout from "./layout/AppLayout";
 import AppPermission from "./pages/AppPermission";
@@ -7,6 +8,7 @@ import Customers from "./pages/Customers";
 import Leads from "./pages/Leads";
 import NotFound from "./pages/OtherPage/NotFound";
 import Others from "./pages/Others";
+import Tags from "./pages/Tags";
 import Teams from "./pages/Teams";
 import Workspace from "./pages/Workspace";
 import Login from "./pages/Login";
@@ -16,27 +18,33 @@ import Meetings from "./pages/Meetings";
 import Calls from "./pages/Calls";
 import Calendar from "./pages/Calendar";
 import EmailMarketing from "./pages/EmailMarketing";
+import EmailImages from "./pages/EmailImages";
 import Campaign from "./pages/Campaigns";
 import EventWebinar from "./pages/EventWebinar";
+import ControlPanel from "./pages/ControlPanel";
+import Notifications from "./pages/Notifications";
+import GlobalCalendar from "./pages/GlobalCalendar";
+import Announcements from "./pages/Announcements";
+import ActivityLogs from "./pages/ActivityLogs";
+import Analytics from "./pages/Analytics";
+import Trash from "./pages/Trash";
 import { hasPermission, useAuth } from "./context/AuthContext";
 import { useWorkspace } from "./context/WorkspaceContext";
-import { Navigate, useLocation } from "react-router";
-import type { ReactNode } from "react";
+import { getWorkspace } from "@/api/workspaces";
 
 function ProtectedApp() {
   const { user, isLoading } = useAuth();
-  const location = useLocation();
   if (isLoading) return null;
-  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (!user) return <Navigate to="/login" replace state={{ from: "/workspace" }} />;
   return <AppLayout />;
 }
 
-function PermissionRoute({ menu, children }: { menu: string | string[]; children: ReactNode }) {
+function PermissionRoute({ menu, children, role }: { menu: string | string[]; children: ReactNode; role?: string }) {
   const { user } = useAuth();
   const allowed = Array.isArray(menu)
     ? menu.some((permissionMenu) => hasPermission(user, permissionMenu))
     : hasPermission(user, menu);
-  return allowed ? children : <Navigate to="/" replace />;
+  return allowed && (!role || user?.role === role) ? children : <Navigate to="/" replace />;
 }
 
 function ContactsScopeRoute({ children }: { children: ReactNode }) {
@@ -60,22 +68,97 @@ function ContactsScopeRoute({ children }: { children: ReactNode }) {
   );
 }
 
+function WorkspaceScopeRoute() {
+  const { workspaceId } = useParams();
+  const { currentWorkspace, enterWorkspace } = useWorkspace();
+  const navigate = useNavigate();
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (!workspaceId) {
+      navigate("/workspace", { replace: true });
+      return;
+    }
+    setReady(false);
+    void getWorkspace(workspaceId)
+      .then((workspace) => {
+        if (!active) return;
+        enterWorkspace({ id: workspace.id, name: workspace.name });
+        setReady(true);
+      })
+      .catch(() => {
+        if (active) navigate("/workspace", { replace: true });
+      });
+    return () => { active = false; };
+  }, [workspaceId, enterWorkspace, navigate]);
+
+  return ready && currentWorkspace?.id === workspaceId ? <Outlet /> : null;
+}
+
+function LegacyWorkspaceRedirect({ section }: { section: string }) {
+  const { currentWorkspace } = useWorkspace();
+  const { workspaceId } = useParams();
+  const targetWorkspaceId = workspaceId ?? currentWorkspace?.id;
+  return <Navigate to={targetWorkspaceId ? `/workspace/${targetWorkspaceId}/${section}` : "/workspace"} replace />;
+}
+
+function TrashPermissionRoute({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  const canDeleteAnyStage = ["Contacts", "Leads", "Customers"].some((menu) =>
+    hasPermission(user, menu, "delete"),
+  );
+  return canDeleteAnyStage ? children : <Navigate to="/" replace />;
+}
+
+function AnalyticsPermissionRoute() {
+  const { user } = useAuth();
+  return hasPermission(user, "Analytics", "view") ? <Analytics /> : <Navigate to="/" replace />;
+}
+
+function MenuPermissionRoute({ menu, children, requireWorkspace = false }: { menu: string; children: ReactNode; requireWorkspace?: boolean }) {
+  const { user } = useAuth();
+  const { currentWorkspace } = useWorkspace();
+  const isSuperAdmin = user?.role === "Super Admin";
+
+  if (requireWorkspace && !currentWorkspace) {
+    return <Navigate to="/workspace" replace />;
+  }
+
+  if (!isSuperAdmin && !currentWorkspace) {
+    return (
+      <Navigate
+        to={hasPermission(user, "Workspace") ? "/workspace" : "/"}
+        replace
+      />
+    );
+  }
+
+  return hasPermission(user, menu) ? children : <Navigate to="/" replace />;
+}
+
 function DefaultAppRoute() {
   const { user } = useAuth();
   const { currentWorkspace } = useWorkspace();
   const canOpenContactsGlobally = user?.role === "Super Admin";
+  const workspacePath = (section: string) => currentWorkspace?.id
+    ? `/workspace/${currentWorkspace.id}/${section}`
+    : "/workspace";
   const firstAllowedPath = [
     ["Teams", "/teams"],
     ["Workspace", "/workspace"],
     ...(canOpenContactsGlobally || currentWorkspace
-      ? [["Contacts", "/contacts"]]
+      ? [["Contacts", workspacePath("contacts")]]
       : []),
-    ["Tasks", "/task"],
-    ["Meetings", "/meetings"],
-    ["Calls", "/calls"],
-    ["Campaigns", "/campaigns"],
-    ["Email Marketing", "/email-marketing"],
-    ["Event Webinar", "/event-webinar"],
+    ...(canOpenContactsGlobally || currentWorkspace
+      ? [["Leads", workspacePath("leads")], ["Customers", workspacePath("customers")]]
+      : []),
+    ["Tasks", workspacePath("task")],
+    ["Meetings", workspacePath("meetings")],
+    ["Calls", workspacePath("calls")],
+    ["Campaigns", workspacePath("campaigns")],
+    ["Email Marketing", workspacePath("email-marketing")],
+    ["Event Webinar", workspacePath("event-webinar")],
     ["App Permission", "/app-permission"],
   ].find(([menu]) => hasPermission(user, menu));
 
@@ -94,6 +177,11 @@ export default function App() {
             <Route index path="/" element={<DefaultAppRoute />} />
             <Route path="/teams" element={<PermissionRoute menu="Teams"><Teams /></PermissionRoute>} />
             <Route path="/others" element={<PermissionRoute menu="Teams"><Others /></PermissionRoute>} />
+            <Route path="/control-panel" element={<PermissionRoute menu="Teams" role="Super Admin"><ControlPanel /></PermissionRoute>} />
+            <Route path="/announcements" element={<PermissionRoute menu="Teams" role="Super Admin"><Announcements /></PermissionRoute>} />
+            <Route path="/activity-logs" element={<PermissionRoute menu="Teams" role="Super Admin"><ActivityLogs /></PermissionRoute>} />
+            <Route path="/notifications" element={<Notifications />} />
+            <Route path="/calendar-overview" element={<GlobalCalendar />} />
 
             {/* App Permission */}
             <Route path="/app-permission" element={<PermissionRoute menu="App Permission"><AppPermission /></PermissionRoute>} />
@@ -102,19 +190,43 @@ export default function App() {
             <Route path="/workspace" element={<PermissionRoute menu="Workspace"><Workspace /></PermissionRoute>} />
 
             {/* Contacts */}
-            <Route path="/contacts" element={<ContactsScopeRoute><Contacts /></ContactsScopeRoute>} />
+            <Route path="/contacts" element={<LegacyWorkspaceRedirect section="contacts" />} />
+            <Route path="/leads" element={<LegacyWorkspaceRedirect section="leads" />} />
+            <Route path="/customers" element={<LegacyWorkspaceRedirect section="customers" />} />
+            <Route path="/task" element={<LegacyWorkspaceRedirect section="task" />} />
+            <Route path="/meetings" element={<LegacyWorkspaceRedirect section="meetings" />} />
+            <Route path="/calls" element={<LegacyWorkspaceRedirect section="calls" />} />
+            <Route path="/calendar" element={<LegacyWorkspaceRedirect section="calendar" />} />
+            <Route path="/email-marketing" element={<LegacyWorkspaceRedirect section="email-marketing" />} />
+            <Route path="/campaigns" element={<LegacyWorkspaceRedirect section="campaigns" />} />
+            <Route path="/event-webinar" element={<LegacyWorkspaceRedirect section="event-webinar" />} />
+            <Route path="/tags" element={<LegacyWorkspaceRedirect section="tags" />} />
             <Route path="/profile" element={<Profile />} />
 
             {/* Workspace menu: Engagement */}
-            <Route path="/leads" element={<ContactsScopeRoute><Leads /></ContactsScopeRoute>} />
-            <Route path="/customers" element={<ContactsScopeRoute><Customers /></ContactsScopeRoute>} />
-            <Route path="/task" element={<PermissionRoute menu="Tasks"><Task /></PermissionRoute>} />
-            <Route path="/meetings" element={<PermissionRoute menu="Meetings"><Meetings /></PermissionRoute>} />
-            <Route path="/calls" element={<PermissionRoute menu="Calls"><Calls /></PermissionRoute>} />
-            <Route path="/calendar" element={<PermissionRoute menu={["Tasks", "Meetings", "Calls", "Event Webinar"]}><Calendar /></PermissionRoute>} />
-            <Route path="/email-marketing" element={<PermissionRoute menu="Email Marketing"><EmailMarketing /></PermissionRoute>} />
-            <Route path="/campaigns" element={<PermissionRoute menu="Campaigns"><Campaign /></PermissionRoute>} />
-            <Route path="/event-webinar" element={<PermissionRoute menu="Event Webinar"><EventWebinar /></PermissionRoute>} />
+            <Route path="/workspace/:workspaceId" element={<WorkspaceScopeRoute />}>
+              <Route index element={<LegacyWorkspaceRedirect section="contacts" />} />
+              <Route path="analytics" element={<AnalyticsPermissionRoute />} />
+              <Route path="contacts" element={<ContactsScopeRoute><Contacts /></ContactsScopeRoute>} />
+              <Route path="contacts/:recordId" element={<ContactsScopeRoute><Contacts /></ContactsScopeRoute>} />
+              <Route path="contacts/:recordId/:recordAction" element={<ContactsScopeRoute><Contacts /></ContactsScopeRoute>} />
+              <Route path="leads" element={<MenuPermissionRoute menu="Leads"><Leads /></MenuPermissionRoute>} />
+              <Route path="leads/:recordId" element={<MenuPermissionRoute menu="Leads"><Leads /></MenuPermissionRoute>} />
+              <Route path="leads/:recordId/:recordAction" element={<MenuPermissionRoute menu="Leads"><Leads /></MenuPermissionRoute>} />
+              <Route path="customers" element={<MenuPermissionRoute menu="Customers"><Customers /></MenuPermissionRoute>} />
+              <Route path="customers/:recordId" element={<MenuPermissionRoute menu="Customers"><Customers /></MenuPermissionRoute>} />
+              <Route path="customers/:recordId/:recordAction" element={<MenuPermissionRoute menu="Customers"><Customers /></MenuPermissionRoute>} />
+              <Route path="task" element={<PermissionRoute menu="Tasks"><Task /></PermissionRoute>} />
+              <Route path="meetings" element={<PermissionRoute menu="Meetings"><Meetings /></PermissionRoute>} />
+              <Route path="calls" element={<PermissionRoute menu="Calls"><Calls /></PermissionRoute>} />
+              <Route path="calendar" element={<PermissionRoute menu={["Tasks", "Meetings", "Calls", "Event Webinar"]}><Calendar /></PermissionRoute>} />
+              <Route path="email-marketing" element={<PermissionRoute menu="Email Marketing"><EmailMarketing /></PermissionRoute>} />
+              <Route path="email-marketing/images" element={<PermissionRoute menu="Email Marketing"><EmailImages /></PermissionRoute>} />
+              <Route path="campaigns" element={<PermissionRoute menu="Campaigns"><Campaign /></PermissionRoute>} />
+              <Route path="event-webinar" element={<PermissionRoute menu="Event Webinar"><EventWebinar /></PermissionRoute>} />
+              <Route path="tags" element={<MenuPermissionRoute menu="Tags" requireWorkspace><Tags /></MenuPermissionRoute>} />
+              <Route path="trash" element={<TrashPermissionRoute><Trash /></TrashPermissionRoute>} />
+            </Route>
           </Route>
 
           {/* Fallback Route */}

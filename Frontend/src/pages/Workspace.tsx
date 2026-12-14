@@ -1,6 +1,5 @@
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
-import SearchableSelect from "@/components/common/SearchableSelect";
 import {
   createWorkspace,
   deleteWorkspace,
@@ -14,15 +13,19 @@ import {
 import type {
   Workspace as BaseWorkspace,
   WorkspacePayload as BaseWorkspacePayload,
+  WorkspaceUpdatePayload,
   WorkspaceStatus,
+  WorkspacePlatformPayload,
 } from "@/api/workspaces";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { hasPermission, useAuth } from "@/context/AuthContext";
+import { getVisiblePageNumbers } from "@/utils/pagination";
 import { getEmployeeWorkspaceIds } from "@/utils/workspaceAccess";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
-import { useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
+import { MoreVertical } from "lucide-react";
 
 type WorkspaceItem = BaseWorkspace;
 
@@ -39,6 +42,79 @@ const emptyForm: WorkspaceFormValues = {
   status: "Enabled",
   image: "",
 };
+
+type PlatformFormValues = Omit<WorkspacePlatformPayload, "mail_mailer"> & {
+  mail_mailer: string;
+};
+
+type WorkspaceValidationField =
+  | "name"
+  | "description"
+  | "platform_name"
+  | "mail_host"
+  | "mail_port"
+  | "mail_username"
+  | "mail_password"
+  | "mail_from_address"
+  | "mail_from_name";
+type WorkspaceFieldErrors = Partial<Record<WorkspaceValidationField, string>>;
+
+const emptyPlatform: PlatformFormValues = {
+  platform_name: "",
+  mail_mailer: "smtp",
+  mail_host: "",
+  mail_port: 587,
+  mail_username: "",
+  mail_password: "",
+  mail_encryption: "TLS",
+  mail_from_address: "",
+  mail_from_name: "",
+  mail_status: "Enabled",
+};
+
+function validateWorkspaceForm(
+  form: WorkspaceFormValues,
+  platform: PlatformFormValues,
+  requirePassword: boolean,
+): WorkspaceFieldErrors {
+  const errors: WorkspaceFieldErrors = {};
+  const name = form.name.trim();
+  const description = form.description.trim();
+  const platformName = platform.platform_name.trim();
+  const host = platform.mail_host.trim();
+  const username = platform.mail_username.trim();
+  const fromAddress = platform.mail_from_address.trim();
+  const fromName = platform.mail_from_name.trim();
+
+  if (!name) errors.name = "Workspace name is required.";
+  else if (name.length > 150) errors.name = "Workspace name must be 150 characters or fewer.";
+  if (!description) errors.description = "Description is required.";
+  else if (description.length > 2000) errors.description = "Description must be 2000 characters or fewer.";
+  if (!platformName) errors.platform_name = "Platform name is required.";
+  else if (platformName.length > 150) errors.platform_name = "Platform name must be 150 characters or fewer.";
+  if (!host) errors.mail_host = "Host is required.";
+  else if (host.length > 255) errors.mail_host = "Host must be 255 characters or fewer.";
+  if (!Number.isInteger(platform.mail_port) || platform.mail_port < 1 || platform.mail_port > 65535) {
+    errors.mail_port = "Enter a valid port from 1 to 65535.";
+  }
+  if (!username) errors.mail_username = "Username is required.";
+  else if (username.length > 320) errors.mail_username = "Username must be 320 characters or fewer.";
+  if (requirePassword && !platform.mail_password.trim()) {
+    errors.mail_password = "Password is required.";
+  } else if (platform.mail_password.length > 500) {
+    errors.mail_password = "Password must be 500 characters or fewer.";
+  }
+  if (!fromAddress) errors.mail_from_address = "From address is required.";
+  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fromAddress)) {
+    errors.mail_from_address = "Enter a valid email address.";
+  } else if (fromAddress.length > 320) {
+    errors.mail_from_address = "From address must be 320 characters or fewer.";
+  }
+  if (!fromName) errors.mail_from_name = "From name is required.";
+  else if (fromName.length > 150) errors.mail_from_name = "From name must be 150 characters or fewer.";
+
+  return errors;
+}
 
 const IMAGE_WIDTH = 640;
 const IMAGE_HEIGHT = 360;
@@ -60,15 +136,18 @@ const LayoutIcon = ({ className = "size-6" }: { className?: string }) => (
 );
 
 const fieldClass =
-  "w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-3 text-sm text-gray-700 transition outline-none focus:border-brand-300 focus:bg-white focus:ring-2 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-white/3 dark:text-white/90 dark:focus:border-brand-800 dark:focus:bg-transparent";
+  "w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-3 text-sm text-gray-700 transition outline-none focus:border-brand-300 focus:bg-white focus:ring-2 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90 dark:focus:border-brand-800 dark:focus:bg-transparent";
 
 export default function Workspace() {
   const { t } = useTranslation();
+  const location = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
   const canCreate = hasPermission(user, "Workspace", "create");
   const canUpdate = hasPermission(user, "Workspace", "update");
   const canDelete = hasPermission(user, "Workspace", "delete");
+  const assignedWorkspaceIds = getEmployeeWorkspaceIds(user?.email ?? "");
+  const isIndividualEmployee = assignedWorkspaceIds !== null;
   const { enterWorkspace } = useWorkspace();
   const imageInputRef = useRef<HTMLInputElement>(null);
 
@@ -76,27 +155,60 @@ export default function Workspace() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [showForm, setShowForm] = useState(false);
+  const [activeFormTab, setActiveFormTab] = useState<"workspace" | "platforms">("workspace");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formValues, setFormValues] = useState<WorkspaceFormValues>(emptyForm);
+  const [fieldErrors, setFieldErrors] = useState<WorkspaceFieldErrors>({});
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [removeImage, setRemoveImage] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [workspaceMenuId, setWorkspaceMenuId] = useState<string | null>(null);
   const [formError, setFormError] = useState("");
   const [apiError, setApiError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [page, setPage] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(5);
+  const [platformValues, setPlatformValues] = useState<PlatformFormValues>(emptyPlatform);
+  const [showPassword, setShowPassword] = useState(false);
+  const existingWorkspace = workspaces.find((workspace) => workspace.id === editingId);
+  const requireSmtpPassword = editingId === null || !existingWorkspace?.has_mail_password;
+  const validationErrors = validateWorkspaceForm(
+    formValues,
+    platformValues,
+    requireSmtpPassword,
+  );
+  const canSubmit = Object.keys(validationErrors).length === 0 && !isSaving;
+  const workspaceDetailsErrors: WorkspaceFieldErrors = {};
+  if (!formValues.name.trim()) workspaceDetailsErrors.name = "Workspace name is required.";
+  else if (formValues.name.trim().length > 150) workspaceDetailsErrors.name = "Workspace name must be 150 characters or fewer.";
+  if (!formValues.description.trim()) workspaceDetailsErrors.description = "Description is required.";
+  else if (formValues.description.trim().length > 2000) workspaceDetailsErrors.description = "Description must be 2000 characters or fewer.";
+  const canContinue = Object.keys(workspaceDetailsErrors).length === 0;
+  const showFieldValidationError = (field: WorkspaceValidationField) => {
+    const errors = validateWorkspaceForm(formValues, platformValues, requireSmtpPassword);
+    setFieldErrors((current) => ({ ...current, [field]: errors[field] }));
+  };
+  const fieldInputClass = (field: WorkspaceValidationField) =>
+    fieldErrors[field]
+      ? `${fieldClass} border-red-500 focus:border-red-500`
+      : fieldClass;
+  const renderFieldError = (field: WorkspaceValidationField) =>
+    fieldErrors[field] ? (
+      <p id={`workspace-field-error-${field}`} className="mt-1 text-xs text-red-600">
+        {fieldErrors[field]}
+      </p>
+    ) : null;
 
   useEffect(() => {
     let active = true;
     void listWorkspaces()
       .then((items) => {
         if (active) {
-          const assignedIds = getEmployeeWorkspaceIds(user?.email ?? "");
+          const employeeWorkspaceIds = getEmployeeWorkspaceIds(user?.email ?? "");
           setWorkspaces(
-            (assignedIds
-              ? items.filter((item) => assignedIds.includes(item.id))
+            (employeeWorkspaceIds
+              ? items.filter((item) => employeeWorkspaceIds.includes(item.id))
               : items) as WorkspaceItem[],
           );
         }
@@ -138,10 +250,7 @@ export default function Workspace() {
   const startIndex = (currentPage - 1) * entriesPerPage;
   const endIndex = startIndex + entriesPerPage;
   const paginatedWorkspaces = filteredWorkspaces.slice(startIndex, endIndex);
-  const pageNumbers = Array.from(
-    { length: totalPages },
-    (_, index) => index + 1,
-  );
+  const pageNumbers = getVisiblePageNumbers(currentPage, totalPages);
 
   // Selection is counted against the currently filtered list (all pages),
   // so the bulk bar and "Select all" always match what the search shows.
@@ -160,34 +269,66 @@ export default function Workspace() {
     value: string,
   ) => {
     setFormValues((current) => ({ ...current, [field]: value }));
+    if (field === "name" || field === "description") {
+      setFieldErrors((current) => ({ ...current, [field]: undefined }));
+    }
+  };
+
+  const handlePlatformChange = <K extends keyof PlatformFormValues>(
+    field: K,
+    value: PlatformFormValues[K],
+  ) => {
+    setPlatformValues((current) => ({ ...current, [field]: value }));
+    if (
+      field === "platform_name" ||
+      field === "mail_host" ||
+      field === "mail_port" ||
+      field === "mail_username" ||
+      field === "mail_password" ||
+      field === "mail_from_address" ||
+      field === "mail_from_name"
+    ) {
+      setFieldErrors((current) => ({ ...current, [field]: undefined }));
+    }
   };
 
   const resetForm = () => {
     setShowForm(false);
+    setActiveFormTab("workspace");
     setEditingId(null);
     setFormValues(emptyForm);
+    setFieldErrors({});
     setSelectedImage(null);
     setRemoveImage(false);
     setFormError("");
     setApiError("");
+    setPlatformValues(emptyPlatform);
+    setShowPassword(false);
+    clearWorkspaceActionUrl();
   };
 
   const handleAddNew = () => {
     if (!canCreate) return;
+    setActiveFormTab("workspace");
     setSelectedImage(null);
     setRemoveImage(false);
     setFormValues(emptyForm);
+    setFieldErrors({});
     setEditingId(null);
     setFormError("");
     setApiError("");
+    setPlatformValues(emptyPlatform);
+    setShowPassword(false);
     setShowForm(true);
   };
 
   const handleEdit = (workspace: WorkspaceItem) => {
     if (!canUpdate) return;
+    setActiveFormTab("workspace");
     setSelectedImage(null);
     setRemoveImage(false);
     setEditingId(workspace.id);
+    setFieldErrors({});
     setFormValues({
       name: workspace.name,
       description: workspace.description,
@@ -197,6 +338,34 @@ export default function Workspace() {
     setFormError("");
     setApiError("");
     setShowForm(true);
+    setPlatformValues({
+      platform_name: workspace.platform_name ?? "",
+      mail_mailer: workspace.mail_mailer ?? "smtp",
+      mail_host: workspace.mail_host ?? "",
+      mail_port: workspace.mail_port ?? 587,
+      mail_username: workspace.mail_username ?? "",
+      mail_password: "",
+      mail_encryption: (workspace.mail_encryption as PlatformFormValues["mail_encryption"] | null) ?? "TLS",
+      mail_from_address: workspace.mail_from_address ?? "",
+      mail_from_name: workspace.mail_from_name ?? "",
+      mail_status: workspace.mail_status ?? "Enabled",
+    });
+    setShowPassword(false);
+  };
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const workspaceId = params.get("workspace_id");
+    if (params.get("workspace_action") !== "edit" || !workspaceId) return;
+    const workspace = workspaces.find((item) => item.id === workspaceId);
+    if (workspace) handleEdit(workspace);
+  }, [location.search, workspaces]);
+
+  const clearWorkspaceActionUrl = () => {
+    const params = new URLSearchParams(location.search);
+    params.delete("workspace_id");
+    params.delete("workspace_action");
+    navigate({ pathname: location.pathname, search: params.toString() ? `?${params}` : "" }, { replace: true });
   };
 
   const handleImageChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -251,32 +420,79 @@ export default function Workspace() {
   const handleSave = async () => {
     const trimmedName = formValues.name.trim();
     const trimmedDescription = formValues.description.trim();
-
-    if (!trimmedName || !trimmedDescription || !formValues.status) {
-      setFormError("Please fill in all required fields.");
+    const platform = platformValues;
+    const errors = validationErrors;
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      setActiveFormTab(
+        Object.keys(errors).some((field) => field !== "name" && field !== "description")
+          ? "platforms"
+          : "workspace",
+      );
+      setFormError("");
       return;
     }
 
     setFormError("");
     setApiError("");
     setIsSaving(true);
-    const payload: BaseWorkspacePayload = {
+    const workspacePayload: BaseWorkspacePayload = {
       name: trimmedName,
       description: trimmedDescription,
       status: formValues.status,
+    };
+    const platformPayload: WorkspacePlatformPayload = {
+      ...platform,
+      mail_mailer: "smtp",
+      platform_name: platform.platform_name.trim(),
+      mail_host: platform.mail_host.trim(),
+      mail_username: platform.mail_username.trim(),
+      mail_from_address: platform.mail_from_address.trim(),
+      mail_from_name: platform.mail_from_name.trim(),
     };
     let createdWorkspace: WorkspaceItem | null = null;
     try {
       let saved: WorkspaceItem;
       if (editingId !== null) {
         if (!canUpdate) return;
+        const updatePayload: WorkspaceUpdatePayload = {
+          ...workspacePayload,
+          ...(platform.platform_name.trim()
+            ? { platform_name: platform.platform_name.trim() }
+            : {}),
+          mail_mailer: "smtp",
+          ...(platform.mail_host.trim()
+            ? { mail_host: platform.mail_host.trim() }
+            : {}),
+          ...(Number.isInteger(platform.mail_port) &&
+          platform.mail_port >= 1 &&
+          platform.mail_port <= 65535
+            ? { mail_port: platform.mail_port }
+            : {}),
+          ...(platform.mail_username.trim()
+            ? { mail_username: platform.mail_username.trim() }
+            : {}),
+          ...(platform.mail_password
+            ? { mail_password: platform.mail_password }
+            : {}),
+          ...(platform.mail_encryption
+            ? { mail_encryption: platform.mail_encryption }
+            : {}),
+          ...(platform.mail_from_address.trim()
+            ? { mail_from_address: platform.mail_from_address.trim() }
+            : {}),
+          ...(platform.mail_from_name.trim()
+            ? { mail_from_name: platform.mail_from_name.trim() }
+            : {}),
+          mail_status: platform.mail_status,
+        };
         saved = await updateWorkspace(
           editingId,
-          payload,
+          updatePayload,
         );
       } else {
         if (!canCreate) return;
-        saved = await createWorkspace(payload);
+        saved = await createWorkspace({ ...workspacePayload, ...platformPayload });
         createdWorkspace = saved;
       }
       if (selectedImage) {
@@ -295,7 +511,7 @@ export default function Workspace() {
       if (createdWorkspace) {
         setWorkspaces((current) => [createdWorkspace!, ...current]);
         setEditingId(createdWorkspace.id);
-        setFormError("Workspace was created, but its image could not be saved. Save again to retry.");
+        setFormError("Workspace was created, but its image or platform settings could not be saved. Save again to retry.");
       } else {
         setFormError(
           error instanceof Error ? error.message : "Unable to save workspace.",
@@ -408,11 +624,6 @@ export default function Workspace() {
     }
   };
 
-  const openWorkspace = (workspace: WorkspaceItem) => {
-    enterWorkspace({ id: workspace.id, name: workspace.name });
-    navigate("/contacts");
-  };
-
   return (
     <>
       <PageMeta
@@ -435,7 +646,7 @@ export default function Workspace() {
           <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <div>
               <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">
-                Workspace information
+                Workspace Information
               </h3>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
                 Select a workspace card to open its menu.
@@ -454,6 +665,20 @@ export default function Workspace() {
 
           {/* Search + page size */}
           <div className="flex flex-col gap-3 border-t border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-5 dark:border-gray-800">
+            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+              Show
+              <select
+                value={entriesPerPage}
+                onChange={(event) => {
+                  setEntriesPerPage(Number(event.target.value));
+                  setPage(1);
+                }}
+                className="h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-gray-700 dark:border-[#303030] dark:bg-[#1f1f1f] dark:text-gray-300"
+              >
+                {[5, 10, 25].map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
+              entries
+            </label>
             <div className="relative w-full sm:max-w-xs">
               <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 text-gray-400">
                 <svg
@@ -479,26 +704,10 @@ export default function Workspace() {
                   setPage(1);
                 }}
                 placeholder="Search workspace"
-                className="h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-transparent px-3 ps-9 text-base text-gray-800 shadow-theme-xs transition outline-none focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 sm:text-sm dark:border-gray-800 dark:bg-white/3 dark:text-white/90 dark:focus:border-brand-800"
+                className="h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-transparent px-3 ps-9 text-base text-gray-800 shadow-theme-xs transition outline-none focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 sm:text-sm dark:border-gray-800 dark:bg-gray-dark dark:text-white/90 dark:focus:border-brand-800"
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 text-sm text-gray-500 dark:text-gray-400">
-              <label className="flex items-center gap-2">
-                Show
-                <SearchableSelect
-                  size="sm"
-                  value={entriesPerPage}
-                  onChange={(val) => {
-                    setEntriesPerPage(Number(val));
-                    setPage(1);
-                  }}
-                  options={[5, 10, 25]}
-                  className="h-10 w-20"
-                />
-                entries
-              </label>
-            </div>
           </div>
 
           {/* Bulk action bar */}
@@ -513,7 +722,7 @@ export default function Workspace() {
                   type="button"
                   onClick={clearSelection}
                   disabled={isSaving}
-                  className="h-10 rounded-lg border border-gray-200 bg-white px-4 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                  className="h-10 rounded-lg border border-gray-200 bg-white px-4 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-[#000000] dark:text-gray-200"
                 >
                   Clear selection
                 </button>
@@ -561,7 +770,7 @@ export default function Workspace() {
                       }}
                       onChange={toggleSelectAll}
                       disabled={filteredWorkspaces.length === 0}
-                      className="size-4 rounded accent-brand-500"
+                      className="size-4 rounded accent-brand-500 dark:accent-[#00a6f4]"
                       aria-label="Select all workspaces"
                     />
                     Select all
@@ -574,15 +783,19 @@ export default function Workspace() {
                     return (
                       <article
                         key={workspace.id}
-                        onClick={() => openWorkspace(workspace)}
-                        title={`Open ${workspace.name}`}
-                        className={`group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border bg-white shadow-theme-xs transition hover:border-brand-500 hover:shadow-theme-md dark:bg-gray-dark ${
+                        className={`group relative flex cursor-pointer flex-col overflow-hidden rounded-[14px] border bg-white shadow-theme-xs transition hover:border-brand-500 hover:shadow-theme-md dark:bg-[#1f1f1f] dark:hover:border-[#00a6f4] ${
                           isSelected
-                            ? "border-brand-500 ring-2 ring-brand-500/30"
-                            : "border-gray-200 dark:border-gray-800"
+                            ? "border-[#00a6f4] ring-2 ring-[#00a6f4]/25"
+                            : "border-gray-200 dark:border-[#303030]"
                         }`}
                       >
-                        <div className="relative grid h-40 w-full place-items-center overflow-hidden bg-linear-to-br from-brand-50 to-gray-100 text-brand-500 dark:from-white/5 dark:to-white/2 dark:text-brand-400">
+                        <Link
+                          to={`/workspace/${workspace.id}/contacts`}
+                          onClick={() => { setWorkspaceMenuId(null); enterWorkspace({ id: workspace.id, name: workspace.name }); }}
+                          aria-label={`Open workspace ${workspace.name}`}
+                          className="absolute inset-0 z-20 rounded-[14px]"
+                        />
+                        <div className="relative grid aspect-video w-full place-items-center overflow-hidden bg-[#c8c8c8] text-brand-500 dark:bg-[#303030] dark:text-[#00a6f4]">
                           {workspace.image ? (
                             <img
                               src={getWorkspaceImageUrl(workspace.image)}
@@ -590,101 +803,61 @@ export default function Workspace() {
                               className="h-full w-full object-cover"
                             />
                           ) : (
-                            <span className="grid size-14 place-items-center rounded-2xl bg-white/80 dark:bg-gray-900/50">
+                            <span className="grid size-14 place-items-center rounded-2xl bg-white/80 dark:bg-[#292929]">
                               <LayoutIcon className="size-7" />
                             </span>
                           )}
                           {canDelete && (
                             <label
                               onClick={(event) => event.stopPropagation()}
-                              className="absolute top-3 left-3 grid size-7 cursor-pointer place-items-center rounded-md bg-white/90 shadow dark:bg-gray-900/80"
+                              className="absolute top-2 left-2 z-30 cursor-pointer"
                             >
                               <input
                                 type="checkbox"
                                 checked={isSelected}
                                 onChange={() => toggleSelected(workspace.id)}
-                                className="size-4 rounded accent-brand-500"
+                                className="size-4 rounded accent-brand-500 dark:accent-[#00a6f4]"
                                 aria-label={`Select ${workspace.name}`}
                               />
                             </label>
                           )}
+                          {(canUpdate || canDelete) && (
+                            <div className="absolute top-2 right-2 z-30" onClick={(event) => event.stopPropagation()}>
+                              <button
+                                type="button"
+                                aria-label={`Workspace actions for ${workspace.name}`}
+                                aria-haspopup="menu"
+                                aria-expanded={workspaceMenuId === workspace.id}
+                                onClick={() => setWorkspaceMenuId((current) => current === workspace.id ? null : workspace.id)}
+                                className="grid size-7 place-items-center rounded-md bg-white/90 text-gray-700 shadow-sm hover:bg-white dark:bg-[#292929] dark:text-gray-200 dark:hover:bg-[#3a3a3a]"
+                              >
+                                <MoreVertical className="size-4" />
+                              </button>
+                              {workspaceMenuId === workspace.id && (
+                                <div role="menu" className="absolute top-full right-0 z-30 mt-1 w-32 rounded-md border border-gray-200 bg-white p-1 shadow-lg dark:border-[#383838] dark:bg-[#111]">
+                                  {canUpdate && <Link to={{ pathname: location.pathname, search: `?workspace_id=${encodeURIComponent(workspace.id)}&workspace_action=edit` }} role="menuitem" onClick={() => setWorkspaceMenuId(null)} className="block w-full rounded px-2.5 py-1.5 text-left text-xs text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-[#292929]">Edit</Link>}
+                                  {canDelete && <button type="button" role="menuitem" onClick={() => { setWorkspaceMenuId(null); handleDelete(workspace.id); }} className="w-full rounded px-2.5 py-1.5 text-left text-xs text-error-600 hover:bg-error-50 dark:text-error-400 dark:hover:bg-red-500/15">Delete</button>}
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
 
-                        <div className="flex flex-1 flex-col gap-3 p-4">
-                          <div className="flex items-start justify-between gap-3">
-                            <h3 className="truncate text-base font-semibold text-brand-500 group-hover:underline dark:text-brand-400">
+                        <div className="relative z-10 flex min-h-[112px] flex-1 flex-col gap-2 bg-white px-4 pb-4 pt-4 before:absolute before:-top-7 before:left-0 before:h-7 before:w-full before:bg-white before:content-[''] before:[clip-path:polygon(0_0,43%_0,52%_100%,100%_100%,100%_100%,0_100%)] dark:bg-[#1f1f1f] dark:before:bg-[#1f1f1f]">
+                          <div className="relative z-10 flex items-start justify-between gap-3">
+                            <h3 className="truncate text-lg font-semibold leading-tight text-gray-950 group-hover:underline dark:text-white sm:text-xl">
                               {workspace.name}
                             </h3>
                             <span
-                              className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${
-                                workspace.status === "Enabled"
-                                  ? "bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-400"
-                                  : "bg-gray-100 text-gray-600 dark:bg-white/5 dark:text-gray-400"
-                              }`}
+                              className="shrink-0 rounded-full bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-500 dark:bg-brand-500/15 dark:text-[#45c4ff]"
                             >
                               {workspace.status}
                             </span>
                           </div>
 
-                          <p className="line-clamp-2 flex-1 text-sm text-gray-500 dark:text-gray-400">
+                          <p className="relative z-10 line-clamp-2 text-sm text-gray-500 dark:text-gray-400">
                             {workspace.description || "No description added."}
                           </p>
-
-                          <div className="flex items-center justify-between border-t border-gray-200 pt-3 dark:border-gray-800">
-                            <span className="text-xs font-medium whitespace-nowrap text-brand-500 dark:text-brand-400">
-                              Open &rarr;
-                            </span>
-                            <div className="flex items-center gap-3">
-                              {canUpdate && (
-                                <button
-                                  type="button"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    handleEdit(workspace);
-                                  }}
-                                  className="rounded-md p-1.5 text-brand-500 hover:bg-brand-50 hover:text-brand-600 dark:text-brand-400 dark:hover:bg-brand-500/10"
-                                  aria-label={`Edit ${workspace.name}`}
-                                  title="Edit"
-                                >
-                                  <svg
-                                    viewBox="0 0 24 24"
-                                    className="size-4"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="1.8"
-                                  >
-                                    <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17l-1 3Z" />
-                                    <path d="m13.5 6.5 4 4" />
-                                  </svg>
-                                </button>
-                              )}
-                              {canDelete && (
-                                <button
-                                  type="button"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    handleDelete(workspace.id);
-                                  }}
-                                  className="rounded-md p-1.5 text-error-500 hover:bg-error-50 hover:text-error-600 dark:text-error-400 dark:hover:bg-error-500/10"
-                                  aria-label={`Delete ${workspace.name}`}
-                                  title="Delete"
-                                >
-                                  <svg
-                                    viewBox="0 0 24 24"
-                                    className="size-4"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="1.8"
-                                  >
-                                    <path d="M4 7h16" />
-                                    <path d="M9 7V4h6v3" />
-                                    <path d="M7 7l1 12h8l1-12" />
-                                    <path d="M10 11v5M14 11v5" />
-                                  </svg>
-                                </button>
-                              )}
-                            </div>
-                          </div>
                         </div>
                       </article>
                     );
@@ -696,9 +869,11 @@ export default function Workspace() {
 
           {/* Footer / pagination */}
           <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 dark:border-gray-800">
-            <div className="flex items-center gap-3 text-sm text-gray-500 dark:text-gray-400">
-              <span>{selectedCount} selected</span>
-            </div>
+            {!isIndividualEmployee && (
+              <div className="flex items-center gap-3 text-sm text-gray-500 dark:text-gray-400">
+                <span>{selectedCount} selected</span>
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
@@ -739,7 +914,8 @@ export default function Workspace() {
           )}
         </section>
       ) : (
-        <section className="max-w-full min-w-0 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
+        <>
+        <section className="max-w-full min-w-0 my-5 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
           <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 sm:px-6">
             <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">
               {editingId !== null ? "Edit workspace" : "Add workspace"}
@@ -751,26 +927,48 @@ export default function Workspace() {
                 disabled={isSaving}
                 className="h-10 flex-1 rounded-lg border border-gray-200 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 sm:flex-none sm:px-4 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-white/5"
               >
-                Cancel
+                ← Back to table
               </button>
-              {(editingId === null ? canCreate : canUpdate) && (
-                <button
-                  type="button"
-                  onClick={() => void handleSave()}
-                  disabled={isSaving}
-                  className="h-10 flex-1 rounded-lg bg-brand-500 px-3 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50 sm:flex-none sm:px-4"
-                >
-                  {isSaving
-                    ? "Saving…"
-                    : editingId !== null
-                      ? "Save changes"
-                      : "Submit"}
-                </button>
-              )}
             </div>
           </div>
 
-          <div className="border-t border-gray-200 p-6 sm:p-7 dark:border-gray-800">
+          <div className="flex gap-6 overflow-x-auto border-y border-gray-200 px-4 sm:px-6 dark:border-gray-800" role="tablist" aria-label="Workspace sections">
+            <button
+              type="button"
+              role="tab"
+              id="workspace-details-tab"
+              aria-selected={activeFormTab === "workspace"}
+              aria-controls="workspace-details-panel"
+              onClick={() => setActiveFormTab("workspace")}
+              className={`relative flex shrink-0 items-center gap-2 border-b-2 py-4 text-sm font-medium transition ${activeFormTab === "workspace" ? "border-brand-500 text-brand-600 dark:text-brand-400" : "border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white"}`}
+            >
+              <LayoutIcon className="size-4" />
+              Add workspace
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="workspace-platforms-tab"
+              aria-selected={activeFormTab === "platforms"}
+              aria-controls="workspace-platforms-panel"
+              onClick={() => setActiveFormTab("platforms")}
+              className={`relative flex shrink-0 items-center gap-2 border-b-2 py-4 text-sm font-medium transition ${activeFormTab === "platforms" ? "border-brand-500 text-brand-600 dark:text-brand-400" : "border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white"}`}
+            >
+              <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <rect x="2.75" y="2.75" width="5.5" height="5.5" rx="1" />
+                <rect x="11.75" y="2.75" width="5.5" height="5.5" rx="1" />
+                <rect x="2.75" y="11.75" width="5.5" height="5.5" rx="1" />
+                <rect x="11.75" y="11.75" width="5.5" height="5.5" rx="1" />
+              </svg>
+              Platforms
+            </button>
+          </div>
+          {formError && (
+            <p className="px-6 pt-4 text-sm text-red-600" role="alert">{formError}</p>
+          )}
+
+          {activeFormTab === "workspace" && (
+          <div id="workspace-details-panel" role="tabpanel" aria-labelledby="workspace-details-tab" className="p-6 sm:p-7">
             <div className="grid gap-6 md:grid-cols-2">
               {/* Workspace image */}
               <div className="flex items-center gap-4 md:col-span-2">
@@ -834,31 +1032,36 @@ export default function Workspace() {
                   required
                   type="text"
                   value={formValues.name}
+                  onBlur={() => showFieldValidationError("name")}
                   onChange={(event) =>
                     handleFieldChange("name", event.target.value)
                   }
                   placeholder="Enter workspace name"
-                  className={fieldClass}
+                  className={fieldInputClass("name")}
+                  aria-invalid={Boolean(fieldErrors.name)}
+                  aria-describedby={fieldErrors.name ? "workspace-field-error-name" : undefined}
                 />
+                {renderFieldError("name")}
               </div>
 
               <div className="md:col-span-1">
                 <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
                   Status <span className="text-red-500">*</span>
                 </label>
-                <SearchableSelect
+                <select
                   required
-                  label="Status"
                   value={formValues.status}
-                  onChange={(val) =>
+                  onChange={(event) =>
                     handleFieldChange(
                       "status",
-                      val as WorkspaceStatus,
+                      event.target.value as WorkspaceStatus,
                     )
                   }
-                  options={["Enabled", "Disabled"]}
                   className={fieldClass}
-                />
+                >
+                  <option value="Enabled">Enabled</option>
+                  <option value="Disabled">Disabled</option>
+                </select>
               </div>
 
               <div className="md:col-span-2">
@@ -868,21 +1071,115 @@ export default function Workspace() {
                 <textarea
                   required
                   value={formValues.description}
+                  onBlur={() => showFieldValidationError("description")}
                   onChange={(event) =>
                     handleFieldChange("description", event.target.value)
                   }
                   rows={4}
                   placeholder="Enter description"
-                  className={fieldClass}
+                  className={fieldInputClass("description")}
+                  aria-invalid={Boolean(fieldErrors.description)}
+                  aria-describedby={fieldErrors.description ? "workspace-field-error-description" : undefined}
                 />
+                {renderFieldError("description")}
               </div>
             </div>
 
-            {formError && (
-              <p className="mt-4 text-sm text-red-600">{formError}</p>
-            )}
           </div>
+          )}
+
+        {activeFormTab === "platforms" && (
+          <div id="workspace-platforms-panel" role="tabpanel" aria-labelledby="workspace-platforms-tab" className="p-6 sm:p-7">
+            <p className="mb-5 text-sm text-gray-500 dark:text-gray-400">Email (SMTP) settings for this workspace.</p>
+            <div className="grid gap-6 md:grid-cols-2">
+              <div>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Platform Name <span className="text-red-500">*</span></label>
+                <input value={platformValues.platform_name} onBlur={() => showFieldValidationError("platform_name")} onChange={(event) => handlePlatformChange("platform_name", event.target.value)} className={fieldInputClass("platform_name")} aria-invalid={Boolean(fieldErrors.platform_name)} aria-describedby={fieldErrors.platform_name ? "workspace-field-error-platform_name" : undefined} placeholder="Enter platform name" />
+                {renderFieldError("platform_name")}
+              </div>
+              <div>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Mailer <span className="text-red-500">*</span></label>
+                <select value={platformValues.mail_mailer} onChange={(event) => handlePlatformChange("mail_mailer", event.target.value)} className={fieldClass}>
+                  <option value="smtp">smtp</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Host <span className="text-red-500">*</span></label>
+                <input value={platformValues.mail_host} onBlur={() => showFieldValidationError("mail_host")} onChange={(event) => handlePlatformChange("mail_host", event.target.value)} className={fieldInputClass("mail_host")} aria-invalid={Boolean(fieldErrors.mail_host)} aria-describedby={fieldErrors.mail_host ? "workspace-field-error-mail_host" : undefined} placeholder="smtp.example.com" />
+                {renderFieldError("mail_host")}
+              </div>
+              <div>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Port <span className="text-red-500">*</span></label>
+                <input type="number" min={1} max={65535} value={platformValues.mail_port} onBlur={() => showFieldValidationError("mail_port")} onChange={(event) => handlePlatformChange("mail_port", Number(event.target.value))} className={fieldInputClass("mail_port")} aria-invalid={Boolean(fieldErrors.mail_port)} aria-describedby={fieldErrors.mail_port ? "workspace-field-error-mail_port" : undefined} />
+                {renderFieldError("mail_port")}
+              </div>
+              <div>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Username <span className="text-red-500">*</span></label>
+                <input autoComplete="username" value={platformValues.mail_username} onBlur={() => showFieldValidationError("mail_username")} onChange={(event) => handlePlatformChange("mail_username", event.target.value)} className={fieldInputClass("mail_username")} aria-invalid={Boolean(fieldErrors.mail_username)} aria-describedby={fieldErrors.mail_username ? "workspace-field-error-mail_username" : undefined} placeholder="SMTP username" />
+                {renderFieldError("mail_username")}
+              </div>
+              <div>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Password {editingId === null && <span className="text-red-500">*</span>} {editingId !== null && "(leave blank to keep current)"}</label>
+                <div className="relative">
+                  <input type={showPassword ? "text" : "password"} autoComplete="new-password" value={platformValues.mail_password} onBlur={() => showFieldValidationError("mail_password")} onChange={(event) => handlePlatformChange("mail_password", event.target.value)} className={`${fieldInputClass("mail_password")} pe-16`} aria-invalid={Boolean(fieldErrors.mail_password)} aria-describedby={fieldErrors.mail_password ? "workspace-field-error-mail_password" : undefined} placeholder={editingId !== null && workspaces.find((item) => item.id === editingId)?.has_mail_password ? "Configured; enter a new password to replace" : "SMTP password"} />
+                  <button type="button" onClick={() => setShowPassword((visible) => !visible)} className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-xs font-medium text-brand-500">{showPassword ? "Hide" : "Show"}</button>
+                </div>
+                {renderFieldError("mail_password")}
+              </div>
+              <div>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Encryption</label>
+                <select value={platformValues.mail_encryption} onChange={(event) => handlePlatformChange("mail_encryption", event.target.value as PlatformFormValues["mail_encryption"])} className={fieldClass}>
+                  <option value="TLS">TLS</option><option value="SSL">SSL</option><option value="none">None</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">From Address <span className="text-red-500">*</span></label>
+                <input type="email" value={platformValues.mail_from_address} onBlur={() => showFieldValidationError("mail_from_address")} onChange={(event) => handlePlatformChange("mail_from_address", event.target.value)} className={fieldInputClass("mail_from_address")} aria-invalid={Boolean(fieldErrors.mail_from_address)} aria-describedby={fieldErrors.mail_from_address ? "workspace-field-error-mail_from_address" : undefined} placeholder="sender@example.com" />
+                {renderFieldError("mail_from_address")}
+              </div>
+              <div>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">From Name <span className="text-red-500">*</span></label>
+                <input value={platformValues.mail_from_name} onBlur={() => showFieldValidationError("mail_from_name")} onChange={(event) => handlePlatformChange("mail_from_name", event.target.value)} className={fieldInputClass("mail_from_name")} aria-invalid={Boolean(fieldErrors.mail_from_name)} aria-describedby={fieldErrors.mail_from_name ? "workspace-field-error-mail_from_name" : undefined} placeholder="Sender name" />
+                {renderFieldError("mail_from_name")}
+              </div>
+              <div>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Status</label>
+                <select value={platformValues.mail_status} onChange={(event) => handlePlatformChange("mail_status", event.target.value as PlatformFormValues["mail_status"])} className={fieldClass}>
+                  <option value="Enabled">Enable</option><option value="Disabled">Disable</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        )}
+        <div className="flex justify-end border-t border-gray-200 p-4 sm:px-7 dark:border-gray-800">
+          {(editingId === null ? canCreate : canUpdate) && (
+            <button
+              type="button"
+              onClick={() => {
+                if (activeFormTab === "workspace") {
+                  setActiveFormTab("platforms");
+                  return;
+                }
+                void handleSave();
+              }}
+              disabled={
+                isSaving ||
+                (activeFormTab === "workspace" ? !canContinue : !canSubmit)
+              }
+              className="h-10 min-w-28 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {activeFormTab === "workspace"
+                ? "Next"
+                : isSaving
+                  ? "Saving…"
+                  : editingId !== null
+                    ? "Save changes"
+                    : "Submit"}
+            </button>
+          )}
+        </div>
         </section>
+        </>
       )}
 
       {deleteId !== null && (

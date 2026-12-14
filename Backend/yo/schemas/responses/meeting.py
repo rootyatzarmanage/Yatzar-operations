@@ -7,7 +7,7 @@ from pydantic import (BaseModel,ConfigDict,Field,field_validator)
 
 class MeetingParticipantResponse(BaseModel):
     id: UUID
-    type: Literal["contact", "lead", "customer"]
+    type: Literal["contact", "lead", "customer", "team"]
 
 
 class MeetingResponse(BaseModel):
@@ -16,9 +16,12 @@ class MeetingResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    assigned_to: UUID | None = None
     title: str = Field(..., min_length=1, max_length=200)
     venue: str | None = None
     location: str | None = None
+    meeting_provider: str | None = None
+    meeting_link: str | None = None
     all_day: bool
     starts_at: datetime
     ends_at: datetime

@@ -143,3 +143,25 @@ async def delete_option(
             status_code=500,
             detail="Failed to delete option",
         )
+
+
+@router.get("/options/{option_id}/usage")
+async def get_option_usage(
+    option_id: UUID,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    try:
+        return SuccessResponse(
+            success=True,
+            message="Option usage retrieved successfully",
+            data=await get_service(session).get_option_usage(option_id),
+        )
+    except (HTTPException, AppException):
+        raise
+    except Exception:
+        logger.exception("Failed to retrieve option usage")
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to retrieve option usage",
+        )

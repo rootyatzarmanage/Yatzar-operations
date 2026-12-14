@@ -24,6 +24,7 @@ class CalendarEvent(Base):
     all_day: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    next_reminder_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     repeat_frequency: Mapped[str] = mapped_column(String(20), default="None", nullable=False)
     reminder: Mapped[str] = mapped_column(String(30), default="None", nullable=False)
     guests_reminder: Mapped[str] = mapped_column(String(30), default="None", nullable=False)

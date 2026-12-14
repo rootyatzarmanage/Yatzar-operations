@@ -2,6 +2,9 @@ import { request } from "@/api/client";
 
 export type EmployeeRecord = {
   id: string;
+  user_id?: string | null;
+  workspaces?: Array<{ id: string; name: string }>;
+  status?: number;
   employee_code: string;
   employee_name: string | null;
   display_name?: string | null;
@@ -48,6 +51,22 @@ export function getEmployee(id: string) {
 export function createEmployee(payload: Record<string, unknown>) {
   return request<EmployeeRecord>("/employees", {
     method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function uploadEmployeeFile(employeeId: string, fileType: string, file: File) {
+  const body = new FormData();
+  body.append("file", file);
+  return request<{ path: string }>(`/employees/${employeeId}/files/${fileType}`, {
+    method: "POST",
+    body,
+  });
+}
+
+export function saveEmployeeDraftAsEmployee(id: string, payload: Record<string, unknown>) {
+  return request<EmployeeRecord>(`/employees/${id}/save`, {
+    method: "PUT",
     body: JSON.stringify(payload),
   });
 }

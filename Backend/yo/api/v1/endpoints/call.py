@@ -47,7 +47,7 @@ async def create_call(
 async def list_calls(
     session: DatabaseSession,
     current_user: CurrentUser,
-    workspace_id: UUID | None = Query(default=None),
+    workspace_id: UUID = Query(...),
     call_id: UUID | None = Query(default=None),
     search: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
