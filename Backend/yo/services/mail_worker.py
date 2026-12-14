@@ -14,7 +14,7 @@ from yo.core.config import settings
 from yo.core.database import AsyncSessionLocal, engine
 from yo.core.email import send_email
 from yo.core.mail_schedule import aware, occurrence, reminder_offset
-from yo.models.calendar_event import CalendarEvent
+from yo.models.calendar_event import CalendarEvent, CalendarEventGuest
 from yo.models.call import Call
 from yo.models.contact import Contact, ContactTag
 from yo.models.email_marketing import EmailMarketing, EmailMarketingRecipient
