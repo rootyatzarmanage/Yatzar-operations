@@ -632,8 +632,7 @@ export default function RecordPage<T extends StoredRecord>({
   };
 
   const setField = (key: string, value: string | boolean) => {
-    const mailingKeysList = [mailingKeys.building, mailingKeys.street, mailingKeys.city, mailingKeys.state, mailingKeys.country, mailingKeys.postalCode];
-    setValues((current) => ({ ...current, [key]: value, ...(mailingKeysList.includes(key) ? { ...(mailingKeys.latitude ? { [mailingKeys.latitude]: "" } : {}), ...(mailingKeys.longitude ? { [mailingKeys.longitude]: "" } : {}) } : {}) }));
+    setValues((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: undefined }));
   };
 
@@ -1223,8 +1222,10 @@ export default function RecordPage<T extends StoredRecord>({
                   (() => {
                     const isMailingAddress = ["address", "address information"].includes(section.title.trim().toLowerCase());
                     const addressFromValues = Object.values(mailingKeys).slice(0, 6).map((key) => key ? String(values[key] ?? "").trim() : "").filter(Boolean).join(", ");
-                    const latitude = mailingKeys.latitude ? Number(values[mailingKeys.latitude] ?? "") : NaN;
-                    const longitude = mailingKeys.longitude ? Number(values[mailingKeys.longitude] ?? "") : NaN;
+                    const latitudeValue = mailingKeys.latitude ? String(values[mailingKeys.latitude] ?? "").trim() : "";
+                    const longitudeValue = mailingKeys.longitude ? String(values[mailingKeys.longitude] ?? "").trim() : "";
+                    const latitude = latitudeValue ? Number(latitudeValue) : NaN;
+                    const longitude = longitudeValue ? Number(longitudeValue) : NaN;
                     return (
                   <section key={section.title} className="mb-4 inline-block w-full break-inside-avoid rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
                     <div className="border-b border-gray-100 pb-3 dark:border-gray-800">
@@ -1235,12 +1236,6 @@ export default function RecordPage<T extends StoredRecord>({
                       address={addressFromValues}
                       point={Number.isFinite(latitude) && Number.isFinite(longitude) ? { lat: latitude, lon: longitude } : null}
                       onPointChange={(point) => setValues((current) => ({ ...current, ...(mailingKeys.latitude ? { [mailingKeys.latitude]: String(point.lat) } : {}), ...(mailingKeys.longitude ? { [mailingKeys.longitude]: String(point.lon) } : {}) }))}
-                      onAddressChange={(parts) => setValues((current) => {
-                        const next = { ...current };
-                        const pairs: Array<[string | undefined, string]> = [[mailingKeys.building, parts.building], [mailingKeys.street, parts.street], [mailingKeys.city, parts.city], [mailingKeys.state, parts.state], [mailingKeys.country, parts.country], [mailingKeys.postalCode, parts.postalCode], [mailingKeys.latitude, parts.latitude], [mailingKeys.longitude, parts.longitude]];
-                        pairs.forEach(([key, value]) => { if (key) next[key] = value; });
-                        return next;
-                      })}
                     />}
                     <div className="mt-4 grid gap-3 min-[560px]:grid-cols-2">{section.fields.map(renderField)}</div>
                   </section>

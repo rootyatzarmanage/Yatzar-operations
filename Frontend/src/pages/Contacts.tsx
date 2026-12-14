@@ -143,6 +143,8 @@ const contactFieldLimits: Partial<Record<StringFieldKey, { maxLength?: number; m
   mobileCountryCode: { maxLength: 10 },
   leadSource: { maxLength: 100 },
   department: { maxLength: 150 },
+  latitude: {},
+  longitude: {},
 };
 const maxContactPhotoSize = 5 * 1024 * 1024;
 const contactBulkImportFields: SpreadsheetImportField[] = [
@@ -183,6 +185,14 @@ const contactBulkImportFields: SpreadsheetImportField[] = [
 ];
 
 function contactFieldError(field: StringFieldKey, value: string) {
+  if (field === "latitude" || field === "longitude") {
+    if (!value.trim()) return "";
+    const coordinate = Number(value);
+    if (!Number.isFinite(coordinate)) return `Enter a valid ${field}.`;
+    const limit = field === "latitude" ? 90 : 180;
+    if (coordinate < -limit || coordinate > limit) return `${field === "latitude" ? "Latitude" : "Longitude"} must be between -${limit} and ${limit}.`;
+    return "";
+  }
   if (field === "linkedinUrl") {
     const error = validateLinkedInUrl(value);
     if (error) return error;
@@ -845,8 +855,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   };
 
   const updateField = (field: FieldKey, value: string | boolean) => {
-    const mailingFields: FieldKey[] = ["addressLine1", "addressLine2", "city", "state", "country", "pincode"];
-    setFormValues((current) => ({ ...current, [field]: value, ...(mailingFields.includes(field) ? { latitude: "", longitude: "" } : {}) }));
+    setFormValues((current) => ({ ...current, [field]: value }));
     setFormErrors((current) => ({ ...current, [field]: undefined }));
   };
 
@@ -1149,6 +1158,9 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       inputMode?: "text" | "email" | "tel" | "decimal";
       fullWidth?: boolean;
       placeholder?: string;
+      min?: number;
+      max?: number;
+      step?: number | "any";
     } = {},
   ) => {
     const error = formErrors[field] || contactFieldError(field, formValues[field]);
@@ -1165,6 +1177,9 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
         name={field}
         type={options.type ?? "text"}
         inputMode={options.inputMode}
+        min={options.min}
+        max={options.max}
+        step={options.step}
         placeholder={options.placeholder}
         value={formValues[field]}
         onChange={(event) => updateField(field, event.target.value)}
@@ -1217,6 +1232,8 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
         {renderInput(field("Pincode"), "Pincode", {
           placeholder: "Enter pincode",
         })}
+        {!otherAddress && renderInput("latitude", "Latitude", { type: "number", inputMode: "decimal", min: -90, max: 90, step: "any", placeholder: "Enter latitude (-90 to 90)" })}
+        {!otherAddress && renderInput("longitude", "Longitude", { type: "number", inputMode: "decimal", min: -180, max: 180, step: "any", placeholder: "Enter longitude (-180 to 180)" })}
       </div>
     );
   };
@@ -2040,7 +2057,6 @@ const handleBulkTag = async () => {
                     address={[formValues.addressLine1, formValues.addressLine2, formValues.city, formValues.state, formValues.country, formValues.pincode].filter(Boolean).join(", ")}
                     point={formValues.latitude && formValues.longitude ? { lat: Number(formValues.latitude), lon: Number(formValues.longitude) } : null}
                     onPointChange={(point) => setFormValues((current) => ({ ...current, latitude: String(point.lat), longitude: String(point.lon) }))}
-                    onAddressChange={(parts) => setFormValues((current) => ({ ...current, addressLine1: parts.building, addressLine2: parts.street, city: parts.city, state: parts.state, country: parts.country, pincode: parts.postalCode, latitude: parts.latitude, longitude: parts.longitude }))}
                   />
                   {renderAddressFields()}
                   <div className="border-t border-gray-100 pt-4 dark:border-gray-800">

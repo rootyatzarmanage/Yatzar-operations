@@ -49,7 +49,6 @@ _AUDIT_CAPTURED_KEY = "yatzar_audit_captured"
 _SKIP_TABLES = {"audit_logs", "contact_tags"}
 _SENSITIVE_FIELD_NAMES = (
     "password", "token", "secret", "credential", "authorization", "mail_password",
-    "content", "body", "html", "message",
 )
 _AUDIT_METADATA_FIELDS = {
     "id", "user_id", "created_at", "updated_at", "deleted_at",
@@ -195,17 +194,28 @@ def _entity_action(entity: Any, operation: str, state: Any) -> str:
     return "updated"
 
 
-def _changed_fields(state: Any, is_new: bool) -> list[str]:
+def _changed_fields(state: Any, is_new: bool, is_deleted: bool = False) -> list[str]:
     keys = {
         attribute.key
         for attribute in state.mapper.column_attrs
-        if is_new or state.attrs[attribute.key].history.has_changes()
+        if is_new or is_deleted or state.attrs[attribute.key].history.has_changes()
     }
     return sorted(
         key for key in keys
         if key.lower() not in _AUDIT_METADATA_FIELDS
         and not any(sensitive in key.lower() for sensitive in _SENSITIVE_FIELD_NAMES)
+        and (not is_new or not _is_empty_audit_value(getattr(state.object, key, None)))
     )
+
+
+def _is_empty_audit_value(value: Any) -> bool:
+    if value is None or value is False:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    if isinstance(value, (dict, list, tuple, set)):
+        return not value
+    return False
 
 
 def _json_safe(value: Any) -> Any:
@@ -235,7 +245,7 @@ def _json_safe(value: Any) -> Any:
 def _changed_values(state: Any, is_new: bool, is_deleted: bool = False) -> dict[str, dict[str, Any]]:
     changes: dict[str, dict[str, Any]] = {}
     entity = state.object
-    for field in _changed_fields(state, is_new):
+    for field in _changed_fields(state, is_new, is_deleted):
         current_value = getattr(entity, field, None)
         if is_new:
             changes[field] = {"old": None, "new": _json_safe(current_value)}
@@ -376,7 +386,7 @@ def capture_orm_changes(session: Session, _flush_context: Any, _instances: Any) 
     for entity in tuple(session.deleted):
         if getattr(entity, "__tablename__", "") not in _SKIP_TABLES:
             state = inspect(entity)
-            pending.append((entity, _entity_action(entity, "deleted", state), _changed_fields(state, False), _changed_values(state, False, is_deleted=True)))
+            pending.append((entity, _entity_action(entity, "deleted", state), _changed_fields(state, False, is_deleted=True), _changed_values(state, False, is_deleted=True)))
 
     if not pending:
         return
