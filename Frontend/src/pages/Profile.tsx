@@ -2,17 +2,25 @@
 
 import PageMeta from "@/components/common/PageMeta";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
-import { hasPermission, useAuth } from "@/context/AuthContext";
+import { useAuth } from "@/context/AuthContext";
 import { ApiValidationError, request } from "@/api/client";
 import { getStorageFileUrl } from "@/api/storage";
-import { getProfile, updateProfile, uploadProfilePhoto } from "@/api/profile";
 import {
-  getEmployee,
-  listEmployees,
-  updateEmployee,
-  uploadEmployeeFile,
-  type EmployeeRecord,
-} from "@/api/employees";
+  changeEmployeeProfilePassword,
+  createEmployeeExperience,
+  deleteEmployeeExperience,
+  getEmployeeProfile,
+  getProfile,
+  updateEmployeeExperience,
+  updateEmployeeProfile,
+  updateProfile,
+  uploadEmployeeProfileFile,
+  uploadEmployeeProfilePhoto,
+  uploadProfilePhoto,
+  type EmployeeExperience,
+  type EmployeeExperiencePayload,
+  type EmployeeProfile,
+} from "@/api/profile";
 import { listCountries, listDistricts, listStates } from "@/api/locations";
 import { FieldControl } from "@/components/teams/EmployeeFormControls";
 import {
@@ -20,8 +28,22 @@ import {
   type FieldGroup,
   type TeamFormValues,
 } from "@/components/teams/employeeFormConfig";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
+import {
+  Building2,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
 
 type AdminProfileForm = {
   firstName: string;
@@ -49,6 +71,7 @@ const HIDDEN_DOCUMENT_FIELDS = new Set([
   "remarks",
 ]);
 const FRONTEND_ONLY_PROFILE_FIELDS = new Set(["bank_branch"]);
+const PROFILE_FILE_FIELDS = new Set(["photo", "id_proof_file"]);
 const PERMANENT_ADDRESS_FIELDS = [
   "permanent_address_line1",
   "permanent_address_line2",
@@ -89,6 +112,27 @@ const profileFieldGroups: FieldGroup[] = employeeFieldGroups
       group.label !== "Employment Details",
   )
   .map((group) => {
+    if (group.label === "Documents / Other") {
+      const fields = group.fields.filter(
+        (field) =>
+          field.name !== "experience" &&
+          !HIDDEN_DOCUMENT_FIELDS.has(field.name),
+      );
+      const skillsIndex = fields.findIndex((field) => field.name === "skills");
+      const qualificationsIndex = fields.findIndex(
+        (field) => field.name === "qualifications",
+      );
+      if (skillsIndex !== -1 && qualificationsIndex !== -1) {
+        [fields[skillsIndex], fields[qualificationsIndex]] = [
+          fields[qualificationsIndex],
+          fields[skillsIndex],
+        ];
+      }
+      return {
+        ...group,
+        fields,
+      };
+    }
     if (group.label === "Identity & Registration") {
       return {
         ...group,
@@ -109,14 +153,6 @@ const profileFieldGroups: FieldGroup[] = employeeFieldGroups
         { name: "bank_branch", label: "Bank branch" },
       );
       return { ...group, fields: nextFields };
-    }
-    if (group.label === "Documents / Other") {
-      return {
-        ...group,
-        fields: group.fields.filter(
-          (field) => !HIDDEN_DOCUMENT_FIELDS.has(field.name),
-        ),
-      };
     }
     return group;
   });
@@ -155,7 +191,7 @@ function getProfilePhotoUrl(photo: string | null | undefined) {
   return getStorageFileUrl(photo);
 }
 
-function employeeRecordToProfileValues(employee: EmployeeRecord): TeamFormValues {
+function employeeRecordToProfileValues(employee: EmployeeProfile): TeamFormValues {
   const values: TeamFormValues = {};
   for (const group of profileFieldGroups) {
     for (const field of group.fields) {
@@ -169,11 +205,44 @@ function employeeRecordToProfileValues(employee: EmployeeRecord): TeamFormValues
   return values;
 }
 
+function emptyExperienceDraft(): EmployeeExperiencePayload {
+  const now = new Date();
+  return {
+    job_title: "",
+    organization: "",
+    location: "",
+    location_type: "",
+    employment_type: "",
+    source: "",
+    is_current: true,
+    start_month: now.getMonth() + 1,
+    start_year: now.getFullYear(),
+    end_month: null,
+    end_year: null,
+    highlights: "",
+    skills: "",
+    end_current_experience_id: null,
+  };
+}
+
+function sortExperiences(experiences: EmployeeExperience[]) {
+  return [...experiences].sort(
+    (left, right) =>
+      right.start_year - left.start_year ||
+      right.start_month - left.start_month,
+  );
+}
+
+function formatExperienceDate(month: number, year: number) {
+  return new Date(year, month - 1).toLocaleString(undefined, {
+    month: "short",
+    year: "numeric",
+  });
+}
+
 export default function Profile() {
   const { user, refreshUser } = useAuth();
   const isAdmin = user?.role === "Super Admin" || user?.role === "Admin";
-  const canViewTeams = hasPermission(user, "Teams", "view");
-  const canUpdateTeams = hasPermission(user, "Teams", "update");
   const photoInputRef = useRef<HTMLInputElement>(null);
   const saveLock = useRef(false);
 
@@ -200,7 +269,16 @@ export default function Profile() {
     pincode: "",
     photo: user?.photo ?? "",
   });
-  const [employeeRecord, setEmployeeRecord] = useState<EmployeeRecord | null>(null);
+  const [employeeRecord, setEmployeeRecord] = useState<EmployeeProfile | null>(null);
+  const [experiences, setExperiences] = useState<EmployeeExperience[]>([]);
+  const [experienceDraft, setExperienceDraft] =
+    useState<EmployeeExperiencePayload>(emptyExperienceDraft);
+  const [editingExperience, setEditingExperience] =
+    useState<EmployeeExperience | null>(null);
+  const [showExperienceDialog, setShowExperienceDialog] = useState(false);
+  const [experienceEditMode, setExperienceEditMode] = useState(false);
+  const [experienceSaving, setExperienceSaving] = useState(false);
+  const [experienceError, setExperienceError] = useState("");
   const [isDifferentAddress, setIsDifferentAddress] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<Record<string, File>>({});
   const [selectedFilePreviewUrls, setSelectedFilePreviewUrls] = useState<
@@ -346,40 +424,27 @@ export default function Profile() {
       setProfileLoading(true);
       setProfileError("");
       try {
-        const [profile, employees] = await Promise.all([
-          getProfile(),
-          !isAdmin && canViewTeams
-            ? listEmployees().catch(() => [])
-            : Promise.resolve([]),
+        const [profile, matchedEmployee] = await Promise.all([
+          isAdmin ? getProfile() : Promise.resolve(null),
+          isAdmin ? Promise.resolve(null) : getEmployeeProfile(),
         ]);
         if (!active) return;
 
-        const profileName = splitName(profile.name);
-        setAdminForm({
-          ...profileName,
-          email: profile.email,
-          mobile: profile.mobile,
-          country: profile.country || "India",
-          state: profile.state || "Tamil Nadu",
-          district: profile.district || "Coimbatore",
-          pincode: profile.pincode,
-        });
-
-        const matchedEmployee = isAdmin
-          ? null
-          : (employees.find((item) => item.user_id && item.user_id === user?.id) ??
-            employees.find(
-              (item) =>
-                (item.login_email &&
-                  user?.email &&
-                  item.login_email.toLowerCase() === user.email.toLowerCase()) ||
-                (item.username &&
-                  user?.username &&
-                  item.username.toLowerCase() === user.username.toLowerCase()),
-            ) ??
-            null);
+        if (profile) {
+          const profileName = splitName(profile.name);
+          setAdminForm({
+            ...profileName,
+            email: profile.email,
+            mobile: profile.mobile,
+            country: profile.country || "India",
+            state: profile.state || "Tamil Nadu",
+            district: profile.district || "Coimbatore",
+            pincode: profile.pincode,
+          });
+        }
 
         setEmployeeRecord(matchedEmployee);
+        setExperiences(matchedEmployee?.experiences ?? []);
 
         if (matchedEmployee) {
           const employeeValues = employeeRecordToProfileValues(matchedEmployee);
@@ -389,16 +454,18 @@ export default function Profile() {
               employeeValues.bank_branch || loadStoredBankBranch(user?.id),
             employee_code: matchedEmployee.employee_code || "",
             employee_name:
-              matchedEmployee.employee_name || profile.name || name,
-            email: employeeValues.email || profile.email || "",
-            mobile_number: employeeValues.mobile_number || profile.mobile || "",
-            country: employeeValues.country || profile.country || "India",
-            state: employeeValues.state || profile.state || "Tamil Nadu",
-            district: employeeValues.district || profile.district || "Coimbatore",
-            pincode: employeeValues.pincode || profile.pincode || "",
+              matchedEmployee.employee_name || profile?.name || name,
+            email: employeeValues.email || profile?.email || "",
+            mobile_number:
+              employeeValues.mobile_number || profile?.mobile || "",
+            country: employeeValues.country || profile?.country || "India",
+            state: employeeValues.state || profile?.state || "Tamil Nadu",
+            district:
+              employeeValues.district || profile?.district || "Coimbatore",
+            pincode: employeeValues.pincode || profile?.pincode || "",
             photo:
               employeeValues.photo ||
-              profile.profile_image ||
+              profile?.profile_image ||
               user?.photo ||
               "",
           });
@@ -408,14 +475,14 @@ export default function Profile() {
             ...current,
             bank_branch: loadStoredBankBranch(user?.id),
             employee_code: "",
-            employee_name: profile.name || name,
-            email: profile.email || "",
-            mobile_number: profile.mobile || "",
-            country: profile.country || "India",
-            state: profile.state || "Tamil Nadu",
-            district: profile.district || "Coimbatore",
-            pincode: profile.pincode || "",
-            photo: profile.profile_image || user?.photo || "",
+            employee_name: profile?.name || name,
+            email: profile?.email || "",
+            mobile_number: profile?.mobile || "",
+            country: profile?.country || "India",
+            state: profile?.state || "Tamil Nadu",
+            district: profile?.district || "Coimbatore",
+            pincode: profile?.pincode || "",
+            photo: profile?.profile_image || user?.photo || "",
           }));
           setIsDifferentAddress(false);
         }
@@ -436,7 +503,7 @@ export default function Profile() {
     return () => {
       active = false;
     };
-  }, [canViewTeams, isAdmin, name, user?.email, user?.id, user?.photo, user?.username]);
+  }, [isAdmin, name, user?.email, user?.id, user?.photo, user?.username]);
 
   const updateAdminField = (field: keyof AdminProfileForm, value: string) => {
     setAdminForm((current) => ({ ...current, [field]: value }));
@@ -553,6 +620,101 @@ export default function Profile() {
     setProfileError("");
   };
 
+  const openExperienceDialog = (experience?: EmployeeExperience) => {
+    setEditingExperience(experience ?? null);
+    setExperienceDraft(
+      experience
+        ? {
+            job_title: experience.job_title,
+            organization: experience.organization,
+            location: experience.location ?? "",
+            location_type: experience.location_type ?? "",
+            employment_type: experience.employment_type ?? "",
+            source: experience.source ?? "",
+            is_current: experience.is_current,
+            start_month: experience.start_month,
+            start_year: experience.start_year,
+            end_month: experience.end_month,
+            end_year: experience.end_year,
+            highlights: experience.highlights ?? "",
+            skills: experience.skills ?? "",
+            end_current_experience_id: null,
+          }
+        : emptyExperienceDraft(),
+    );
+    setExperienceError("");
+    setShowExperienceDialog(true);
+  };
+
+  const saveExperience = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setExperienceSaving(true);
+    setExperienceError("");
+    try {
+      const payload: EmployeeExperiencePayload = {
+        ...experienceDraft,
+        job_title: experienceDraft.job_title.trim(),
+        organization: experienceDraft.organization.trim(),
+        location: experienceDraft.location?.trim() || null,
+        location_type: experienceDraft.location_type?.trim() || null,
+        employment_type: experienceDraft.employment_type?.trim() || null,
+        source: experienceDraft.source?.trim() || null,
+        end_month: experienceDraft.is_current ? null : experienceDraft.end_month,
+        end_year: experienceDraft.is_current ? null : experienceDraft.end_year,
+        highlights: experienceDraft.highlights?.trim() || null,
+        skills: experienceDraft.skills?.trim() || null,
+        end_current_experience_id: editingExperience
+          ? null
+          : experienceDraft.end_current_experience_id ?? null,
+      };
+      const saved = editingExperience
+        ? await updateEmployeeExperience(editingExperience.id, payload)
+        : await createEmployeeExperience(payload);
+      setExperiences((current) =>
+        sortExperiences([
+          ...current
+            .filter((item) => item.id !== saved.id)
+            .map((item) =>
+              item.id === payload.end_current_experience_id
+                ? {
+                    ...item,
+                    is_current: false,
+                    end_month: new Date().getMonth() + 1,
+                    end_year: new Date().getFullYear(),
+                  }
+                : item,
+            ),
+          saved,
+        ]),
+      );
+      setShowExperienceDialog(false);
+      setEditingExperience(null);
+    } catch (error) {
+      setExperienceError(
+        error instanceof Error ? error.message : "Unable to save experience.",
+      );
+    } finally {
+      setExperienceSaving(false);
+    }
+  };
+
+  const removeExperience = async (experience: EmployeeExperience) => {
+    if (!window.confirm(`Remove ${experience.job_title} at ${experience.organization}?`)) {
+      return;
+    }
+    setExperienceError("");
+    try {
+      await deleteEmployeeExperience(experience.id);
+      setExperiences((current) =>
+        current.filter((item) => item.id !== experience.id),
+      );
+    } catch (error) {
+      setExperienceError(
+        error instanceof Error ? error.message : "Unable to remove experience.",
+      );
+    }
+  };
+
   const persistEmployeeSection = async (group: FieldGroup) => {
     if (saveLock.current || profileLoading) return;
 
@@ -607,139 +769,72 @@ export default function Profile() {
       if (sectionFieldNames.has("bank_branch")) {
         saveStoredBankBranch(user?.id, formValues.bank_branch ?? "");
       }
-      if (employeeRecord && canUpdateTeams) {
-        const payload: Record<string, unknown> = {};
-        for (const fieldName of sectionFieldNames) {
-          if (selectedFiles[fieldName] || FRONTEND_ONLY_PROFILE_FIELDS.has(fieldName)) {
-            continue;
-          }
-          const rawValue = formValues[fieldName] ?? "";
-          const trimmed = rawValue.trim();
-          if (!trimmed) {
-            if (!REQUIRED_EMPLOYEE_UPDATE_FIELDS.has(fieldName)) {
-              payload[fieldName] = null;
-            }
-          } else {
-            payload[fieldName] = trimmed;
-          }
-        }
-
-        if (group.label === "Address") {
-          if (isDifferentAddress) {
-            for (const fieldName of PERMANENT_ADDRESS_FIELDS) {
-              const trimmed = (formValues[fieldName] ?? "").trim();
-              payload[fieldName] = trimmed || null;
-            }
-          } else {
-            for (const fieldName of PERMANENT_ADDRESS_FIELDS) {
-              payload[fieldName] = null;
-            }
-          }
-        }
-
-        if (Object.keys(payload).length > 0) {
-          await updateEmployee(employeeRecord.id, payload);
-        }
-
-        if (sectionFieldNames.has("photo") && selectedFiles.photo) {
-          await uploadProfilePhoto(selectedFiles.photo);
-          setPhotoLoadFailed(false);
-        }
-
-        for (const fieldName of sectionFieldNames) {
-          if (fieldName === "photo" || !selectedFiles[fieldName]) continue;
-          const fileType =
-            fieldName === "resume_file"
-              ? "resume"
-              : fieldName === "offer_letter_file"
-                ? "offerletter"
-                : "id-proof";
-          await uploadEmployeeFile(
-            employeeRecord.id,
-            fileType,
-            selectedFiles[fieldName],
-          );
-        }
-
-        const refreshed = await getEmployee(employeeRecord.id);
-        setEmployeeRecord(refreshed);
-        setFormValues({
-          ...employeeRecordToProfileValues(refreshed),
-          bank_branch:
-            String(refreshed.bank_branch ?? "") ||
-            formValues.bank_branch ||
-            loadStoredBankBranch(user?.id),
-        });
-        setIsDifferentAddress(Boolean(refreshed.permanent_address_line1));
-        clearSectionFiles(sectionFieldNames);
-        await refreshUser();
-      } else {
-        if (sectionFieldNames.has("photo") && selectedFiles.photo) {
-          await uploadProfilePhoto(selectedFiles.photo);
-          setPhotoLoadFailed(false);
-          clearSectionFiles(new Set(["photo"]));
-          await refreshUser();
-        }
-        const canSaveViaProfileEndpoint =
-          group.label === "Profile" ||
-          group.label === "Contact Details" ||
-          group.label === "Address";
-        if (group.label === "Statutory / Compliance") {
-          const hasServerStatutoryChanges = [
-            "aadhar_number",
-            "pan_number",
-            "uan_number",
-            "bank_name",
-            "account_number",
-            "ifsc_code",
-          ].some(
-            (key) =>
-              (formValues[key] ?? "").trim() !==
-              String(employeeRecord?.[key] ?? "").trim(),
-          );
-          if (hasServerStatutoryChanges) {
-            throw new Error(
-              "You do not have permission to update statutory fields.",
-            );
-          }
-          setSectionNoticeKey(group.label);
-          setSectionNoticeText("Bank branch saved.");
-          return;
-        }
-        if (!canSaveViaProfileEndpoint) {
-          throw new Error(
-            "You do not have permission to update this section.",
-          );
-        }
-        const saved = await updateProfile({
-          name:
-            formValues.employee_name ||
-            user?.display_name ||
-            user?.employee_name ||
-            user?.username ||
-            "",
-          email: employeeRecord
-            ? user?.email || formValues.email || ""
-            : formValues.email || user?.email || "",
-          mobile: formValues.mobile_number || "",
-          country: formValues.country || "",
-          state: formValues.state || "",
-          district: formValues.district || "",
-          pincode: formValues.pincode || "",
-        });
-        setFormValues((current) => ({
-          ...current,
-          employee_name: saved.name || current.employee_name,
-          email: employeeRecord ? current.email : saved.email,
-          mobile_number: saved.mobile,
-          country: saved.country || "India",
-          state: saved.state || "Tamil Nadu",
-          district: saved.district || "Coimbatore",
-          pincode: saved.pincode,
-          photo: saved.profile_image || current.photo,
-        }));
-        await refreshUser();
+      if (!employeeRecord) {
+        throw new Error("An active employee profile is required.");
       }
+
+      const payload: Record<string, unknown> = {};
+      for (const fieldName of sectionFieldNames) {
+        if (
+          PROFILE_FILE_FIELDS.has(fieldName) ||
+          selectedFiles[fieldName] ||
+          FRONTEND_ONLY_PROFILE_FIELDS.has(fieldName)
+        ) {
+          continue;
+        }
+        const rawValue = formValues[fieldName] ?? "";
+        const trimmed = rawValue.trim();
+        if (!trimmed) {
+          if (!REQUIRED_EMPLOYEE_UPDATE_FIELDS.has(fieldName)) {
+            payload[fieldName] = null;
+          }
+        } else {
+          payload[fieldName] = trimmed;
+        }
+      }
+
+      if (group.label === "Address") {
+        if (isDifferentAddress) {
+          for (const fieldName of PERMANENT_ADDRESS_FIELDS) {
+            const trimmed = (formValues[fieldName] ?? "").trim();
+            payload[fieldName] = trimmed || null;
+          }
+        } else {
+          for (const fieldName of PERMANENT_ADDRESS_FIELDS) {
+            payload[fieldName] = null;
+          }
+        }
+      }
+
+      if (Object.keys(payload).length > 0) {
+        await updateEmployeeProfile(payload);
+      }
+
+      if (sectionFieldNames.has("photo") && selectedFiles.photo) {
+        await uploadEmployeeProfilePhoto(selectedFiles.photo);
+        setPhotoLoadFailed(false);
+      }
+
+      for (const fieldName of sectionFieldNames) {
+        if (fieldName === "photo" || !selectedFiles[fieldName]) continue;
+        if (fieldName !== "id_proof_file") {
+          throw new Error("This document cannot be uploaded from your profile.");
+        }
+        await uploadEmployeeProfileFile(selectedFiles[fieldName]);
+      }
+
+      const refreshed = await getEmployeeProfile();
+      setEmployeeRecord(refreshed);
+      setFormValues({
+        ...employeeRecordToProfileValues(refreshed),
+        bank_branch:
+          String(refreshed.bank_branch ?? "") ||
+          formValues.bank_branch ||
+          loadStoredBankBranch(user?.id),
+      });
+      setIsDifferentAddress(Boolean(refreshed.permanent_address_line1));
+      clearSectionFiles(sectionFieldNames);
+      await refreshUser();
       setSectionNoticeKey(group.label);
       setSectionNoticeText(`${group.label} saved.`);
     } catch (error) {
@@ -827,7 +922,9 @@ export default function Profile() {
     }
     setPhotoSaving(true);
     try {
-      const uploaded = await uploadProfilePhoto(file);
+      const uploaded = isAdmin
+        ? await uploadProfilePhoto(file)
+        : await uploadEmployeeProfilePhoto(file);
       setPhotoLoadFailed(false);
       setFormValues((current) => ({ ...current, photo: uploaded.photo }));
       updateFile("photo", null);
@@ -850,10 +947,14 @@ export default function Profile() {
     setPasswordError("");
     setPasswordNotice("");
     try {
-      await request<null>("/profile/change-password", {
-        method: "POST",
-        body: JSON.stringify(passwordForm),
-      });
+      if (isAdmin) {
+        await request<null>("/profile/change-password", {
+          method: "POST",
+          body: JSON.stringify(passwordForm),
+        });
+      } else {
+        await changeEmployeeProfilePassword(passwordForm);
+      }
       setPasswordNotice("Password changed successfully.");
       setPasswordForm({
         current_password: "",
@@ -1125,133 +1226,301 @@ export default function Profile() {
             const showNotice =
               sectionNoticeKey === group.label && Boolean(sectionNoticeText);
             return (
-              <section key={group.label} className={cardClass}>
-                <div className="mb-4">
-                  <div className="flex items-center gap-2">
-                    <Icon className="size-4 text-gray-500 dark:text-gray-400" />
-                    <h2 className="text-base font-semibold text-gray-900 dark:text-white">
-                      {group.label}
-                    </h2>
+              <Fragment key={group.label}>
+                <section className={cardClass}>
+                  <div className="mb-4">
+                    <div className="flex items-center gap-2">
+                      <Icon className="size-4 text-gray-500 dark:text-gray-400" />
+                      <h2 className="text-base font-semibold text-gray-900 dark:text-white">
+                        {group.label}
+                      </h2>
+                    </div>
+                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                      {SECTION_DESCRIPTIONS[group.label]}
+                    </p>
                   </div>
-                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                    {SECTION_DESCRIPTIONS[group.label]}
-                  </p>
-                </div>
-                <form
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void persistEmployeeSection(group);
-                  }}
-                >
-                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                    {group.label === "Address" && (
-                      <h4 className="text-sm font-semibold text-gray-800 md:col-span-2 dark:text-white/90">
-                        Current address
-                      </h4>
-                    )}
-                    {group.fields.map((field) => {
-                      const isReadOnly = READ_ONLY_PROFILE_FIELDS.includes(
-                        field.name,
-                      );
-                      return (
-                        <div
-                          key={field.name}
-                          className={
-                            field.type === "textarea" ||
-                            field.type === "conditional-address"
-                              ? "md:col-span-2"
-                              : ""
-                          }
-                        >
-                          <span
-                            className={`mb-2 block text-sm font-medium ${validationErrors[field.name] ? "text-error-500" : "text-gray-700 dark:text-gray-300"}`}
-                          >
-                            {field.label}
-                            {field.required && !isReadOnly && (
-                              <span className="ms-1 text-error-500">*</span>
-                            )}
-                          </span>
-                          <FieldControl
-                            field={field}
-                            value={formValues[field.name]}
-                            selectedFile={selectedFiles[field.name]}
-                            selectedFilePreviewUrl={
-                              selectedFilePreviewUrls[field.name]
-                            }
-                            onFileChange={(file) =>
-                              updateFile(field.name, file)
-                            }
-                            onValueChange={(value) =>
-                              updateFormValue(field.name, value)
-                            }
-                            isDifferentAddress={isDifferentAddress}
-                            onDifferentAddressChange={(value) => {
-                              setIsDifferentAddress(value);
-                              if (!value) {
-                                PERMANENT_ADDRESS_FIELDS.forEach((fieldName) =>
-                                  updateFormValue(fieldName, ""),
-                                );
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void persistEmployeeSection(group);
+                    }}
+                  >
+                    <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                      {group.label === "Address" && (
+                        <h4 className="text-sm font-semibold text-gray-800 md:col-span-2 dark:text-white/90">
+                          Current address
+                        </h4>
+                      )}
+                      {group.fields.map((field) => {
+                        const isReadOnly = READ_ONLY_PROFILE_FIELDS.includes(
+                          field.name,
+                        );
+                        return (
+                          <Fragment key={field.name}>
+                            <div
+                              className={
+                                field.type === "textarea" ||
+                                field.type === "conditional-address"
+                                  ? "md:col-span-2"
+                                  : ""
                               }
-                            }}
-                            addressValues={formValues}
-                            onAddressValueChange={updateFormValue}
-                            hasError={Boolean(validationErrors[field.name])}
-                            readOnlyFields={READ_ONLY_PROFILE_FIELDS}
-                            optionsOverride={
-                              field.name === "country"
-                                ? countries
-                                : field.name === "state"
-                                  ? formValues.country
-                                    ? states
-                                    : []
-                                  : field.name === "district"
-                                    ? formValues.country && formValues.state
-                                      ? districts
-                                      : []
-                                    : undefined
-                            }
-                            optionsOverrides={{
-                              permanent_country: countries,
-                              permanent_state: formValues.permanent_country
-                                ? permStates
-                                : [],
-                              permanent_district:
-                                formValues.permanent_country &&
-                                formValues.permanent_state
-                                  ? permDistricts
-                                  : [],
-                            }}
-                          />
-                          {validationErrors[field.name] && (
-                            <span className="mt-1.5 block text-xs text-error-500">
-                              {validationErrors[field.name]}
-                            </span>
-                          )}
-                          {field.description && (
-                            <span className="mt-1.5 block text-xs text-gray-400">
-                              {field.description}
-                            </span>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                  <div className="mt-4 flex items-center justify-end gap-3">
-                    {showNotice && (
-                      <span className="text-xs text-green-600">
-                        {sectionNoticeText}
-                      </span>
-                    )}
-                    <button
-                      type="submit"
-                      disabled={profileLoading || savingSection !== null}
-                      className="rounded-lg bg-[#00a6f4] px-3 py-2 text-xs font-medium text-white disabled:opacity-50"
-                    >
-                      {isSectionSaving ? "Saving..." : "Save"}
-                    </button>
-                  </div>
-                </form>
-              </section>
+                            >
+                              <span
+                                className={`mb-2 block text-sm font-medium ${validationErrors[field.name] ? "text-error-500" : "text-gray-700 dark:text-gray-300"}`}
+                              >
+                                {field.label}
+                                {field.required && !isReadOnly && (
+                                  <span className="ms-1 text-error-500">*</span>
+                                )}
+                              </span>
+                              <FieldControl
+                                field={field}
+                                value={formValues[field.name]}
+                                selectedFile={selectedFiles[field.name]}
+                                selectedFilePreviewUrl={
+                                  selectedFilePreviewUrls[field.name]
+                                }
+                                onFileChange={(file) =>
+                                  updateFile(field.name, file)
+                                }
+                                onValueChange={(value) =>
+                                  updateFormValue(field.name, value)
+                                }
+                                isDifferentAddress={isDifferentAddress}
+                                onDifferentAddressChange={(value) => {
+                                  setIsDifferentAddress(value);
+                                  if (!value) {
+                                    PERMANENT_ADDRESS_FIELDS.forEach(
+                                      (fieldName) =>
+                                        updateFormValue(fieldName, ""),
+                                    );
+                                  }
+                                }}
+                                addressValues={formValues}
+                                onAddressValueChange={updateFormValue}
+                                hasError={Boolean(validationErrors[field.name])}
+                                readOnlyFields={READ_ONLY_PROFILE_FIELDS}
+                                optionsOverride={
+                                  field.name === "country"
+                                    ? countries
+                                    : field.name === "state"
+                                      ? formValues.country
+                                        ? states
+                                        : []
+                                      : field.name === "district"
+                                        ? formValues.country && formValues.state
+                                          ? districts
+                                          : []
+                                        : undefined
+                                }
+                                optionsOverrides={{
+                                  permanent_country: countries,
+                                  permanent_state: formValues.permanent_country
+                                    ? permStates
+                                    : [],
+                                  permanent_district:
+                                    formValues.permanent_country &&
+                                    formValues.permanent_state
+                                      ? permDistricts
+                                      : [],
+                                }}
+                              />
+                              {validationErrors[field.name] && (
+                                <span className="mt-1.5 block text-xs text-error-500">
+                                  {validationErrors[field.name]}
+                                </span>
+                              )}
+                              {field.description && (
+                                <span className="mt-1.5 block text-xs text-gray-400">
+                                  {field.description}
+                                </span>
+                              )}
+                            </div>
+                            {group.label === "Documents / Other" &&
+                              field.name === "id_proof_file" && (
+                                <div className="rounded-lg border border-gray-200 p-4 dark:border-gray-700">
+                                  <header className="mb-4 flex items-center justify-between gap-2">
+                                    <h3 className="text-base font-semibold text-gray-900 dark:text-white">
+                                      Experience
+                                    </h3>
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => openExperienceDialog()}
+                                        disabled={
+                                          profileLoading || !employeeRecord
+                                        }
+                                        aria-label="Add experience"
+                                        title="Add experience"
+                                        className="inline-flex size-8 items-center justify-center rounded-full border border-gray-200 text-gray-600 hover:bg-gray-50 hover:text-brand-600 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
+                                      >
+                                        <Plus size={18} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setExperienceEditMode(
+                                            (editing) => !editing,
+                                          )
+                                        }
+                                        disabled={
+                                          profileLoading ||
+                                          experiences.length === 0
+                                        }
+                                        aria-label={
+                                          experienceEditMode
+                                            ? "Finish editing experiences"
+                                            : "Edit experiences"
+                                        }
+                                        title={
+                                          experienceEditMode
+                                            ? "Finish editing"
+                                            : "Edit experiences"
+                                        }
+                                        className="inline-flex size-8 items-center justify-center rounded-full border border-gray-200 text-gray-600 hover:bg-gray-50 hover:text-brand-600 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
+                                      >
+                                        {experienceEditMode ? (
+                                          <X size={17} />
+                                        ) : (
+                                          <Pencil size={16} />
+                                        )}
+                                      </button>
+                                    </div>
+                                  </header>
+                                  {experienceError && !showExperienceDialog && (
+                                    <p
+                                      role="alert"
+                                      className="mb-3 text-sm text-error-600"
+                                    >
+                                      {experienceError}
+                                    </p>
+                                  )}
+                                  {experiences.length === 0 ? (
+                                    <p className="rounded-lg border border-dashed border-gray-300 px-3 py-6 text-center text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">
+                                      Add your work experience to build your
+                                      profile.
+                                    </p>
+                                  ) : (
+                                    <div className="space-y-4">
+                                      {sortExperiences(experiences).map(
+                                        (experience) => (
+                                          <article
+                                            key={experience.id}
+                                            className="flex gap-3 border-b border-gray-100 pb-4 last:border-b-0 last:pb-0 dark:border-gray-800"
+                                          >
+                                            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-600 dark:bg-white/5 dark:text-gray-300">
+                                              <Building2 size={19} />
+                                            </span>
+                                            <div className="min-w-0 flex-1">
+                                              <div className="flex items-start justify-between gap-2">
+                                                <div>
+                                                  <h4 className="font-semibold text-gray-900 dark:text-white">
+                                                    {experience.job_title}
+                                                  </h4>
+                                                  <p className="text-sm text-gray-700 dark:text-gray-300">
+                                                    {experience.organization}
+                                                  </p>
+                                                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                                    {formatExperienceDate(
+                                                      experience.start_month,
+                                                      experience.start_year,
+                                                    )}{" "}
+                                                    –{" "}
+                                                    {experience.is_current
+                                                      ? "Present"
+                                                      : experience.end_month &&
+                                                          experience.end_year
+                                                        ? formatExperienceDate(
+                                                            experience.end_month,
+                                                            experience.end_year,
+                                                          )
+                                                        : ""}
+                                                  </p>
+                                                  {experience.location && (
+                                                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                                      {experience.location}
+                                                      {experience.location_type
+                                                        ? ` · ${experience.location_type}`
+                                                        : ""}
+                                                    </p>
+                                                  )}
+                                                </div>
+                                                {experience.is_current && (
+                                                  <span className="rounded-md bg-cyan-50 px-2 py-1 text-xs font-medium text-cyan-800 dark:bg-cyan-500/10 dark:text-cyan-300">
+                                                    Present
+                                                  </span>
+                                                )}
+                                              </div>
+                                              {experience.employment_type && (
+                                                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                                  {experience.employment_type}
+                                                </p>
+                                              )}
+                                              {experience.highlights && (
+                                                <p className="mt-2 whitespace-pre-wrap text-sm text-gray-600 dark:text-gray-400">
+                                                  {experience.highlights}
+                                                </p>
+                                              )}
+                                              {experienceEditMode && (
+                                                <div className="mt-3 flex gap-2">
+                                                  <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                      openExperienceDialog(
+                                                        experience,
+                                                      )
+                                                    }
+                                                    aria-label={`Edit ${experience.job_title}`}
+                                                    className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-2.5 py-1.5 text-xs text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
+                                                  >
+                                                    <Pencil size={13} />
+                                                    Edit
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                      void removeExperience(
+                                                        experience,
+                                                      )
+                                                    }
+                                                    aria-label={`Remove ${experience.job_title}`}
+                                                    className="inline-flex items-center gap-1 rounded-md border border-error-200 px-2.5 py-1.5 text-xs text-error-600 hover:bg-error-50 dark:border-error-500/30 dark:text-error-400 dark:hover:bg-error-500/10"
+                                                  >
+                                                    <Trash2 size={13} />
+                                                    Remove
+                                                  </button>
+                                                </div>
+                                              )}
+                                            </div>
+                                          </article>
+                                        ),
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                          </Fragment>
+                        );
+                      })}
+                    </div>
+                    <div className="mt-4 flex items-center justify-end gap-3">
+                      {showNotice && (
+                        <span className="text-xs text-green-600">
+                          {sectionNoticeText}
+                        </span>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={profileLoading || savingSection !== null}
+                        className="rounded-lg bg-[#00a6f4] px-3 py-2 text-xs font-medium text-white disabled:opacity-50"
+                      >
+                        {isSectionSaving ? "Saving..." : "Save"}
+                      </button>
+                    </div>
+                  </form>
+                </section>
+
+              </Fragment>
             );
           })
         )}
@@ -1293,6 +1562,346 @@ export default function Profile() {
           )}
         </section>
       </div>
+
+      {showExperienceDialog && (
+        <div
+          className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/50 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !experienceSaving) {
+              setShowExperienceDialog(false);
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="employee-experience-title"
+            className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-[#292929] dark:bg-[#000]"
+          >
+            <header className="flex items-center justify-between border-b border-gray-200 px-5 py-4 dark:border-gray-800">
+              <h2
+                id="employee-experience-title"
+                className="text-lg font-semibold text-gray-900 dark:text-white"
+              >
+                {editingExperience
+                  ? "Edit experience"
+                  : "Add a role to your profile"}
+              </h2>
+              <button
+                type="button"
+                disabled={experienceSaving}
+                onClick={() => setShowExperienceDialog(false)}
+                aria-label="Close experience form"
+                className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-white/5"
+              >
+                <X size={20} />
+              </button>
+            </header>
+            <form
+              onSubmit={saveExperience}
+              className="flex min-h-0 flex-1 flex-col"
+            >
+              <div className="grid gap-4 overflow-y-auto p-5 sm:grid-cols-2">
+                <label className="block">
+                  <span className={labelClass}>Job title*</span>
+                  <input
+                    required
+                    maxLength={150}
+                    value={experienceDraft.job_title}
+                    onChange={(event) =>
+                      setExperienceDraft((current) => ({
+                        ...current,
+                        job_title: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                    placeholder="Example: Senior Product Manager"
+                  />
+                </label>
+                <label className="block">
+                  <span className={labelClass}>Organization*</span>
+                  <input
+                    required
+                    maxLength={150}
+                    value={experienceDraft.organization}
+                    onChange={(event) =>
+                      setExperienceDraft((current) => ({
+                        ...current,
+                        organization: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                    placeholder="Example: Yatzar Creations"
+                  />
+                </label>
+                <label className="block">
+                  <span className={labelClass}>Location</span>
+                  <input
+                    maxLength={150}
+                    value={experienceDraft.location ?? ""}
+                    onChange={(event) =>
+                      setExperienceDraft((current) => ({
+                        ...current,
+                        location: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                    placeholder="City or region"
+                  />
+                </label>
+                <label className="block">
+                  <span className={labelClass}>Location type</span>
+                  <select
+                    value={experienceDraft.location_type ?? ""}
+                    onChange={(event) =>
+                      setExperienceDraft((current) => ({
+                        ...current,
+                        location_type: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                  >
+                    <option value="">Please select</option>
+                    <option value="On-site">On-site</option>
+                    <option value="Hybrid">Hybrid</option>
+                    <option value="Remote">Remote</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className={labelClass}>Employment type</span>
+                  <select
+                    value={experienceDraft.employment_type ?? ""}
+                    onChange={(event) =>
+                      setExperienceDraft((current) => ({
+                        ...current,
+                        employment_type: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                  >
+                    <option value="">Please select</option>
+                    <option value="Full-time">Full-time</option>
+                    <option value="Part-time">Part-time</option>
+                    <option value="Self-employed">Self-employed</option>
+                    <option value="Freelance">Freelance</option>
+                    <option value="Contract">Contract</option>
+                    <option value="Internship">Internship</option>
+                    <option value="Apprenticeship">Apprenticeship</option>
+                    <option value="Seasonal">Seasonal</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className={labelClass}>Where did you find this job?</span>
+                  <select
+                    value={experienceDraft.source ?? ""}
+                    onChange={(event) =>
+                      setExperienceDraft((current) => ({
+                        ...current,
+                        source: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                  >
+                    <option value="">Please select</option>
+                    <option value="LinkedIn">LinkedIn</option>
+                    <option value="Company website">Company website</option>
+                    <option value="Recruiter">Recruiter</option>
+                    <option value="Referral">Referral</option>
+                    <option value="Job board">Job board</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </label>
+                <label className="flex items-center gap-3 sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={experienceDraft.is_current}
+                    onChange={(event) =>
+                      setExperienceDraft((current) => ({
+                        ...current,
+                        is_current: event.target.checked,
+                        ...(event.target.checked
+                          ? { end_month: null, end_year: null }
+                          : {}),
+                      }))
+                    }
+                    className="size-4 accent-emerald-700"
+                  />
+                  <span className="text-sm text-gray-700 dark:text-gray-300">
+                    I currently work here
+                  </span>
+                </label>
+                {!editingExperience &&
+                  experienceDraft.is_current &&
+                  experiences
+                    .filter((experience) => experience.is_current)
+                    .map((experience) => (
+                      <label
+                        key={experience.id}
+                        className="flex items-center gap-3 sm:col-span-2"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={
+                            experienceDraft.end_current_experience_id ===
+                            experience.id
+                          }
+                          onChange={(event) =>
+                            setExperienceDraft((current) => ({
+                              ...current,
+                              end_current_experience_id: event.target.checked
+                                ? experience.id
+                                : null,
+                            }))
+                          }
+                          className="size-4 accent-emerald-700"
+                        />
+                        <span className="text-sm text-gray-700 dark:text-gray-300">
+                          End current position as of now — {experience.job_title}
+                        </span>
+                      </label>
+                    ))}
+                <label className="block">
+                  <span className={labelClass}>Start month*</span>
+                  <select
+                    required
+                    value={experienceDraft.start_month}
+                    onChange={(event) =>
+                      setExperienceDraft((current) => ({
+                        ...current,
+                        start_month: Number(event.target.value),
+                      }))
+                    }
+                    className={inputClass}
+                  >
+                    {Array.from({ length: 12 }, (_, index) => (
+                      <option key={index + 1} value={index + 1}>
+                        {new Date(2000, index).toLocaleString(undefined, {
+                          month: "long",
+                        })}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className={labelClass}>Start year*</span>
+                  <select
+                    required
+                    value={experienceDraft.start_year}
+                    onChange={(event) =>
+                      setExperienceDraft((current) => ({
+                        ...current,
+                        start_year: Number(event.target.value),
+                      }))
+                    }
+                    className={inputClass}
+                  >
+                    {Array.from({ length: 101 }, (_, index) => {
+                      const year = new Date().getFullYear() - index;
+                      return (
+                        <option key={year} value={year}>
+                          {year}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+                {!experienceDraft.is_current && (
+                  <>
+                    <label className="block">
+                      <span className={labelClass}>End month*</span>
+                      <select
+                        required
+                        value={experienceDraft.end_month ?? ""}
+                        onChange={(event) =>
+                          setExperienceDraft((current) => ({
+                            ...current,
+                            end_month: Number(event.target.value),
+                          }))
+                        }
+                        className={inputClass}
+                      >
+                        <option value="">Select month</option>
+                        {Array.from({ length: 12 }, (_, index) => (
+                          <option key={index + 1} value={index + 1}>
+                            {new Date(2000, index).toLocaleString(undefined, {
+                              month: "long",
+                            })}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className={labelClass}>End year*</span>
+                      <select
+                        required
+                        value={experienceDraft.end_year ?? ""}
+                        onChange={(event) =>
+                          setExperienceDraft((current) => ({
+                            ...current,
+                            end_year: Number(event.target.value),
+                          }))
+                        }
+                        className={inputClass}
+                      >
+                        <option value="">Select year</option>
+                        {Array.from({ length: 101 }, (_, index) => {
+                          const year = new Date().getFullYear() - index;
+                          return (
+                            <option key={year} value={year}>
+                              {year}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </label>
+                  </>
+                )}
+                <label className="block sm:col-span-2">
+                  <span className={labelClass}>Highlights</span>
+                  <textarea
+                    maxLength={2000}
+                    rows={5}
+                    value={experienceDraft.highlights ?? ""}
+                    onChange={(event) =>
+                      setExperienceDraft((current) => ({
+                        ...current,
+                        highlights: event.target.value,
+                      }))
+                    }
+                    className={`${inputClass} h-auto py-2`}
+                    placeholder="Projects, problems you solved, or results you achieved"
+                  />
+                  <span className="mt-1 block text-right text-xs text-gray-400">
+                    {(experienceDraft.highlights ?? "").length}/2,000
+                  </span>
+                </label>
+                {experienceError && (
+                  <p role="alert" className="text-sm text-error-600 sm:col-span-2">
+                    {experienceError}
+                  </p>
+                )}
+              </div>
+              <footer className="flex justify-end gap-2 border-t border-gray-200 px-5 py-3 dark:border-gray-800">
+                <button
+                  type="button"
+                  disabled={experienceSaving}
+                  onClick={() => setShowExperienceDialog(false)}
+                  className="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={experienceSaving}
+                  className="rounded-lg bg-brand-500 px-5 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50"
+                >
+                  {experienceSaving ? "Saving..." : "Save"}
+                </button>
+              </footer>
+            </form>
+          </section>
+        </div>
+      )}
 
       {showPasswordDialog && (
         <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/50 p-4">

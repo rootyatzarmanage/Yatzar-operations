@@ -95,3 +95,8 @@ class Employee(Base, TimestampMixin, SoftDeleteMixin):
         secondary=employee_workspaces,
         back_populates="employees",
     )
+    experiences: Mapped[list["EmployeeExperience"]] = relationship(
+        back_populates="employee",
+        cascade="all, delete-orphan",
+        order_by="EmployeeExperience.start_year.desc(), EmployeeExperience.start_month.desc()",
+    )
