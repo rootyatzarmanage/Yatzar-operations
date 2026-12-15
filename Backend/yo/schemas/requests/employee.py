@@ -1,7 +1,16 @@
 from datetime import date
 from typing import Literal
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    ValidationInfo,
+    field_validator,
+)
+
+from yo.schemas.requests.identifiers import normalize_statutory_identifier
 
 
 class EmployeeRequestBase(BaseModel):
@@ -20,6 +29,16 @@ class EmployeeRequestBase(BaseModel):
             if not value:
                 raise ValueError("must not be blank")
         return value
+
+    @field_validator(
+        "aadhar_number", "pan_number", "uan_number", "ifsc_code",
+        mode="before", check_fields=False,
+    )
+    @classmethod
+    def validate_statutory_identifiers(cls, value, info: ValidationInfo):
+        if info.field_name is None:
+            return value
+        return normalize_statutory_identifier(info.field_name, value)
 
 
 class EmployeeCreateRequest(EmployeeRequestBase):
@@ -61,13 +80,13 @@ class EmployeeCreateRequest(EmployeeRequestBase):
     work_location: str = Field(min_length=1, max_length=150)
     employment_status: str = Field(min_length=1, max_length=50)
 
-    aadhar_number: str | None = Field(default=None, max_length=30)
-    pan_number: str | None = Field(default=None, max_length=20)
-    uan_number: str | None = Field(default=None, max_length=30)
+    aadhar_number: str | None = Field(default=None, max_length=12)
+    pan_number: str | None = Field(default=None, max_length=10)
+    uan_number: str | None = Field(default=None, max_length=12)
 
     bank_name: str | None = Field(default=None, max_length=150)
     account_number: str | None = Field(default=None, max_length=50)
-    ifsc_code: str | None = Field(default=None, max_length=20)
+    ifsc_code: str | None = Field(default=None, max_length=11)
 
     resume_file: str | None = Field(default=None, max_length=500)
     id_proof_file: str | None = Field(default=None, max_length=500)
@@ -127,13 +146,13 @@ class EmployeeDraftRequest(EmployeeRequestBase):
     work_location: str | None = Field(default=None, min_length=1, max_length=150)
     employment_status: str | None = Field(default=None, min_length=1, max_length=50)
 
-    aadhar_number: str | None = Field(default=None, max_length=30)
-    pan_number: str | None = Field(default=None, max_length=20)
-    uan_number: str | None = Field(default=None, max_length=30)
+    aadhar_number: str | None = Field(default=None, max_length=12)
+    pan_number: str | None = Field(default=None, max_length=10)
+    uan_number: str | None = Field(default=None, max_length=12)
 
     bank_name: str | None = Field(default=None, max_length=150)
     account_number: str | None = Field(default=None, max_length=50)
-    ifsc_code: str | None = Field(default=None, max_length=20)
+    ifsc_code: str | None = Field(default=None, max_length=11)
 
     resume_file: str | None = Field(default=None, max_length=500)
     id_proof_file: str | None = Field(default=None, max_length=500)
@@ -187,13 +206,13 @@ class EmployeeUpdateRequest(EmployeeRequestBase):
     work_location: str | None = Field(default=None, min_length=1, max_length=150)
     employment_status: str | None = Field(default=None, min_length=1, max_length=50)
 
-    aadhar_number: str | None = Field(default=None, max_length=30)
-    pan_number: str | None = Field(default=None, max_length=20)
-    uan_number: str | None = Field(default=None, max_length=30)
+    aadhar_number: str | None = Field(default=None, max_length=12)
+    pan_number: str | None = Field(default=None, max_length=10)
+    uan_number: str | None = Field(default=None, max_length=12)
 
     bank_name: str | None = Field(default=None, max_length=150)
     account_number: str | None = Field(default=None, max_length=50)
-    ifsc_code: str | None = Field(default=None, max_length=20)
+    ifsc_code: str | None = Field(default=None, max_length=11)
 
     resume_file: str | None = Field(default=None, max_length=500)
     id_proof_file: str | None = Field(default=None, max_length=500)

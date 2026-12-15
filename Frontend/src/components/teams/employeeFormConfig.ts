@@ -13,6 +13,11 @@ export type Field = {
   label: string;
   type?: string;
   required?: boolean;
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
+  inputMode?: "numeric" | "text";
+  inputFormat?: "digits" | "alphanumeric";
   options?: string[];
   description?: string;
   searchable?: boolean;
@@ -216,22 +221,43 @@ export const employeeFieldGroups: FieldGroup[] = [
         name: "aadhar_number",
         label: "Aadhar number",
         required: false,
+        minLength: 12,
+        maxLength: 12,
+        pattern: "[0-9]{12}",
+        inputMode: "numeric",
+        inputFormat: "digits",
       },
       {
         name: "pan_number",
         label: "PAN number",
         required: false,
+        minLength: 10,
+        maxLength: 10,
+        pattern: "[A-Za-z0-9]{10}",
+        inputFormat: "alphanumeric",
       },
       {
         name: "uan_number",
         label: "UAN number",
+        minLength: 12,
+        maxLength: 12,
+        pattern: "[0-9]{12}",
+        inputMode: "numeric",
+        inputFormat: "digits",
       },
       { name: "bank_name", label: "Bank name" },
       {
         name: "account_number",
         label: "Account number",
       },
-      { name: "ifsc_code", label: "IFSC code" },
+      {
+        name: "ifsc_code",
+        label: "IFSC code",
+        minLength: 11,
+        maxLength: 11,
+        pattern: "[A-Za-z0-9]{11}",
+        inputFormat: "alphanumeric",
+      },
     ],
   },
   {

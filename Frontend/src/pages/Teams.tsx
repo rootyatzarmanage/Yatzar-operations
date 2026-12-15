@@ -10,7 +10,7 @@ import {
   uploadEmployeeFile,
   type EmployeeRecord,
 } from "@/api/employees";
-import { listRoles, listRoleOptions } from "@/api/roles";
+import { listRoleOptions } from "@/api/roles";
 import { createOrGetOption, deleteOption, listOptions, type DropdownOption } from "@/api/options";
 import { listWorkspaces } from "@/api/workspaces";
 import {
@@ -181,7 +181,7 @@ export default function Teams() {
     const nextPreviewUrls = { ...selectedFilePreviewUrlsRef.current };
     const previousPreviewUrl = nextPreviewUrls[name];
     if (previousPreviewUrl) URL.revokeObjectURL(previousPreviewUrl);
-    if (file?.type.startsWith("image/")) {
+    if (file) {
       nextPreviewUrls[name] = URL.createObjectURL(file);
     } else {
       delete nextPreviewUrls[name];

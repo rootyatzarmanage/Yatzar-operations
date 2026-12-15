@@ -600,6 +600,20 @@ export function FieldControl({
   const fieldClass = hasError
     ? "border-error-500 focus:border-error-500 focus:ring-error-500/10"
     : "";
+  const normalizeInput = (input: string) => {
+    if (field.inputFormat === "digits") {
+      return input
+        .replace(/\D/g, "")
+        .slice(0, field.maxLength ?? input.length);
+    }
+    if (field.inputFormat === "alphanumeric") {
+      return input
+        .replace(/[^a-z0-9]/gi, "")
+        .slice(0, field.maxLength ?? input.length)
+        .toUpperCase();
+    }
+    return input;
+  };
 
   if (field.type === "multi-select") {
     const selectedIds = new Set(value.split(",").filter(Boolean));
@@ -767,7 +781,22 @@ export function FieldControl({
         )}
         {selectedFile && !selectedFile.type.startsWith("image/") && (
           <p className="mt-4 max-w-full truncate text-xs text-gray-500 dark:text-gray-400">
-            Selected: {selectedFile.name}
+            Selected:{" "}
+            {selectedFilePreviewUrl &&
+            (selectedFile.type === "application/pdf" ||
+              selectedFile.name.toLowerCase().endsWith(".pdf")) ? (
+              <a
+                href={selectedFilePreviewUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Preview PDF in a new tab"
+                className="font-medium text-brand-600 underline hover:text-brand-700 dark:text-brand-400"
+              >
+                {selectedFile.name}
+              </a>
+            ) : (
+              selectedFile.name
+            )}
           </p>
         )}
         {!selectedFile && value && (
@@ -934,8 +963,12 @@ export function FieldControl({
       type={field.type || "text"}
       readOnly={isReadOnly}
       value={value}
+      minLength={field.minLength}
+      maxLength={field.maxLength}
+      pattern={field.pattern}
+      inputMode={field.inputMode}
       onChange={(event) => {
-        if (!isReadOnly) onValueChange(event.target.value);
+        if (!isReadOnly) onValueChange(normalizeInput(event.target.value));
       }}
       placeholder={field.name === "employee_code" ? "Generated employee ID" : `Enter ${field.label.toLowerCase()}`}
       className={`${teamInputClass} ${fieldClass} ${isReadOnly ? "cursor-not-allowed bg-gray-50 text-gray-500 dark:bg-white/5 dark:text-gray-400" : ""}`}

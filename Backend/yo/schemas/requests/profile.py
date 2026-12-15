@@ -2,7 +2,17 @@ import re
 from datetime import date
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
+
+from yo.schemas.requests.identifiers import normalize_statutory_identifier
 
 
 class ProfileUpdateRequest(BaseModel):
@@ -51,12 +61,22 @@ class EmployeeProfileUpdateRequest(BaseModel):
     permanent_state: str | None = Field(default=None, max_length=100)
     permanent_district: str | None = Field(default=None, max_length=100)
     permanent_pincode: str | None = Field(default=None, max_length=20)
-    aadhar_number: str | None = Field(default=None, max_length=30)
-    pan_number: str | None = Field(default=None, max_length=20)
-    uan_number: str | None = Field(default=None, max_length=30)
+    aadhar_number: str | None = Field(default=None, max_length=12)
+    pan_number: str | None = Field(default=None, max_length=10)
+    uan_number: str | None = Field(default=None, max_length=12)
     bank_name: str | None = Field(default=None, max_length=150)
     account_number: str | None = Field(default=None, max_length=50)
-    ifsc_code: str | None = Field(default=None, max_length=20)
+    ifsc_code: str | None = Field(default=None, max_length=11)
+
+    @field_validator(
+        "aadhar_number", "pan_number", "uan_number", "ifsc_code",
+        mode="before",
+    )
+    @classmethod
+    def validate_statutory_identifiers(cls, value, info: ValidationInfo):
+        if info.field_name is None:
+            return value
+        return normalize_statutory_identifier(info.field_name, value)
     experience: str | None = Field(default=None, max_length=100)
     skills: str | None = None
     qualifications: str | None = None

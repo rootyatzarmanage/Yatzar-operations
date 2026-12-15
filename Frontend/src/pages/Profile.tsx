@@ -593,7 +593,7 @@ export default function Profile() {
     const nextPreviewUrls = { ...selectedFilePreviewUrlsRef.current };
     const previousPreviewUrl = nextPreviewUrls[nameKey];
     if (previousPreviewUrl) URL.revokeObjectURL(previousPreviewUrl);
-    if (file?.type.startsWith("image/")) {
+    if (file) {
       nextPreviewUrls[nameKey] = URL.createObjectURL(file);
     } else {
       delete nextPreviewUrls[nameKey];
@@ -1384,11 +1384,11 @@ export default function Profile() {
                             {group.label === "Documents / Other" &&
                               field.name === "id_proof_file" && (
                                 <div className="flex h-full flex-col">
-                                  <header className="mb-2 flex items-center justify-between gap-2">
+                                  <header className="relative mb-2 h-5">
                                     <h3 className="block text-sm font-medium text-gray-700 dark:text-gray-300">
                                       Experience
                                     </h3>
-                                    <div className="flex items-center gap-1">
+                                    <div className="absolute right-0 top-1/2 flex -translate-y-1/2 items-center gap-1">
                                       <button
                                         type="button"
                                         onClick={() => openExperienceDialog()}
@@ -1432,7 +1432,7 @@ export default function Profile() {
                                       </button>
                                     </div>
                                   </header>
-                                  <div className="min-h-0 flex-1 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
+                                  <div className="min-h-0 flex-1 rounded-lg border border-gray-200 p-4 dark:border-gray-700 md:mb-6">
                                     {experienceError &&
                                       !showExperienceDialog && (
                                         <p
