@@ -111,6 +111,9 @@ export default function Tags() {
   const [untaggedSearch, setUntaggedSearch] = useState("");
   const [untaggedStageFilter, setUntaggedStageFilter] = useState<MemberStageFilter>("all");
   const [isMemberPickerOpen, setIsMemberPickerOpen] = useState(false);
+  const [deleteTagTarget, setDeleteTagTarget] = useState<Tag | null>(null);
+  const [selectedDeleteMemberIds, setSelectedDeleteMemberIds] = useState<string[]>([]);
+  const [isRemovingTagMembers, setIsRemovingTagMembers] = useState(false);
 
   const openTagMembers = (tagId: string) => {
     setSelectedTagId(tagId);
@@ -272,7 +275,7 @@ export default function Tags() {
     }
   };
 
-  const handleDeleteTag = async (tag: Tag) => {
+  const deleteTagRecord = async (tag: Tag) => {
     try {
       setDeletingId(tag.id);
       setError("");
@@ -284,12 +287,25 @@ export default function Tags() {
         setColor(getAvailableTagColor(tags.filter((item) => item.id !== tag.id)));
       }
       if (selectedTagId === tag.id) setSelectedTagId(null);
+      setDeleteTagTarget(null);
+      setSelectedDeleteMemberIds([]);
       await refresh();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to delete tag.");
     } finally {
       setDeletingId(null);
     }
+  };
+
+  const handleDeleteTag = async (tag: Tag) => {
+    const attachedMembers = members.filter((member) => member.tagIds.includes(tag.id));
+    if (attachedMembers.length) {
+      setDeleteTagTarget(tag);
+      setSelectedDeleteMemberIds([]);
+      setError("");
+      return;
+    }
+    await deleteTagRecord(tag);
   };
 
   const selectedTag = tags.find((tag) => tag.id === selectedTagId);
@@ -306,6 +322,11 @@ export default function Tags() {
     (!normalizedUntaggedSearch || `${member.name} ${member.email}`.toLowerCase().includes(normalizedUntaggedSearch)),
   );
   const selectedAddMember = untaggedMembers.find((member) => member.id === addMemberId);
+  const deleteTagMembers = deleteTagTarget
+    ? members.filter((member) => member.tagIds.includes(deleteTagTarget.id))
+    : [];
+  const allDeleteMembersSelected = deleteTagMembers.length > 0 &&
+    deleteTagMembers.every((member) => selectedDeleteMemberIds.includes(member.id));
   const colorConflict = tags.find((tag) =>
     tag.id !== editingId && tag.color?.toUpperCase() === color.toUpperCase(),
   );
@@ -323,7 +344,8 @@ export default function Tags() {
   const updateMemberTag = async (memberId: string, tagId: string | null) => {
     try {
       const member = members.find((item) => item.id === memberId);
-      const current = member?.tagIds ?? [];
+      const activeTagIds = new Set(tags.filter((tag) => tag.status === 1).map((tag) => tag.id));
+      const current = (member?.tagIds ?? []).filter((id) => activeTagIds.has(id));
       const next = tagId ? [...new Set([...current, tagId])] : current.filter((id) => id !== selectedTagId);
       await updateContact(memberId, { tag_ids: next, tag_id: next[0] ?? null });
       await refresh();
@@ -331,6 +353,27 @@ export default function Tags() {
       setIsMemberPickerOpen(false);
       setMemberPage(1);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to update tag membership."); }
+  };
+
+  const removeSelectedDeleteMembers = async () => {
+    if (!deleteTagTarget || selectedDeleteMemberIds.length === 0) return;
+    const activeTagIds = new Set(tags.filter((tag) => tag.status === 1).map((tag) => tag.id));
+    const selectedIds = new Set(selectedDeleteMemberIds);
+    try {
+      setIsRemovingTagMembers(true);
+      setError("");
+      for (const member of members.filter((item) => selectedIds.has(item.id) && item.tagIds.includes(deleteTagTarget.id))) {
+        const nextTagIds = member.tagIds.filter((id) => id !== deleteTagTarget.id && activeTagIds.has(id));
+        await updateContact(member.id, { tag_ids: nextTagIds, tag_id: nextTagIds[0] ?? null });
+      }
+      await refresh();
+      setSelectedDeleteMemberIds([]);
+    } catch (reason) {
+      await refresh();
+      setError(reason instanceof Error ? reason.message : "Unable to remove selected members.");
+    } finally {
+      setIsRemovingTagMembers(false);
+    }
   };
 
   return (
@@ -578,6 +621,41 @@ export default function Tags() {
           </section>
         </div>
         </div>
+        </section>
+      </div>}
+      {deleteTagTarget && <div role="presentation" className="fixed inset-0 z-[70] grid place-items-center bg-black/50 p-4">
+        <section role="dialog" aria-modal="true" aria-labelledby="delete-tag-title" className="flex max-h-[90vh] w-full max-w-xl flex-col rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-gray-800 dark:bg-gray-dark">
+          <header className="flex items-start justify-between gap-4 border-b border-gray-200 p-5 dark:border-gray-800">
+            <div>
+              <h3 id="delete-tag-title" className="text-lg font-semibold text-gray-800 dark:text-white/90">Delete {deleteTagTarget.name}</h3>
+              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Remove all assigned people before deleting this tag.</p>
+            </div>
+            <button type="button" onClick={() => setDeleteTagTarget(null)} aria-label="Close delete tag dialog" className="rounded-lg border border-transparent p-2 text-gray-500 hover:border-gray-300 dark:text-gray-400 dark:hover:border-gray-700"><X size={18} /></button>
+          </header>
+          {error && <p role="alert" className="mx-5 mt-4 rounded-lg border border-error-200 bg-error-50 px-4 py-3 text-sm text-error-600">{error}</p>}
+          <div className="min-h-0 overflow-y-auto p-5">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <p className="text-sm font-medium text-gray-700 dark:text-gray-300">{deleteTagMembers.length} attached {deleteTagMembers.length === 1 ? "person" : "people"}</p>
+              {deleteTagMembers.length > 0 && <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+                <input type="checkbox" checked={allDeleteMembersSelected} onChange={(event) => setSelectedDeleteMemberIds(event.target.checked ? deleteTagMembers.map((member) => member.id) : [])} className="size-4 rounded border-gray-300 text-brand-500 focus:ring-brand-500" />
+                Select all
+              </label>}
+            </div>
+            <div className="max-h-72 overflow-y-auto rounded-xl border border-gray-200 dark:border-gray-800">
+              {deleteTagMembers.map((member) => <label key={member.id} className="flex cursor-pointer items-center gap-3 border-b border-gray-100 px-3 py-3 last:border-b-0 dark:border-gray-800">
+                <input type="checkbox" checked={selectedDeleteMemberIds.includes(member.id)} onChange={(event) => setSelectedDeleteMemberIds((current) => event.target.checked ? [...new Set([...current, member.id])] : current.filter((id) => id !== member.id))} className="size-4 shrink-0 rounded border-gray-300 text-brand-500 focus:ring-brand-500" />
+                <span className="min-w-0"><b className="block truncate text-sm text-gray-800 dark:text-white/90">{member.name}</b><span className="block truncate text-xs text-gray-500 dark:text-gray-400">{member.stage} · {member.email || "No email"}</span></span>
+              </label>)}
+              {deleteTagMembers.length === 0 && <p className="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400">All people have been removed. You can delete this tag now.</p>}
+            </div>
+          </div>
+          <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 p-5 dark:border-gray-800">
+            <button type="button" onClick={() => void removeSelectedDeleteMembers()} disabled={selectedDeleteMemberIds.length === 0 || isRemovingTagMembers} className="h-10 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5">{isRemovingTagMembers ? "Removing…" : `Remove selected${selectedDeleteMemberIds.length ? ` (${selectedDeleteMemberIds.length})` : ""}`}</button>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setDeleteTagTarget(null)} className="h-10 rounded-lg border border-gray-200 px-4 text-sm text-gray-600 dark:border-gray-700 dark:text-gray-300">Cancel</button>
+              <button type="button" onClick={() => void deleteTagRecord(deleteTagTarget)} disabled={deleteTagMembers.length > 0 || deletingId === deleteTagTarget.id} className="h-10 rounded-lg bg-red-600 px-4 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50">Delete tag</button>
+            </div>
+          </footer>
         </section>
       </div>}
     </>
