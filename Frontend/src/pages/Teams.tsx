@@ -10,7 +10,7 @@ import {
   uploadEmployeeFile,
   type EmployeeRecord,
 } from "@/api/employees";
-import { listRoles } from "@/api/roles";
+import { listRoleOptions } from "@/api/roles";
 import { listOptions } from "@/api/options";
 import { listWorkspaces } from "@/api/workspaces";
 import {
@@ -72,6 +72,8 @@ export default function Teams() {
   const canCreate = hasPermission(user, "Teams", "create");
   const canUpdate = hasPermission(user, "Teams", "update");
   const canDelete = hasPermission(user, "Teams", "delete");
+  const canLoadRoleOptions =
+    user?.role === "Admin" || user?.role === "Super Admin";
   const [isCreating, setIsCreating] = useState(false);
   const [activeTab, setActiveTab] = useState(0);
   const [search, setSearch] = useState("");
@@ -300,10 +302,11 @@ export default function Teams() {
   }, []);
 
   useEffect(() => {
-    void listRoles()
+    if (!canLoadRoleOptions) return;
+    void listRoleOptions()
       .then((roles) => setRoleOptions(roles.map((role) => role.name)))
       .catch(() => setRoleOptions([]));
-  }, []);
+  }, [canLoadRoleOptions]);
 
   useEffect(() => {
     void listCountries()
@@ -1187,7 +1190,9 @@ export default function Teams() {
                               : field.name === "reporting_manager"
                                 ? reportingManagers
                                 : field.name === "role"
-                                  ? roleOptions
+                                  ? canLoadRoleOptions
+                                    ? roleOptions
+                                    : []
                                   : undefined
                     }
                     optionsOverrides={{

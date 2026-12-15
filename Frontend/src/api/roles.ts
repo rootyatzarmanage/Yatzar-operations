@@ -17,6 +17,8 @@ export type RoleRecord = {
   permissions: Array<PermissionValues & { menu: string }>;
 };
 
+export type RoleOption = Pick<RoleRecord, "id" | "name">;
+
 export type ActivityVisibilityMode = "individual" | "all" | "other";
 export type ActivityVisibilityGroup = { name: string; user_ids: string[] };
 export type ActivityVisibilitySetting = {
@@ -34,6 +36,10 @@ export type WorkspaceActivityVisibility = {
 
 export function listRoles() {
   return request<RoleRecord[]>("/roles");
+}
+
+export function listRoleOptions() {
+  return request<RoleOption[]>("/roles/options");
 }
 
 export function createRole(payload: {
