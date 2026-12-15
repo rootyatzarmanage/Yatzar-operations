@@ -8,10 +8,14 @@ from yo.core.auth.dependencies import CurrentUser
 from yo.core.schemas.responses import SuccessResponse
 from yo.schemas.requests.role import RoleCreateRequest, RoleUpdateRequest
 from yo.schemas.requests.role import ActivityVisibilityUpdateRequest
-from yo.schemas.responses.role import RoleResponse
+from yo.schemas.responses.role import RoleOptionResponse, RoleResponse
 from yo.services.role import RoleService
 from yo.api.v1.endpoints.auth import require_user
-from yo.core.auth.permissions import require_permission
+from yo.core.auth.permissions import (
+    can_assign_role,
+    require_permission,
+    require_workspace_admin,
+)
 
 router = APIRouter(prefix="/roles", tags=["Roles"], dependencies=[Depends(require_user)])
 
@@ -28,6 +32,24 @@ def serialize_role(role) -> RoleResponse:
 async def list_roles(session: DatabaseSession) -> SuccessResponse[List[RoleResponse]]:
     roles = await RoleService(session).list_all()
     return SuccessResponse(message="Roles retrieved successfully", data=[serialize_role(role) for role in roles])
+
+
+@router.get(
+    "/options",
+    response_model=SuccessResponse[List[RoleOptionResponse]],
+    dependencies=[Depends(require_workspace_admin)],
+)
+async def list_role_options(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+) -> SuccessResponse[List[RoleOptionResponse]]:
+    roles = await RoleService(session).list_all()
+    options = [
+        RoleOptionResponse(id=role.id, name=role.name)
+        for role in roles
+        if can_assign_role(current_user, role.name)
+    ]
+    return SuccessResponse(message="Assignable roles retrieved successfully", data=options)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=SuccessResponse[RoleResponse], dependencies=[Depends(require_permission("appPermission", "create"))])

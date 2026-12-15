@@ -38,13 +38,7 @@ import {
   type FormEvent,
 } from "react";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
-import {
-  Building2,
-  Pencil,
-  Plus,
-  Trash2,
-  X,
-} from "lucide-react";
+import { Building2, Pencil, Plus, Trash2, X } from "lucide-react";
 
 type AdminProfileForm = {
   firstName: string;
@@ -100,17 +94,18 @@ const REQUIRED_EMPLOYEE_UPDATE_FIELDS = new Set([
 
 const SECTION_DESCRIPTIONS: Record<string, string> = {
   Profile: "Your core identity and personal registration details.",
-  "Contact Details": "Your phone numbers, personal email, and emergency contact.",
+  "Contact Details":
+    "Your phone numbers, personal email, and emergency contact.",
   Address: "Your current and permanent residential address details.",
   "Statutory / Compliance": "Your statutory identifiers and banking details.",
-  "Documents / Other": "Your uploaded documents, experience, and qualifications.",
+  "Documents / Other":
+    "Your uploaded documents, experience, and qualifications.",
 };
 
 const profileFieldGroups: FieldGroup[] = employeeFieldGroups
   .filter(
     (group) =>
-      group.label !== "Login & Access" &&
-      group.label !== "Employment Details",
+      group.label !== "Login & Access" && group.label !== "Employment Details",
   )
   .map((group) => {
     if (group.label === "Documents / Other") {
@@ -192,7 +187,9 @@ function getProfilePhotoUrl(photo: string | null | undefined) {
   return getStorageFileUrl(photo);
 }
 
-function employeeRecordToProfileValues(employee: EmployeeProfile): TeamFormValues {
+function employeeRecordToProfileValues(
+  employee: EmployeeProfile,
+): TeamFormValues {
   const values: TeamFormValues = {};
   for (const group of profileFieldGroups) {
     for (const field of group.fields) {
@@ -247,7 +244,8 @@ export default function Profile() {
   const photoInputRef = useRef<HTMLInputElement>(null);
   const saveLock = useRef(false);
 
-  const name = user?.display_name || user?.employee_name || user?.username || "";
+  const name =
+    user?.display_name || user?.employee_name || user?.username || "";
   const initialName = useMemo(() => splitName(name), [name]);
   const [adminForm, setAdminForm] = useState<AdminProfileForm>({
     ...initialName,
@@ -270,7 +268,9 @@ export default function Profile() {
     pincode: "",
     photo: user?.photo ?? "",
   });
-  const [employeeRecord, setEmployeeRecord] = useState<EmployeeProfile | null>(null);
+  const [employeeRecord, setEmployeeRecord] = useState<EmployeeProfile | null>(
+    null,
+  );
   const [experiences, setExperiences] = useState<EmployeeExperience[]>([]);
   const [experienceDraft, setExperienceDraft] =
     useState<EmployeeExperiencePayload>(emptyExperienceDraft);
@@ -365,9 +365,10 @@ export default function Profile() {
     if (isAdmin) return;
     let active = true;
     const country = formValues.country;
-    if (!country) return () => {
-      active = false;
-    };
+    if (!country)
+      return () => {
+        active = false;
+      };
     void listStates(country)
       .then((items) => {
         if (active) setStates(items);
@@ -385,9 +386,10 @@ export default function Profile() {
     let active = true;
     const country = formValues.country;
     const state = formValues.state;
-    if (!country || !state) return () => {
-      active = false;
-    };
+    if (!country || !state)
+      return () => {
+        active = false;
+      };
     void listDistricts(country, state)
       .then((items) => {
         if (active) setDistricts(items);
@@ -404,9 +406,10 @@ export default function Profile() {
     if (isAdmin) return;
     let active = true;
     const country = formValues.permanent_country;
-    if (!country) return () => {
-      active = false;
-    };
+    if (!country)
+      return () => {
+        active = false;
+      };
     void listStates(country)
       .then((items) => {
         if (active) setPermStates(items);
@@ -424,9 +427,10 @@ export default function Profile() {
     let active = true;
     const country = formValues.permanent_country;
     const state = formValues.permanent_state;
-    if (!country || !state) return () => {
-      active = false;
-    };
+    if (!country || !state)
+      return () => {
+        active = false;
+      };
     void listDistricts(country, state)
       .then((items) => {
         if (active) setPermDistricts(items);
@@ -490,7 +494,9 @@ export default function Profile() {
               user?.photo ||
               "",
           });
-          setIsDifferentAddress(Boolean(matchedEmployee.permanent_address_line1));
+          setIsDifferentAddress(
+            Boolean(matchedEmployee.permanent_address_line1),
+          );
         } else {
           setFormValues((current) => ({
             ...current,
@@ -680,13 +686,15 @@ export default function Profile() {
         location_type: experienceDraft.location_type?.trim() || null,
         employment_type: experienceDraft.employment_type?.trim() || null,
         source: experienceDraft.source?.trim() || null,
-        end_month: experienceDraft.is_current ? null : experienceDraft.end_month,
+        end_month: experienceDraft.is_current
+          ? null
+          : experienceDraft.end_month,
         end_year: experienceDraft.is_current ? null : experienceDraft.end_year,
         highlights: experienceDraft.highlights?.trim() || null,
         skills: experienceDraft.skills?.trim() || null,
         end_current_experience_id: editingExperience
           ? null
-          : experienceDraft.end_current_experience_id ?? null,
+          : (experienceDraft.end_current_experience_id ?? null),
       };
       const saved = editingExperience
         ? await updateEmployeeExperience(editingExperience.id, payload)
@@ -720,7 +728,11 @@ export default function Profile() {
   };
 
   const removeExperience = async (experience: EmployeeExperience) => {
-    if (!window.confirm(`Remove ${experience.job_title} at ${experience.organization}?`)) {
+    if (
+      !window.confirm(
+        `Remove ${experience.job_title} at ${experience.organization}?`,
+      )
+    ) {
       return;
     }
     setExperienceError("");
@@ -781,7 +793,8 @@ export default function Profile() {
       for (const fieldName of sectionFieldNames) delete next[fieldName];
       if (group.label === "Address") {
         delete next.permanent_address;
-        for (const fieldName of PERMANENT_ADDRESS_FIELDS) delete next[fieldName];
+        for (const fieldName of PERMANENT_ADDRESS_FIELDS)
+          delete next[fieldName];
       }
       return next;
     });
@@ -839,7 +852,9 @@ export default function Profile() {
       for (const fieldName of sectionFieldNames) {
         if (fieldName === "photo" || !selectedFiles[fieldName]) continue;
         if (fieldName !== "id_proof_file") {
-          throw new Error("This document cannot be uploaded from your profile.");
+          throw new Error(
+            "This document cannot be uploaded from your profile.",
+          );
         }
         await uploadEmployeeProfileFile(selectedFiles[fieldName]);
       }
@@ -879,7 +894,9 @@ export default function Profile() {
         if (Object.keys(fields).length) setProfileError(error.message);
       } else {
         setProfileError(
-          error instanceof Error ? error.message : "Unable to save your profile.",
+          error instanceof Error
+            ? error.message
+            : "Unable to save your profile.",
         );
       }
     } finally {
@@ -1366,9 +1383,9 @@ export default function Profile() {
                             </div>
                             {group.label === "Documents / Other" &&
                               field.name === "id_proof_file" && (
-                                <div className="rounded-lg border border-gray-200 p-4 dark:border-gray-700">
-                                  <header className="mb-4 flex items-center justify-between gap-2">
-                                    <h3 className="text-base font-semibold text-gray-900 dark:text-white">
+                                <div className="flex h-full flex-col">
+                                  <header className="mb-2 flex items-center justify-between gap-2">
+                                    <h3 className="block text-sm font-medium text-gray-700 dark:text-gray-300">
                                       Experience
                                     </h3>
                                     <div className="flex items-center gap-1">
@@ -1415,116 +1432,114 @@ export default function Profile() {
                                       </button>
                                     </div>
                                   </header>
-                                  {experienceError && !showExperienceDialog && (
-                                    <p
-                                      role="alert"
-                                      className="mb-3 text-sm text-error-600"
-                                    >
-                                      {experienceError}
-                                    </p>
-                                  )}
-                                  {experiences.length === 0 ? (
-                                    <p className="rounded-lg border border-dashed border-gray-300 px-3 py-6 text-center text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">
-                                      Add your work experience to build your
-                                      profile.
-                                    </p>
-                                  ) : (
-                                    <div className="space-y-4">
-                                      {sortExperiences(experiences).map(
-                                        (experience) => (
-                                          <article
-                                            key={experience.id}
-                                            className="flex gap-3 border-b border-gray-100 pb-4 last:border-b-0 last:pb-0 dark:border-gray-800"
-                                          >
-                                            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-600 dark:bg-white/5 dark:text-gray-300">
-                                              <Building2 size={19} />
-                                            </span>
-                                            <div className="min-w-0 flex-1">
-                                              <div className="flex items-start justify-between gap-2">
-                                                <div>
-                                                  <h4 className="font-semibold text-gray-900 dark:text-white">
-                                                    {experience.job_title}
-                                                  </h4>
-                                                  <p className="text-sm text-gray-700 dark:text-gray-300">
-                                                    {experience.organization}
-                                                  </p>
-                                                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                                                    {formatExperienceDate(
-                                                      experience.start_month,
-                                                      experience.start_year,
-                                                    )}{" "}
-                                                    –{" "}
-                                                    {experience.is_current
-                                                      ? "Present"
-                                                      : experience.end_month &&
-                                                          experience.end_year
-                                                        ? formatExperienceDate(
-                                                            experience.end_month,
-                                                            experience.end_year,
-                                                          )
-                                                        : ""}
-                                                  </p>
-                                                  {experience.location && (
-                                                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                                                      {experience.location}
-                                                      {experience.location_type
-                                                        ? ` · ${experience.location_type}`
-                                                        : ""}
+                                  <div className="min-h-0 flex-1 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
+                                    {experienceError &&
+                                      !showExperienceDialog && (
+                                        <p
+                                          role="alert"
+                                          className="mb-3 text-sm text-error-600"
+                                        >
+                                          {experienceError}
+                                        </p>
+                                      )}
+                                    {experiences.length === 0 ? (
+                                      <p className="rounded-lg border border-dashed border-gray-300 px-3 py-6 text-center text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">
+                                        Add your work experience to build your
+                                        profile.
+                                      </p>
+                                    ) : (
+                                      <div className="space-y-4">
+                                        {sortExperiences(experiences).map(
+                                          (experience) => (
+                                            <article
+                                              key={experience.id}
+                                              className="flex gap-3 border-b border-gray-100 pb-4 last:border-b-0 last:pb-0 dark:border-gray-800"
+                                            >
+                                              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-600 dark:bg-white/5 dark:text-gray-300">
+                                                <Building2 size={19} />
+                                              </span>
+                                              <div className="min-w-0 flex-1">
+                                                <div className="flex items-start justify-between gap-2">
+                                                  <div>
+                                                    <h4 className="font-semibold text-gray-900 dark:text-white">
+                                                      {experience.job_title}
+                                                    </h4>
+                                                    <p className="text-sm text-gray-700 dark:text-gray-300">
+                                                      {experience.organization}
                                                     </p>
+                                                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                                      {formatExperienceDate(
+                                                        experience.start_month,
+                                                        experience.start_year,
+                                                      )}{" "}
+                                                      –{" "}
+                                                      {experience.is_current
+                                                        ? "Present"
+                                                        : experience.end_month &&
+                                                            experience.end_year
+                                                          ? formatExperienceDate(
+                                                              experience.end_month,
+                                                              experience.end_year,
+                                                            )
+                                                          : ""}
+                                                    </p>
+                                                    {experience.location && (
+                                                      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                                        {experience.location}
+                                                        {experience.location_type
+                                                          ? ` · ${experience.location_type}`
+                                                          : ""}
+                                                      </p>
+                                                    )}
+                                                  </div>
+                                                  {experience.is_current && (
+                                                    <span className="rounded-md bg-cyan-50 px-2 py-1 text-xs font-medium text-cyan-800 dark:bg-cyan-500/10 dark:text-cyan-300">
+                                                      Present
+                                                    </span>
                                                   )}
                                                 </div>
-                                                {experience.is_current && (
-                                                  <span className="rounded-md bg-cyan-50 px-2 py-1 text-xs font-medium text-cyan-800 dark:bg-cyan-500/10 dark:text-cyan-300">
-                                                    Present
-                                                  </span>
+                                                {experience.employment_type && (
+                                                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                                    {experience.employment_type}
+                                                  </p>
+                                                )}
+                                                {experienceEditMode && (
+                                                  <div className="mt-3 flex gap-2">
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        openExperienceDialog(
+                                                          experience,
+                                                        )
+                                                      }
+                                                      aria-label={`Edit ${experience.job_title}`}
+                                                      className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-2.5 py-1.5 text-xs text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
+                                                    >
+                                                      <Pencil size={13} />
+                                                      Edit
+                                                    </button>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        void removeExperience(
+                                                          experience,
+                                                        )
+                                                      }
+                                                      aria-label={`Remove ${experience.job_title}`}
+                                                      className="inline-flex items-center gap-1 rounded-md border border-error-200 px-2.5 py-1.5 text-xs text-error-600 hover:bg-error-50 dark:border-error-500/30 dark:text-error-400 dark:hover:bg-error-500/10"
+                                                    >
+                                                      <Trash2 size={13} />
+                                                      Remove
+                                                    </button>
+                                                  </div>
                                                 )}
                                               </div>
-                                              {experience.employment_type && (
-                                                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                                                  {experience.employment_type}
-                                                </p>
-                                              )}
-                                              {experience.highlights && (
-                                                <p className="mt-2 whitespace-pre-wrap text-sm text-gray-600 dark:text-gray-400">
-                                                  {experience.highlights}
-                                                </p>
-                                              )}
-                                              {experienceEditMode && (
-                                                <div className="mt-3 flex gap-2">
-                                                  <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                      openExperienceDialog(
-                                                        experience,
-                                                      )
-                                                    }
-                                                    aria-label={`Edit ${experience.job_title}`}
-                                                    className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-2.5 py-1.5 text-xs text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
-                                                  >
-                                                    <Pencil size={13} />
-                                                    Edit
-                                                  </button>
-                                                  <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                      void removeExperience(
-                                                        experience,
-                                                      )
-                                                    }
-                                                    aria-label={`Remove ${experience.job_title}`}
-                                                    className="inline-flex items-center gap-1 rounded-md border border-error-200 px-2.5 py-1.5 text-xs text-error-600 hover:bg-error-50 dark:border-error-500/30 dark:text-error-400 dark:hover:bg-error-500/10"
-                                                  >
-                                                    <Trash2 size={13} />
-                                                    Remove
-                                                  </button>
-                                                </div>
-                                              )}
-                                            </div>
-                                          </article>
-                                        ),
-                                      )}
-                                    </div>
-                                  )}
+                                            </article>
+                                          ),
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
                                 </div>
                               )}
                           </Fragment>
@@ -1547,7 +1562,6 @@ export default function Profile() {
                     </div>
                   </form>
                 </section>
-
               </Fragment>
             );
           })
@@ -1718,27 +1732,6 @@ export default function Profile() {
                     <option value="Seasonal">Seasonal</option>
                   </select>
                 </label>
-                <label className="block">
-                  <span className={labelClass}>Where did you find this job?</span>
-                  <select
-                    value={experienceDraft.source ?? ""}
-                    onChange={(event) =>
-                      setExperienceDraft((current) => ({
-                        ...current,
-                        source: event.target.value,
-                      }))
-                    }
-                    className={inputClass}
-                  >
-                    <option value="">Please select</option>
-                    <option value="LinkedIn">LinkedIn</option>
-                    <option value="Company website">Company website</option>
-                    <option value="Recruiter">Recruiter</option>
-                    <option value="Referral">Referral</option>
-                    <option value="Job board">Job board</option>
-                    <option value="Other">Other</option>
-                  </select>
-                </label>
                 <label className="flex items-center gap-3 sm:col-span-2">
                   <input
                     type="checkbox"
@@ -1784,7 +1777,8 @@ export default function Profile() {
                           className="size-4 accent-emerald-700"
                         />
                         <span className="text-sm text-gray-700 dark:text-gray-300">
-                          End current position as of now — {experience.job_title}
+                          End current position as of now —{" "}
+                          {experience.job_title}
                         </span>
                       </label>
                     ))}
@@ -1884,27 +1878,11 @@ export default function Profile() {
                     </label>
                   </>
                 )}
-                <label className="block sm:col-span-2">
-                  <span className={labelClass}>Highlights</span>
-                  <textarea
-                    maxLength={2000}
-                    rows={5}
-                    value={experienceDraft.highlights ?? ""}
-                    onChange={(event) =>
-                      setExperienceDraft((current) => ({
-                        ...current,
-                        highlights: event.target.value,
-                      }))
-                    }
-                    className={`${inputClass} h-auto py-2`}
-                    placeholder="Projects, problems you solved, or results you achieved"
-                  />
-                  <span className="mt-1 block text-right text-xs text-gray-400">
-                    {(experienceDraft.highlights ?? "").length}/2,000
-                  </span>
-                </label>
                 {experienceError && (
-                  <p role="alert" className="text-sm text-error-600 sm:col-span-2">
+                  <p
+                    role="alert"
+                    className="text-sm text-error-600 sm:col-span-2"
+                  >
                     {experienceError}
                   </p>
                 )}

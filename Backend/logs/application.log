@@ -21770,6 +21770,25 @@ NameError: name 'CalendarEventGuest' is not defined. Did you mean: 'CalendarEven
 2026-12-15 10:53:57 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
 2026-12-15 10:53:57 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
 2026-12-15 10:53:57 INFO [yo.main] Mail worker started inside the web process
+2026-12-15 10:54:18 INFO [yo.main] Mail worker stopped
+2026-12-15 10:54:18 INFO [yo.main] Stopped YO Backend API
+2026-12-15 10:54:24 INFO [yo.main] Starting YO Backend API
+2026-12-15 10:54:24 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
+2026-12-15 10:54:24 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
+2026-12-15 10:54:24 INFO [yo.main] Mail worker started inside the web process
+2026-12-15 10:54:27 INFO [yo.main] Mail worker stopped
+2026-12-15 10:54:27 INFO [yo.main] Stopped YO Backend API
+2026-12-15 10:54:35 INFO [yo.main] Starting YO Backend API
+2026-12-15 10:54:35 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
+2026-12-15 10:54:35 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
+2026-12-15 10:54:35 INFO [yo.main] Mail worker started inside the web process
+2026-12-15 10:55:10 INFO [yo.main] Mail worker stopped
+2026-12-15 10:55:10 INFO [yo.main] Stopped YO Backend API
+2026-12-15 10:55:16 INFO [yo.main] Starting YO Backend API
+2026-12-15 10:55:16 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
+2026-12-15 10:55:16 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
+2026-12-15 10:55:16 INFO [yo.main] Mail worker started inside the web process
+2026-12-15 10:55:23 WARNING [asyncio] Executing <Task finished name='Task-20' coro=<EmployeeProfileTests.test_adding_current_role_can_end_previous_current_role() done, defined at E:\Implementations\YatzarOp\Yatzar-operations\Backend\tests\test_employee_profile.py:140> result=None created at C:\Program Files\Python312\Lib\asyncio\runners.py:100> took 0.110 seconds
 2026-12-15 10:56:04 INFO [yo.main] Mail worker stopped
 2026-12-15 10:56:04 INFO [yo.main] Stopped YO Backend API
 2026-12-15 11:01:57 INFO [yo.main] Starting YO Backend API
@@ -21782,3 +21801,11 @@ NameError: name 'CalendarEventGuest' is not defined. Did you mean: 'CalendarEven
 2026-12-15 11:07:01 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
 2026-12-15 11:07:01 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
 2026-12-15 11:07:01 INFO [yo.main] Mail worker started inside the web process
+2026-12-15 11:10:11 INFO [yo.main] Mail worker stopped
+2026-12-15 11:10:11 INFO [yo.main] Stopped YO Backend API
+2026-12-15 11:15:23 INFO [yo.main] Starting YO Backend API
+2026-12-15 11:15:23 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
+2026-12-15 11:15:23 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
+2026-12-15 11:15:23 INFO [yo.main] Mail worker started inside the web process
+2026-12-15 11:16:39 INFO [yo.main] Mail worker stopped
+2026-12-15 11:16:39 INFO [yo.main] Stopped YO Backend API

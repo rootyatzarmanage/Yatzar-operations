@@ -10,7 +10,7 @@ import {
   uploadEmployeeFile,
   type EmployeeRecord,
 } from "@/api/employees";
-import { listRoles } from "@/api/roles";
+import { listRoles, listRoleOptions } from "@/api/roles";
 import { createOrGetOption, deleteOption, listOptions, type DropdownOption } from "@/api/options";
 import { listWorkspaces } from "@/api/workspaces";
 import {
@@ -73,6 +73,7 @@ export default function Teams() {
   const canUpdate = hasPermission(user, "Teams", "update");
   const canDelete = hasPermission(user, "Teams", "delete");
   const isAdmin = user?.role === "Super Admin" || user?.role === "Admin";
+  const canLoadRoleOptions = isAdmin;
   const [isCreating, setIsCreating] = useState(false);
   const [activeTab, setActiveTab] = useState(0);
   const [search, setSearch] = useState("");
@@ -302,10 +303,11 @@ export default function Teams() {
   }, []);
 
   useEffect(() => {
-    void listRoles()
+    if (!canLoadRoleOptions) return;
+    void listRoleOptions()
       .then((roles) => setRoleOptions(roles.map((role) => role.name)))
       .catch(() => setRoleOptions([]));
-  }, []);
+  }, [canLoadRoleOptions]);
 
   useEffect(() => {
     void listCountries()
@@ -1231,7 +1233,9 @@ export default function Teams() {
                                 : field.name === "skills"
                                   ? skillOptionItems.map((item) => item.value)
                                   : field.name === "role"
-                                    ? roleOptions
+                                    ? canLoadRoleOptions
+                                      ? roleOptions
+                                      : []
                                     : undefined
                     }
                     onCreateOption={

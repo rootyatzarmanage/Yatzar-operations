@@ -27,6 +27,11 @@ class RoleResponse(BaseModel):
     updated_by: UUID | None
 
 
+class RoleOptionResponse(BaseModel):
+    id: UUID
+    name: str
+
+
 class WorkspaceActivityMember(BaseModel):
     user_id: UUID
     name: str
