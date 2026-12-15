@@ -630,7 +630,7 @@ export default function Tags() {
               <h3 id="delete-tag-title" className="text-lg font-semibold text-gray-800 dark:text-white/90">Delete {deleteTagTarget.name}</h3>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Remove all assigned people before deleting this tag.</p>
             </div>
-            <button type="button" onClick={() => setDeleteTagTarget(null)} aria-label="Close delete tag dialog" className="rounded-lg border border-transparent p-2 text-gray-500 hover:border-gray-300 dark:text-gray-400 dark:hover:border-gray-700"><X size={18} /></button>
+            <button type="button" onClick={() => setDeleteTagTarget(null)} aria-label="Close delete tag dialog" className="rounded-lg border border-transparent p-2 text-gray-500 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:text-gray-400 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"><X size={18} /></button>
           </header>
           {error && <p role="alert" className="mx-5 mt-4 rounded-lg border border-error-200 bg-error-50 px-4 py-3 text-sm text-error-600">{error}</p>}
           <div className="min-h-0 overflow-y-auto p-5">
