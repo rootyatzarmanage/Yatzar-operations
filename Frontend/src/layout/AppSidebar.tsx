@@ -530,7 +530,7 @@ const AppSidebar: React.FC = () => {
         {isMobileOpen && (
           <button
             onClick={() => setIsMobileOpen(false)}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 xl:hidden dark:text-gray-400 dark:hover:bg-gray-800"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 xl:hidden dark:text-gray-400 dark:hover:bg-red-500/15 dark:hover:text-red-300"
             aria-label="Close Sidebar"
           >
             <svg

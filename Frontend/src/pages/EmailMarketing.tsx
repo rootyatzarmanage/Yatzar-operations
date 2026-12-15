@@ -515,7 +515,7 @@ function ViewCampaignModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-2 text-gray-600 border border-gray-300 hover:bg-red-50 hover:border-red-300 hover:text-red-600 dark:hover:bg-white/5"
+            className="rounded-lg border border-gray-300 p-2 text-gray-600 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-gray-700 dark:text-gray-300 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"
           >
             <X size={20} />
           </button>
@@ -610,7 +610,7 @@ function ReportCampaignModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-2 text-gray-600 border border-gray-200 hover:bg-red-50 hover:border-red-300 hover:text-red-600 hover:bg-red-50 dark:hover:bg-white/5"
+            className="rounded-lg border border-gray-200 p-2 text-gray-600 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-gray-700 dark:text-gray-300 dark:hover:border-red-500/40 dark:hover:bg-red-500/15 dark:hover:text-red-300"
           >
             <X size={20} />
           </button>

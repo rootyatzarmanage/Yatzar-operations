@@ -83,7 +83,7 @@ export default function NotificationDropdown() {
           </h5>
           <button
             onClick={toggleDropdown}
-            className="text-gray-500 transition hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+            className="rounded-md p-1 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:text-gray-400 dark:hover:bg-red-500/15 dark:hover:text-red-300"
             aria-label="Close"
           >
             <svg

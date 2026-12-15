@@ -1282,7 +1282,7 @@ function AddComponentDialog({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/5"
+            className="rounded-lg p-2 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/15 dark:hover:text-red-300"
           >
             <X size={18} />
           </button>
