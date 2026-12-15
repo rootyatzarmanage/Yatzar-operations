@@ -263,6 +263,7 @@ export const employeeFieldGroups: FieldGroup[] = [
       {
         name: "skills",
         label: "Skills",
+        type: "skills-select",
       },
       {
         name: "qualifications",

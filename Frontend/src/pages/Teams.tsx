@@ -11,7 +11,7 @@ import {
   type EmployeeRecord,
 } from "@/api/employees";
 import { listRoles } from "@/api/roles";
-import { listOptions } from "@/api/options";
+import { createOrGetOption, deleteOption, listOptions, type DropdownOption } from "@/api/options";
 import { listWorkspaces } from "@/api/workspaces";
 import {
   getEmployeeWorkspaceIds,
@@ -72,6 +72,7 @@ export default function Teams() {
   const canCreate = hasPermission(user, "Teams", "create");
   const canUpdate = hasPermission(user, "Teams", "update");
   const canDelete = hasPermission(user, "Teams", "delete");
+  const isAdmin = user?.role === "Super Admin" || user?.role === "Admin";
   const [isCreating, setIsCreating] = useState(false);
   const [activeTab, setActiveTab] = useState(0);
   const [search, setSearch] = useState("");
@@ -110,6 +111,7 @@ export default function Teams() {
   const [confirmAction, setConfirmAction] = useState<"create" | "update" | "draft" | null>(null);
   const [departments, setDepartments] = useState<string[]>([]);
   const [reportingManagers, setReportingManagers] = useState<string[]>([]);
+  const [skillOptionItems, setSkillOptionItems] = useState<DropdownOption[]>([]);
   const [roleOptions, setRoleOptions] = useState<string[]>([]);
   const [workspaceOptions, setWorkspaceOptions] = useState<
     Array<{ id: string; name: string }>
@@ -332,16 +334,56 @@ export default function Teams() {
     void Promise.all([
       listOptions("department"),
       listOptions("reporting_manager"),
+      listOptions("skill"),
     ])
-      .then(([departmentOptions, managerOptions]) => {
+      .then(([departmentOptions, managerOptions, skills]) => {
         setDepartments(departmentOptions.map((option) => option.value));
         setReportingManagers(managerOptions.map((option) => option.value));
+        setSkillOptionItems(skills);
       })
       .catch(() => {
         setDepartments([]);
         setReportingManagers([]);
+        setSkillOptionItems([]);
       });
   }, [isCreating]);
+
+  const handleCreateSkill = async (rawValue: string) => {
+    const result = await createOrGetOption("skill", rawValue);
+    if (result.options) {
+      setSkillOptionItems(result.options);
+    } else {
+      setSkillOptionItems((current) =>
+        current.some(
+          (item) => item.value.toLowerCase() === result.value.toLowerCase(),
+        )
+          ? current
+          : [
+              ...current,
+              { id: result.id ?? result.value, value: result.value },
+            ].sort((a, b) => a.value.localeCompare(b.value)),
+      );
+    }
+    return result.value;
+  };
+
+  const handleDeleteSkill = async (optionValue: string) => {
+    let target = skillOptionItems.find(
+      (item) => item.value.toLowerCase() === optionValue.toLowerCase(),
+    );
+    if (!target || target.id === target.value) {
+      const latest = await listOptions("skill");
+      setSkillOptionItems(latest);
+      target = latest.find(
+        (item) => item.value.toLowerCase() === optionValue.toLowerCase(),
+      );
+    }
+    if (!target) return;
+    await deleteOption(target.id);
+    setSkillOptionItems((current) =>
+      current.filter((item) => item.id !== target.id),
+    );
+  };
 
   useEffect(() => {
     const showList = () => {
@@ -1186,9 +1228,19 @@ export default function Teams() {
                               ? departments
                               : field.name === "reporting_manager"
                                 ? reportingManagers
-                                : field.name === "role"
-                                  ? roleOptions
-                                  : undefined
+                                : field.name === "skills"
+                                  ? skillOptionItems.map((item) => item.value)
+                                  : field.name === "role"
+                                    ? roleOptions
+                                    : undefined
+                    }
+                    onCreateOption={
+                      field.name === "skills" ? handleCreateSkill : undefined
+                    }
+                    onDeleteOption={
+                      field.name === "skills" && isAdmin
+                        ? handleDeleteSkill
+                        : undefined
                     }
                     optionsOverrides={{
                       permanent_country: countries,

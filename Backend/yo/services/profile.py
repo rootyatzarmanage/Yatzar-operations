@@ -12,6 +12,7 @@ from yo.models.employee import Employee
 from yo.models.user import User
 from yo.repositories.employee import EmployeeRepository
 from yo.repositories.employee_experience import EmployeeExperienceRepository
+from yo.repositories.support import SupportRepository
 from yo.repositories.user import UserRepository
 from yo.schemas.requests.profile import (
     ChangePasswordRequest,
@@ -134,6 +135,8 @@ class EmployeeProfileService:
         values = request.model_dump(exclude_unset=True)
         values["updated_by"] = user.id
         employee = await self.repository.update_employee(employee, values)
+        if values.get("skills"):
+            await SupportRepository(self.repository.session).sync_skill_options(values["skills"])
         return await self.get_profile(user)
 
     def _experience_repository(self) -> EmployeeExperienceRepository:

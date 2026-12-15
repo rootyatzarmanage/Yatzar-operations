@@ -22,6 +22,7 @@ import {
   type EmployeeProfile,
 } from "@/api/profile";
 import { listCountries, listDistricts, listStates } from "@/api/locations";
+import { createOrGetOption, listOptions } from "@/api/options";
 import { FieldControl } from "@/components/teams/EmployeeFormControls";
 import {
   employeeFieldGroups,
@@ -294,6 +295,7 @@ export default function Profile() {
   const [districts, setDistricts] = useState<string[]>([]);
   const [permStates, setPermStates] = useState<string[]>([]);
   const [permDistricts, setPermDistricts] = useState<string[]>([]);
+  const [skillOptions, setSkillOptions] = useState<string[]>([]);
 
   const [profileNotice, setProfileNotice] = useState("");
   const [addressNotice, setAddressNotice] = useState("");
@@ -338,7 +340,26 @@ export default function Profile() {
     void listCountries()
       .then(setCountries)
       .catch(() => setCountries([]));
+    void listOptions("skill")
+      .then((options) => setSkillOptions(options.map((item) => item.value)))
+      .catch(() => setSkillOptions([]));
   }, [isAdmin]);
+
+  const handleCreateSkill = async (rawValue: string) => {
+    const result = await createOrGetOption("skill", rawValue);
+    if (result.options) {
+      setSkillOptions(result.options.map((item) => item.value));
+    } else {
+      setSkillOptions((current) =>
+        current.some(
+          (item) => item.toLowerCase() === result.value.toLowerCase(),
+        )
+          ? current
+          : [...current, result.value].sort((a, b) => a.localeCompare(b)),
+      );
+    }
+    return result.value;
+  };
 
   useEffect(() => {
     if (isAdmin) return;
@@ -1311,7 +1332,14 @@ export default function Profile() {
                                         ? formValues.country && formValues.state
                                           ? districts
                                           : []
-                                        : undefined
+                                        : field.name === "skills"
+                                          ? skillOptions
+                                          : undefined
+                                }
+                                onCreateOption={
+                                  field.name === "skills"
+                                    ? handleCreateSkill
+                                    : undefined
                                 }
                                 optionsOverrides={{
                                   permanent_country: countries,

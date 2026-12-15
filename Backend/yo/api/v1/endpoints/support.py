@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, status
 
 from yo.core.auth.dependencies import CurrentUser
+from yo.core.auth.permissions import is_workspace_admin
 from yo.core.exceptions import AppException
 from yo.core.database.dependencies import DatabaseSession
 from yo.core.schemas.responses import SuccessResponse
@@ -125,7 +126,14 @@ async def delete_option(
     current_user: CurrentUser,
 ):
     try:
-        await get_service(session).delete_option(option_id)
+        service = get_service(session)
+        option = await service.get_option(option_id)
+        if option.kind == "skill" and not is_workspace_admin(current_user):
+            raise HTTPException(
+                status_code=403,
+                detail="Only administrators can delete skill options.",
+            )
+        await service.delete_option(option_id)
 
         return SuccessResponse(
             success=True,

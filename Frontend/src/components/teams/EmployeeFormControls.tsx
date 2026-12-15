@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Eye, EyeOff, Image as ImageIcon } from "lucide-react";
+import { Check, Eye, EyeOff, Image as ImageIcon, Plus, Trash2, X } from "lucide-react";
 
 import { ChevronDownIcon, UploadIcon } from "@/icons";
 import {
@@ -161,6 +161,368 @@ export function SearchableSelect({
   );
 }
 
+export function SkillMultiSelect({
+  label,
+  options,
+  value,
+  onChange,
+  onCreateOption,
+  onDeleteOption,
+  hasError,
+}: {
+  label: string;
+  options: string[];
+  value: string;
+  onChange: (value: string) => void;
+  onCreateOption?: (newValue: string) => Promise<string | void> | string | void;
+  onDeleteOption?: (optionValue: string) => Promise<void> | void;
+  hasError: boolean;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [isCreating, setIsCreating] = useState(false);
+  const [deletingOption, setDeletingOption] = useState<string | null>(null);
+  const [createError, setCreateError] = useState("");
+  const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const safeOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const merged: string[] = [];
+    for (const option of options) {
+      if (typeof option !== "string") continue;
+      const trimmed = option.trim();
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(trimmed);
+      }
+    }
+    return merged.sort((a, b) => a.localeCompare(b));
+  }, [options]);
+
+  const selectedSkills = useMemo(() => {
+    const seen = new Set<string>();
+    const items: string[] = [];
+    for (const part of value.split(",")) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        items.push(trimmed);
+      }
+    }
+    return items;
+  }, [value]);
+
+  const selectedKeys = useMemo(
+    () => new Set(selectedSkills.map((item) => item.toLowerCase())),
+    [selectedSkills],
+  );
+
+  const trimmedQuery = query.trim();
+  const filteredOptions = useMemo(() => {
+    const q = trimmedQuery.toLowerCase();
+    return q
+      ? safeOptions.filter((option) => option.toLowerCase().includes(q))
+      : safeOptions;
+  }, [safeOptions, trimmedQuery]);
+
+  const exactOptionMatch = useMemo(() => {
+    const q = trimmedQuery.toLowerCase();
+    if (!q) return undefined;
+    return safeOptions.find((option) => option.toLowerCase() === q);
+  }, [safeOptions, trimmedQuery]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const updatePlacement = () => {
+      if (!wrapperRef.current) return;
+      const rect = wrapperRef.current.getBoundingClientRect();
+      const viewportPadding = 8;
+      const gap = 4;
+      const spaceBelow = window.innerHeight - rect.bottom - viewportPadding;
+      const spaceAbove = rect.top - viewportPadding;
+      const opensAbove = spaceBelow < 220 && spaceAbove > spaceBelow;
+      const availableHeight = Math.max(
+        120,
+        Math.min(320, opensAbove ? spaceAbove - gap : spaceBelow - gap),
+      );
+      setMenuStyle({
+        left: rect.left,
+        width: rect.width,
+        maxHeight: availableHeight,
+        ...(opensAbove
+          ? { bottom: window.innerHeight - rect.top + gap }
+          : { top: rect.bottom + gap }),
+      });
+    };
+    const handleOutsideClick = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (
+        wrapperRef.current?.contains(target) ||
+        menuRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setIsOpen(false);
+    };
+    updatePlacement();
+    window.addEventListener("resize", updatePlacement);
+    window.addEventListener("scroll", updatePlacement, true);
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => {
+      window.removeEventListener("resize", updatePlacement);
+      window.removeEventListener("scroll", updatePlacement, true);
+      document.removeEventListener("mousedown", handleOutsideClick);
+    };
+  }, [isOpen, selectedSkills.length]);
+
+  const commitSelection = (nextItems: string[]) => {
+    onChange(nextItems.join(", "));
+  };
+
+  const toggleOption = (option: string) => {
+    const key = option.toLowerCase();
+    if (selectedKeys.has(key)) {
+      commitSelection(
+        selectedSkills.filter((item) => item.toLowerCase() !== key),
+      );
+    } else {
+      commitSelection([...selectedSkills, option]);
+    }
+    setQuery("");
+    setCreateError("");
+    inputRef.current?.focus();
+  };
+
+  const handleAddNew = async (rawCandidate?: string) => {
+    const target = (rawCandidate ?? trimmedQuery).trim();
+    if (!target || isCreating) return;
+    const match = safeOptions.find(
+      (option) => option.toLowerCase() === target.toLowerCase(),
+    );
+    if (match) {
+      if (!selectedKeys.has(match.toLowerCase())) {
+        commitSelection([...selectedSkills, match]);
+      }
+      setQuery("");
+      setCreateError("");
+      return;
+    }
+    setIsCreating(true);
+    setCreateError("");
+    try {
+      const created = onCreateOption
+        ? await onCreateOption(target)
+        : target;
+      const finalValue = (created || target).trim();
+      if (finalValue && !selectedKeys.has(finalValue.toLowerCase())) {
+        commitSelection([...selectedSkills, finalValue]);
+      }
+      setQuery("");
+    } catch (error) {
+      setCreateError(
+        error instanceof Error ? error.message : "Unable to add skill.",
+      );
+    } finally {
+      setIsCreating(false);
+      inputRef.current?.focus();
+    }
+  };
+
+  const handleDeleteOptionClick = async (
+    event: React.MouseEvent,
+    option: string,
+  ) => {
+    event.stopPropagation();
+    if (!onDeleteOption || deletingOption) return;
+    if (!window.confirm(`Delete "${option}" from the skills dropdown?`)) {
+      return;
+    }
+    setDeletingOption(option);
+    setCreateError("");
+    try {
+      await onDeleteOption(option);
+      const key = option.toLowerCase();
+      if (selectedKeys.has(key)) {
+        commitSelection(
+          selectedSkills.filter((item) => item.toLowerCase() !== key),
+        );
+      }
+    } catch (error) {
+      setCreateError(
+        error instanceof Error ? error.message : "Unable to delete skill.",
+      );
+    } finally {
+      setDeletingOption(null);
+    }
+  };
+
+  return (
+    <div ref={wrapperRef} className={`relative min-w-0 ${isOpen ? "z-30" : ""}`}>
+      <div
+        onClick={() => {
+          setIsOpen(true);
+          inputRef.current?.focus();
+        }}
+        className={`${teamInputClass} ${hasError ? "border-error-500" : ""} flex h-auto min-h-11 cursor-text flex-wrap items-center gap-1.5 px-2.5 py-1.5`}
+      >
+        {selectedSkills.map((skill) => (
+          <span
+            key={skill.toLowerCase()}
+            className="inline-flex items-center gap-1 rounded-md bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-300"
+          >
+            {skill}
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                commitSelection(
+                  selectedSkills.filter(
+                    (item) => item.toLowerCase() !== skill.toLowerCase(),
+                  ),
+                );
+              }}
+              aria-label={`Remove ${skill}`}
+              className="rounded hover:text-brand-900 dark:hover:text-white"
+            >
+              <X className="size-3" />
+            </button>
+          </span>
+        ))}
+        <input
+          ref={inputRef}
+          type="text"
+          value={query}
+          onFocus={() => setIsOpen(true)}
+          onChange={(event) => {
+            const nextVal = event.target.value;
+            if (nextVal.endsWith(",")) {
+              const candidate = nextVal.slice(0, -1).trim();
+              if (candidate) {
+                void handleAddNew(candidate);
+              } else {
+                setQuery("");
+              }
+              return;
+            }
+            setQuery(nextVal);
+            setCreateError("");
+            setIsOpen(true);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              void handleAddNew();
+            } else if (
+              event.key === "Backspace" &&
+              !query &&
+              selectedSkills.length > 0
+            ) {
+              commitSelection(selectedSkills.slice(0, -1));
+            } else if (event.key === "Escape") {
+              setIsOpen(false);
+            }
+          }}
+          placeholder={
+            selectedSkills.length === 0
+              ? `Select or type ${label.toLowerCase()}...`
+              : "Add more..."
+          }
+          className="min-w-[130px] flex-1 bg-transparent py-1 text-sm text-gray-800 outline-none placeholder:text-gray-400 dark:text-white/90"
+        />
+        <ChevronDownIcon
+          className={`ms-auto size-4 shrink-0 text-gray-400 transition-transform ${isOpen ? "rotate-180" : ""}`}
+        />
+      </div>
+      {createError && (
+        <span className="mt-1 block text-xs text-error-500">{createError}</span>
+      )}
+      {isOpen &&
+        createPortal(
+          <div
+            ref={menuRef}
+            style={menuStyle}
+            className="fixed z-9999 flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white p-1.5 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark"
+          >
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              {trimmedQuery && !exactOptionMatch && (
+                <button
+                  type="button"
+                  disabled={isCreating}
+                  onClick={() => void handleAddNew()}
+                  className="mb-1 flex w-full items-center gap-2 rounded-md bg-brand-50 px-3 py-2 text-start text-sm font-medium text-brand-700 hover:bg-brand-100 disabled:opacity-50 dark:bg-brand-500/15 dark:text-brand-300 dark:hover:bg-brand-500/25"
+                >
+                  <Plus className="size-4 shrink-0" />
+                  <span>
+                    {isCreating
+                      ? `Adding "${trimmedQuery}"...`
+                      : `Add "${trimmedQuery}"`}
+                  </span>
+                </button>
+              )}
+              {filteredOptions.length ? (
+                filteredOptions.map((option) => {
+                  const isSelected = selectedKeys.has(option.toLowerCase());
+                  const isDeletingThis = deletingOption === option;
+                  return (
+                    <div
+                      key={option}
+                      className={`flex w-full items-center gap-1 rounded-md transition ${
+                        isSelected
+                          ? "bg-gray-100 text-gray-900 dark:bg-white/10 dark:text-white"
+                          : "text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleOption(option)}
+                        className={`flex min-w-0 flex-1 items-center justify-between px-3 py-2 text-start text-sm ${
+                          isSelected ? "font-medium" : ""
+                        }`}
+                      >
+                        <span className="truncate">{option}</span>
+                        {isSelected && (
+                          <Check className="size-4 shrink-0 text-brand-500" />
+                        )}
+                      </button>
+                      {onDeleteOption && (
+                        <button
+                          type="button"
+                          disabled={Boolean(deletingOption)}
+                          onClick={(event) =>
+                            void handleDeleteOptionClick(event, option)
+                          }
+                          aria-label={`Delete ${option}`}
+                          title={`Delete ${option}`}
+                          className="me-1.5 rounded p-1.5 text-error-500 transition hover:bg-error-50 hover:text-error-600 disabled:opacity-40 dark:text-error-400 dark:hover:bg-error-500/10"
+                        >
+                          <Trash2
+                            className={`size-3.5 ${isDeletingThis ? "animate-pulse" : ""}`}
+                          />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              ) : !trimmedQuery ? (
+                <p className="px-3 py-2 text-sm text-gray-400">
+                  Type a skill and press Enter to add it.
+                </p>
+              ) : null}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}
+
 export function FieldControl({
   field,
   value = "",
@@ -173,6 +535,8 @@ export function FieldControl({
   hasError = false,
   optionsOverride,
   optionsOverrides,
+  onCreateOption,
+  onDeleteOption,
   addressValues = {},
   onAddressValueChange,
   workspaceOptions = [],
@@ -189,6 +553,8 @@ export function FieldControl({
   hasError?: boolean;
   optionsOverride?: string[];
   optionsOverrides?: Record<string, string[]>;
+  onCreateOption?: (newValue: string) => Promise<string | void> | string | void;
+  onDeleteOption?: (optionValue: string) => Promise<void> | void;
   addressValues?: TeamFormValues;
   onAddressValueChange?: (name: string, value: string) => void;
   workspaceOptions?: WorkspaceOption[];
@@ -514,6 +880,18 @@ export function FieldControl({
       </div>
     );
   }
+  if (field.type === "skills-select")
+    return (
+      <SkillMultiSelect
+        label={field.label}
+        options={optionsOverride ?? field.options ?? []}
+        value={value}
+        onChange={onValueChange}
+        onCreateOption={onCreateOption}
+        onDeleteOption={onDeleteOption}
+        hasError={hasError}
+      />
+    );
   if (field.options || optionsOverride)
     return (
       <SearchableSelect

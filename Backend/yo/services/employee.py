@@ -11,6 +11,7 @@ from yo.core.storage import STORAGE_DIR
 from yo.models.employee import Employee
 from yo.models.user import User
 from yo.repositories.employee import EmployeeRepository
+from yo.repositories.support import SupportRepository
 from yo.schemas.requests.employee import (
     EmployeeCreateRequest,
     EmployeeDraftRequest,
@@ -138,7 +139,10 @@ class EmployeeService:
             employee_code=code, status=1, user=user, workspaces=workspaces,
             created_by=user_id, updated_by=user_id,
         )
-        return await self._persist(values)
+        saved = await self._persist(values)
+        if values.get("skills"):
+            await SupportRepository(self.repository.session).sync_skill_options(values["skills"])
+        return saved
 
     async def create_draft(self, payload: EmployeeDraftRequest, user_id: UUID):
         code = await self._next_employee_code()
@@ -197,7 +201,10 @@ class EmployeeService:
             user_values["workspaces"] = values["workspaces"]
             user_values["updated_by"] = user_id
         values["updated_by"] = user_id
-        return await self._persist(values, employee, user_values)
+        saved = await self._persist(values, employee, user_values)
+        if values.get("skills"):
+            await SupportRepository(self.repository.session).sync_skill_options(values["skills"])
+        return saved
 
     async def save_draft(
         self, employee_id: UUID, payload: EmployeeCreateRequest, user_id: UUID,

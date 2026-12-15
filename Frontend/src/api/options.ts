@@ -8,18 +8,43 @@ export type DropdownOptionUsage = {
   employees: { id: string; employee_code: string; name: string }[];
 };
 
-export function listOptions(kind: "department" | "reporting_manager" | "lead_source") {
+export type OptionKind =
+  | "department"
+  | "reporting_manager"
+  | "lead_source"
+  | "skill";
+
+export function listOptions(kind: OptionKind) {
   return request<DropdownOption[]>(`/support/options/${kind}`);
 }
 
-export function createOption(
-  kind: "department" | "reporting_manager" | "lead_source",
-  value: string,
-) {
+export function createOption(kind: OptionKind, value: string) {
   return request<DropdownOption>(`/support/options/${kind}`, {
     method: "POST",
     body: JSON.stringify({ value }),
   });
+}
+
+export async function createOrGetOption(
+  kind: OptionKind,
+  rawValue: string,
+): Promise<{ id?: string; value: string; options?: DropdownOption[] }> {
+  const trimmed = rawValue.trim();
+  try {
+    const created = await createOption(kind, trimmed);
+    return { id: created.id, value: created.value };
+  } catch (error) {
+    const latest = await listOptions(kind).catch(() => null);
+    if (latest) {
+      const match = latest.find(
+        (item) => item.value.toLowerCase() === trimmed.toLowerCase(),
+      );
+      if (match) {
+        return { id: match.id, value: match.value, options: latest };
+      }
+    }
+    throw error;
+  }
 }
 
 export function updateOption(id: string, value: string) {

@@ -9,7 +9,7 @@ import {
   type DropdownOption,
 } from "@/api/options";
 import { EditIcon, TrashIcon } from "@/icons";
-import { Building2, UserRoundCog } from "lucide-react";
+import { Building2, UserRoundCog, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { hasPermission, useAuth } from "@/context/AuthContext";
@@ -20,12 +20,14 @@ export default function Others() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const canUpdate = hasPermission(user, "Teams", "update");
+  const isAdmin = user?.role === "Super Admin" || user?.role === "Admin";
   const [departments, setDepartments] = useState<DropdownOption[]>([]);
   const [reportingManagers, setReportingManagers] = useState<DropdownOption[]>(
     [],
   );
+  const [skills, setSkills] = useState<DropdownOption[]>([]);
   const [activeType, setActiveType] = useState<
-    "departments" | "reportingManagers"
+    "departments" | "reportingManagers" | "skills"
   >("departments");
   const [value, setValue] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -37,12 +39,14 @@ export default function Others() {
 
   const refreshOptions = async () => {
     try {
-      const [departmentOptions, managerOptions] = await Promise.all([
+      const [departmentOptions, managerOptions, skillOptions] = await Promise.all([
         listOptions("department"),
         listOptions("reporting_manager"),
+        listOptions("skill"),
       ]);
       setDepartments(departmentOptions);
       setReportingManagers(managerOptions);
+      setSkills(skillOptions);
       setApiError("");
     } catch (error) {
       setApiError(
@@ -59,12 +63,18 @@ export default function Others() {
     const params = new URLSearchParams(location.search);
     const optionId = params.get("option_id");
     if (params.get("option_action") !== "edit" || !optionId) return;
-    const option = [...departments, ...reportingManagers].find((item) => item.id === optionId);
+    const option = [...departments, ...reportingManagers, ...skills].find((item) => item.id === optionId);
     if (!option) return;
-    setActiveType(departments.some((item) => item.id === optionId) ? "departments" : "reportingManagers");
+    setActiveType(
+      departments.some((item) => item.id === optionId)
+        ? "departments"
+        : skills.some((item) => item.id === optionId)
+          ? "skills"
+          : "reportingManagers",
+    );
     setValue(option.value);
     setEditingId(option.id);
-  }, [departments, reportingManagers, location.search]);
+  }, [departments, reportingManagers, skills, location.search]);
 
   const clearActionUrl = () => {
     const params = new URLSearchParams(location.search);
@@ -73,8 +83,19 @@ export default function Others() {
     navigate({ pathname: location.pathname, search: params.toString() ? `?${params}` : "" }, { replace: true });
   };
 
-  const typeLabel = activeType === "departments" ? "department" : "reporting manager";
-  const values = activeType === "departments" ? departments : reportingManagers;
+  const typeLabel =
+    activeType === "departments"
+      ? "department"
+      : activeType === "skills"
+        ? "skill"
+        : "reporting manager";
+  const values =
+    activeType === "departments"
+      ? departments
+      : activeType === "skills"
+        ? skills
+        : reportingManagers;
+  const canDeleteActiveType = activeType === "skills" ? canUpdate && isAdmin : canUpdate;
   const totalPages = Math.max(1, Math.ceil(values.length / entriesPerPage));
   const currentPage = Math.min(page, totalPages);
   const visibleValues = values.slice((currentPage - 1) * entriesPerPage, currentPage * entriesPerPage);
@@ -87,7 +108,11 @@ export default function Others() {
       if (editingId) await updateOption(editingId, trimmed);
       else
         await createOption(
-          activeType === "departments" ? "department" : "reporting_manager",
+          activeType === "departments"
+            ? "department"
+            : activeType === "skills"
+              ? "skill"
+              : "reporting_manager",
           trimmed,
         );
       await refreshOptions();
@@ -103,7 +128,7 @@ export default function Others() {
   };
 
   const confirmDelete = async () => {
-    if (!deleteReport || !canUpdate) return;
+    if (!deleteReport || !canUpdate || (deleteReport.kind === "skill" && !isAdmin)) return;
     setDeleting(true);
     try {
       await deleteOption(deleteReport.option_id);
@@ -138,7 +163,7 @@ export default function Others() {
           </p>
         </div>
         <div className="flex gap-6 border-b border-gray-200 px-5 dark:border-gray-800" role="tablist" aria-label="Dropdown value type">
-          {(["departments", "reportingManagers"] as const).map((type) => (
+          {(["departments", "reportingManagers", "skills"] as const).map((type) => (
             <button
               key={type}
               type="button"
@@ -153,9 +178,25 @@ export default function Others() {
               }}
               className="app-tab"
             >
-              {type === "departments" ? <Building2 size={16} aria-hidden="true" /> : <UserRoundCog size={16} aria-hidden="true" />}
-              {type === "departments" ? "Department" : "Reporting Manager"}
-              <span className="app-tab-count">{type === "departments" ? departments.length : reportingManagers.length}</span>
+              {type === "departments" ? (
+                <Building2 size={16} aria-hidden="true" />
+              ) : type === "skills" ? (
+                <Wrench size={16} aria-hidden="true" />
+              ) : (
+                <UserRoundCog size={16} aria-hidden="true" />
+              )}
+              {type === "departments"
+                ? "Department"
+                : type === "skills"
+                  ? "Skills"
+                  : "Reporting Manager"}
+              <span className="app-tab-count">
+                {type === "departments"
+                  ? departments.length
+                  : type === "skills"
+                    ? skills.length
+                    : reportingManagers.length}
+              </span>
             </button>
           ))}
         </div>
@@ -178,7 +219,13 @@ export default function Others() {
           <div className="mt-5 overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800">
             <table className="w-full min-w-[480px] text-start">
               <thead><tr>
-                <th className="text-start">{typeLabel === "department" ? "Department" : "Reporting manager"}</th>
+                <th className="text-start">
+                  {typeLabel === "department"
+                    ? "Department"
+                    : typeLabel === "skill"
+                      ? "Skill"
+                      : "Reporting manager"}
+                </th>
                 <th className="text-end">Actions</th>
               </tr></thead>
               <tbody>
@@ -195,7 +242,7 @@ export default function Others() {
                   >
                     <EditIcon className="size-4" />
                   </Link>}
-                  {canUpdate && <button
+                  {canDeleteActiveType && <button
                     type="button"
                     onClick={() =>
                       void getOptionUsage(item.id)
@@ -255,9 +302,17 @@ export default function Others() {
           <section role="alertdialog" aria-modal="true" aria-labelledby="delete-option-title" aria-describedby="delete-option-description" className="w-full max-w-lg rounded-xl border border-gray-200 bg-white p-5 shadow-xl dark:border-gray-700 dark:bg-gray-900">
             <h2 id="delete-option-title" className="text-lg font-semibold text-gray-800 dark:text-white/90">Delete {deleteReport.value}?</h2>
             <p id="delete-option-description" className="mt-2 text-sm text-gray-500 dark:text-gray-400">
-              {deleteReport.employees.length
-                ? `This ${deleteReport.kind === "department" ? "department" : "reporting manager"} is currently used by ${deleteReport.employees.length} employee${deleteReport.employees.length === 1 ? "" : "s"}. Their saved records will remain unchanged.`
-                : `No current employee records use this ${deleteReport.kind === "department" ? "department" : "reporting manager"}.`}
+              {(() => {
+                const kindLabel =
+                  deleteReport.kind === "department"
+                    ? "department"
+                    : deleteReport.kind === "skill"
+                      ? "skill"
+                      : "reporting manager";
+                return deleteReport.employees.length
+                  ? `This ${kindLabel} is currently used by ${deleteReport.employees.length} employee${deleteReport.employees.length === 1 ? "" : "s"}. Their saved records will remain unchanged.`
+                  : `No current employee records use this ${kindLabel}.`;
+              })()}
             </p>
             {deleteReport.employees.length > 0 && (
               <div className="mt-4 max-h-64 divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">

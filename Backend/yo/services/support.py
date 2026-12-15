@@ -19,6 +19,8 @@ class SupportService:
         self,
         kind: str,
     ) -> Sequence[DropdownOption]:
+        if kind == "skill":
+            await self.repository.sync_existing_skills()
         return await self.repository.list_options(
             kind
         )
