@@ -11,7 +11,14 @@ from yo.core.database.base import Base
 class Tag(Base):
     __tablename__ = "tags"
     __table_args__ = (
-        Index("uq_tags_workspace_name", "workspace_id", "name", unique=True),
+        Index(
+            "uq_tags_workspace_name",
+            "workspace_id",
+            text("lower(name)"),
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+            sqlite_where=text("deleted_at IS NULL"),
+        ),
         Index(
             "uq_tags_workspace_color",
             "workspace_id",

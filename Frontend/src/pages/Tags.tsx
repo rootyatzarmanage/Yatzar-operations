@@ -323,7 +323,8 @@ export default function Tags() {
   const updateMemberTag = async (memberId: string, tagId: string | null) => {
     try {
       const member = members.find((item) => item.id === memberId);
-      const current = member?.tagIds ?? [];
+      const activeTagIds = new Set(tags.map((tag) => tag.id));
+      const current = (member?.tagIds ?? []).filter((id) => activeTagIds.has(id));
       const next = tagId ? [...new Set([...current, tagId])] : current.filter((id) => id !== selectedTagId);
       await updateContact(memberId, { tag_ids: next, tag_id: next[0] ?? null });
       await refresh();
