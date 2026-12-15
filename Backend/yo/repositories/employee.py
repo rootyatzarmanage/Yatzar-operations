@@ -3,7 +3,7 @@ from uuid import UUID
 
 from sqlalchemy import cast, func, or_, select, String
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, selectinload
 
 from yo.models.employee import Employee
 from yo.models.workspace import Workspace
@@ -22,6 +22,7 @@ class EmployeeRepository:
             joinedload(Employee.user).joinedload(User.role),
             joinedload(Employee.user).joinedload(User.workspaces),
             joinedload(Employee.workspaces),
+            selectinload(Employee.experiences),
         ).execution_options(populate_existing=True)
 
     async def get_employee(self, employee_id: UUID) -> Employee | None:

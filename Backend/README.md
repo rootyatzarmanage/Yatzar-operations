@@ -96,7 +96,7 @@ consolidation boundary.
 
 Run migrations before starting the API. Startup now validates the schema instead
 of creating tables outside Alembic. `alembic heads` should report one head;
-`alembic current` after upgrading should report `20261027_email_multiple_tags`.
+`alembic current` after upgrading should report `20261215_employee_experiences`.
 Customer IDs use `CUS-YYYY-NNNN`, with an annual series shared across workspaces.
 The repository reads the highest numeric suffix from `contacts.customer_id`,
 including soft-deleted contacts and contacts moved to another stage. A PostgreSQL
@@ -114,7 +114,7 @@ The `menus`, `roles`, and `role_permissions` tables back App Permission. Roles a
 ## Run the API
 
 ```powershell
-python run.py
+.\.venv\Scripts\python.exe run.py
 ```
 
 Alternatively:
@@ -205,6 +205,9 @@ to be changed before delivery.
 | POST   | `/api/v1/auth/logout`             | Clear the signed-in session |
 | GET    | `/api/v1/profile/employee`        | Get the signed-in employee's own profile |
 | PUT    | `/api/v1/profile/employee`        | Update allowed personal profile fields |
+| POST   | `/api/v1/profile/employee/experiences` | Add a work experience entry |
+| PUT    | `/api/v1/profile/employee/experiences/{experience_id}` | Update an owned work experience entry |
+| DELETE | `/api/v1/profile/employee/experiences/{experience_id}` | Remove an owned work experience entry |
 | POST   | `/api/v1/profile/employee/photo`  | Upload the signed-in employee's profile photo |
 | POST   | `/api/v1/profile/employee/files/id-proof` | Upload the signed-in employee's ID proof |
 | POST   | `/api/v1/profile/employee/change-password` | Change the signed-in employee's password |

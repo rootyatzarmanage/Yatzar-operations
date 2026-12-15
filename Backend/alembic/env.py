@@ -10,6 +10,7 @@ from alembic import context
 from yo.core.config import settings
 from yo.models.base import Base
 import yo.models.employee  # noqa
+import yo.models.employee_experience  # noqa
 import yo.models.user  # noqa
 import yo.models.role_activity_visibility  # noqa
 

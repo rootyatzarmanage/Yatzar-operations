@@ -1,5 +1,6 @@
 import re
 from datetime import date
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
@@ -84,6 +85,46 @@ class EmployeeProfileUpdateRequest(BaseModel):
             value = getattr(self, field_name)
             if value is None or (isinstance(value, str) and not value):
                 raise ValueError(f"{field_name} cannot be blank.")
+        return self
+
+
+class EmployeeExperienceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    job_title: str = Field(min_length=1, max_length=150)
+    organization: str = Field(min_length=1, max_length=150)
+    location: str | None = Field(default=None, max_length=150)
+    location_type: str | None = Field(default=None, max_length=30)
+    employment_type: str | None = Field(default=None, max_length=50)
+    source: str | None = Field(default=None, max_length=100)
+    is_current: bool = False
+    start_month: int = Field(ge=1, le=12)
+    start_year: int = Field(ge=1900, le=2100)
+    end_month: int | None = Field(default=None, ge=1, le=12)
+    end_year: int | None = Field(default=None, ge=1900, le=2100)
+    highlights: str | None = Field(default=None, max_length=2000)
+    skills: str | None = Field(default=None, max_length=2000)
+    end_current_experience_id: UUID | None = None
+
+    @field_validator(
+        "job_title", "organization", "location", "location_type",
+        "employment_type", "source", "highlights", "skills", mode="before",
+    )
+    @classmethod
+    def strip_experience_values(cls, value: str | None) -> str | None:
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def validate_experience_dates(self):
+        if not self.job_title or not self.organization:
+            raise ValueError("Job title and organization are required.")
+        if self.is_current:
+            self.end_month = None
+            self.end_year = None
+        elif self.end_month is None or self.end_year is None:
+            raise ValueError("End month and end year are required for past roles.")
+        elif (self.end_year, self.end_month) < (self.start_year, self.start_month):
+            raise ValueError("End date cannot be earlier than start date.")
         return self
 
 

@@ -1,6 +1,6 @@
 import logging
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from sqlalchemy import select
@@ -12,14 +12,20 @@ from yo.core.exceptions import AppException
 from yo.core.storage import STORAGE_DIR, read_image
 from yo.models.employee import Employee
 from yo.repositories.employee import EmployeeRepository
+from yo.repositories.employee_experience import EmployeeExperienceRepository
 from yo.core.schemas.responses import SuccessResponse
 from yo.repositories.user import UserRepository
 from yo.schemas.requests.profile import (
     ChangePasswordRequest,
+    EmployeeExperienceRequest,
     EmployeeProfileUpdateRequest,
     ProfileUpdateRequest,
 )
-from yo.schemas.responses.profile import EmployeeProfileResponse, ProfileResponse
+from yo.schemas.responses.profile import (
+    EmployeeExperienceResponse,
+    EmployeeProfileResponse,
+    ProfileResponse,
+)
 from yo.services.profile import EmployeeProfileService, ProfileService
 
 logger = logging.getLogger(__name__)
@@ -27,7 +33,10 @@ router = APIRouter(prefix="/profile", tags=["Profile"])
 
 
 def get_employee_profile_service(session: DatabaseSession) -> EmployeeProfileService:
-    return EmployeeProfileService(EmployeeRepository(session))
+    return EmployeeProfileService(
+        EmployeeRepository(session),
+        EmployeeExperienceRepository(session),
+    )
 
 
 @router.get("/employee", response_model=SuccessResponse[EmployeeProfileResponse])
@@ -49,6 +58,66 @@ async def update_employee_profile(
     return SuccessResponse(
         message="Employee profile updated successfully",
         data=profile,
+    )
+
+
+@router.post(
+    "/employee/experiences",
+    status_code=201,
+    response_model=SuccessResponse[EmployeeExperienceResponse],
+)
+async def create_employee_experience(
+    payload: EmployeeExperienceRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    experience = await get_employee_profile_service(session).create_experience(
+        current_user,
+        payload,
+    )
+    return SuccessResponse(
+        message="Experience added successfully",
+        data=experience,
+    )
+
+
+@router.put(
+    "/employee/experiences/{experience_id}",
+    response_model=SuccessResponse[EmployeeExperienceResponse],
+)
+async def update_employee_experience(
+    experience_id: UUID,
+    payload: EmployeeExperienceRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    experience = await get_employee_profile_service(session).update_experience(
+        current_user,
+        experience_id,
+        payload,
+    )
+    return SuccessResponse(
+        message="Experience updated successfully",
+        data=experience,
+    )
+
+
+@router.delete(
+    "/employee/experiences/{experience_id}",
+    response_model=SuccessResponse[dict[str, str]],
+)
+async def delete_employee_experience(
+    experience_id: UUID,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    await get_employee_profile_service(session).delete_experience(
+        current_user,
+        experience_id,
+    )
+    return SuccessResponse(
+        message="Experience deleted successfully",
+        data={"deleted_id": str(experience_id)},
     )
 
 

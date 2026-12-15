@@ -1,7 +1,26 @@
 from datetime import date
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+
+class EmployeeExperienceResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    job_title: str
+    organization: str
+    location: str | None = None
+    location_type: str | None = None
+    employment_type: str | None = None
+    source: str | None = None
+    is_current: bool
+    start_month: int
+    start_year: int
+    end_month: int | None = None
+    end_year: int | None = None
+    highlights: str | None = None
+    skills: str | None = None
 
 
 class ProfileResponse(BaseModel):
@@ -53,3 +72,4 @@ class EmployeeProfileResponse(BaseModel):
     experience: str | None = None
     skills: str | None = None
     qualifications: str | None = None
+    experiences: list[EmployeeExperienceResponse] = Field(default_factory=list)
