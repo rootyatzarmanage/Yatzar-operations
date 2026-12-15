@@ -1080,7 +1080,7 @@ function AnalyticsChart({
       grid: { borderColor: dark ? "#343b49" : "#e7ebf0" },
       tooltip: {
         y: {
-          formatter: (value) =>
+          formatter: (value: number ) =>
             component.operation === "count"
               ? `${value} record${value === 1 ? "" : "s"}`
               : formatMetric(value, valueField?.format),
