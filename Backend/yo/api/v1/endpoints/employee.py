@@ -6,7 +6,12 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, 
 from starlette.concurrency import run_in_threadpool
 
 from yo.core.auth.dependencies import CurrentUser
-from yo.core.auth.permissions import require_permission, require_workspace_admin, is_workspace_admin
+from yo.core.auth.permissions import (
+    can_assign_role,
+    require_permission,
+    require_workspace_admin,
+    is_workspace_admin,
+)
 from yo.core.database.dependencies import DatabaseSession
 from yo.core.exceptions import AppException
 from yo.core.storage import STORAGE_DIR
@@ -123,6 +128,8 @@ async def create_employee_draft(
 async def create_employee(
     request: EmployeeCreateRequest, session: DatabaseSession, current_user: CurrentUser,
 ):
+    if not can_assign_role(current_user, request.role):
+        raise HTTPException(403, "Only a Super Admin can assign the Super Admin role.")
     try:
         employee = await get_service(session).create_employee(request, current_user.id)
         return SuccessResponse(
@@ -174,6 +181,12 @@ async def update_employee(
     employee_id: UUID, request: EmployeeUpdateRequest,
     session: DatabaseSession, current_user: CurrentUser,
 ):
+    if (
+        "role" in request.model_fields_set
+        and request.role is not None
+        and not can_assign_role(current_user, request.role)
+    ):
+        raise HTTPException(403, "Only a Super Admin can assign the Super Admin role.")
     if not is_workspace_admin(current_user) and (
         request.model_fields_set & (EmployeeService.ACCOUNT_FIELDS | {"workspace_ids"})
     ):
@@ -196,6 +209,8 @@ async def save_employee_draft(
     employee_id: UUID, request: EmployeeCreateRequest,
     session: DatabaseSession, current_user: CurrentUser,
 ):
+    if not can_assign_role(current_user, request.role):
+        raise HTTPException(403, "Only a Super Admin can assign the Super Admin role.")
     try:
         employee = await get_service(session).save_draft(employee_id, request, current_user.id)
         return SuccessResponse(

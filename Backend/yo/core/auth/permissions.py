@@ -18,6 +18,14 @@ def is_workspace_admin(user: User) -> bool:
     )
 
 
+def is_super_admin(user: User) -> bool:
+    return bool(is_workspace_admin(user) and user.role.name == "Super Admin")
+
+
+def can_assign_role(user: User, role_name: str) -> bool:
+    return role_name.strip().casefold() != "super admin" or is_super_admin(user)
+
+
 async def require_workspace_admin(current_user: CurrentUser) -> User:
     if not is_workspace_admin(current_user):
         raise AppException("Workspace administration requires an administrator.", 403)

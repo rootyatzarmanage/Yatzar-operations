@@ -10,9 +10,9 @@ import {
   uploadEmployeeFile,
   type EmployeeRecord,
 } from "@/api/employees";
-import { listRoles } from "@/api/roles";
-import { listOptions } from "@/api/options";
-import { listWorkspaces, type Workspace } from "@/api/workspaces";
+import { listRoleOptions } from "@/api/roles";
+import { createOrGetOption, deleteOption, listOptions, type DropdownOption } from "@/api/options";
+import { listWorkspaces } from "@/api/workspaces";
 import {
   getEmployeeWorkspaceIds,
   setEmployeeWorkspaceIds,
@@ -26,36 +26,21 @@ import {
   deleteEmployeeDraft,
   type EmployeeDraft,
 } from "@/api/employeeDrafts";
+import { FieldControl } from "@/components/teams/EmployeeFormControls";
 import {
-  ChevronDownIcon,
-  ContactsIcon,
-  EditIcon,
-  GridIcon,
-  ShieldIcon,
-  TrashIcon,
-  UploadIcon,
-  UsersIcon,
-  WorkspaceIcon,
-} from "@/icons";
+  employeeFieldGroups as fieldGroups,
+  getEmployeeFileUrl,
+  teamInputClass as inputClass,
+  type TeamFormValues,
+} from "@/components/teams/employeeFormConfig";
+import { EditIcon, TrashIcon } from "@/icons";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { ApiValidationError } from "@/api/client";
-import { getStorageFileUrl } from "@/api/storage";
-import { Eye, EyeOff, Filter, Image as ImageIcon } from "lucide-react";
+import { Eye, Filter } from "lucide-react";
 
-type Field = {
-  name: string;
-  label: string;
-  type?: string;
-  required?: boolean;
-  options?: string[];
-  description?: string;
-  searchable?: boolean;
-};
-type WorkspaceOption = Pick<Workspace, "id" | "name">;
 type Team = {
   id: string;
   code: string;
@@ -66,308 +51,6 @@ type Team = {
   status: string;
   email: string;
 };
-type TeamFormValues = Record<string, string>;
-
-function getEmployeeFileUrl(path: string) {
-  return getStorageFileUrl(path);
-}
-
-const fieldGroups: {
-  label: string;
-  icon: React.FC<React.SVGProps<SVGSVGElement>>;
-  fields: Field[];
-}[] = [
-  {
-    label: "Identity & Registration",
-    icon: UsersIcon,
-    fields: [
-      {
-        name: "employee_code",
-        label: "Employee code",
-        required: true,
-        description: "Auto-generated unique code",
-      },
-      {
-        name: "employee_name",
-        label: "Employee name",
-        required: true,
-      },
-      {
-        name: "display_name",
-        label: "Display name",
-      },
-      {
-        name: "employee_type",
-        label: "Employee type",
-        required: true,
-        options: ["Full-time", "Part-time", "Contract", "Intern"],
-        searchable: false,
-      },
-      {
-        name: "date_of_birth",
-        label: "Date of birth",
-        type: "date",
-        required: true,
-      },
-      {
-        name: "gender",
-        label: "Gender",
-        type: "radio",
-        required: true,
-        options: ["Male", "Female", "Other"],
-      },
-      {
-        name: "blood_group",
-        label: "Blood group",
-        options: ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"],
-        searchable: false,
-      },
-      {
-        name: "marital_status",
-        label: "Marital status",
-        options: ["Unmarried", "Single", "Married", "Divorced", "Widowed"],
-        searchable: false,
-      },
-      {
-        name: "photo",
-        label: "Profile",
-        type: "file",
-        description: "Upload a profile photo in any file format.",
-      },
-    ],
-  },
-  {
-    label: "Contact Details",
-    icon: ContactsIcon,
-    fields: [
-      {
-        name: "mobile_number",
-        label: "Mobile number",
-        type: "number",
-        required: true,
-        description: "Primary contact number",
-      },
-      {
-        name: "alternate_phone",
-        label: "Alternate phone",
-        type: "number",
-      },
-      {
-        name: "email",
-        label: "Email",
-        type: "email",
-        required: true,
-        description: "Personal email, validated format",
-      },
-      {
-        name: "emergency_contact_name",
-        label: "Emergency contact name",
-      },
-      {
-        name: "emergency_contact_number",
-        label: "Emergency contact number",
-        type: "number",
-      },
-    ],
-  },
-  {
-    label: "Address",
-    icon: GridIcon,
-    fields: [
-      {
-        name: "address_line1",
-        label: "Address line 1",
-        required: true,
-      },
-      { name: "address_line2", label: "Address line 2" },
-      { name: "country", label: "Country", required: true, options: [] },
-      {
-        name: "state",
-        label: "State",
-        required: true,
-        options: [],
-      },
-      {
-        name: "district",
-        label: "District",
-        required: true,
-        options: [],
-      },
-      {
-        name: "pincode",
-        label: "Pincode",
-        type: "number",
-        required: true,
-      },
-      {
-        name: "permanent_address",
-        label: "Permanent address",
-        type: "conditional-address",
-      },
-    ],
-  },
-  {
-    label: "Employment Details",
-    icon: WorkspaceIcon,
-    fields: [
-      {
-        name: "date_of_joining",
-        label: "Date of joining",
-        type: "date",
-        required: true,
-      },
-      {
-        name: "department",
-        label: "Department",
-        required: true,
-        options: [],
-        searchable: false,
-      },
-      {
-        name: "designation",
-        label: "Designation",
-        required: true,
-      },
-      {
-        name: "reporting_manager",
-        label: "Reporting manager",
-        options: [],
-        searchable: false,
-      },
-      {
-        name: "work_location",
-        label: "Work location",
-        required: true,
-        options: ["Coimbatore"],
-        searchable: false,
-      },
-      {
-        name: "employment_status",
-        label: "Employment status",
-        required: true,
-        options: ["Active", "Inactive"],
-        searchable: false,
-      },
-    ],
-  },
-  {
-    label: "Statutory / Compliance",
-    icon: ShieldIcon,
-    fields: [
-      {
-        name: "aadhar_number",
-        label: "Aadhar number",
-        required: false,
-      },
-      {
-        name: "pan_number",
-        label: "PAN number",
-        required: false,
-      },
-      {
-        name: "uan_number",
-        label: "UAN number",
-      },
-      { name: "bank_name", label: "Bank name" },
-      {
-        name: "account_number",
-        label: "Account number",
-      },
-      { name: "ifsc_code", label: "IFSC code" },
-    ],
-  },
-  {
-    label: "Documents / Other",
-    icon: GridIcon,
-    fields: [
-      {
-        name: "resume_file",
-        label: "Resume file",
-        type: "file",
-        description: "Upload a resume in any file format.",
-      },
-      {
-        name: "id_proof_file",
-        label: "ID proof file",
-        type: "file",
-        description: "Upload an ID proof in any file format.",
-      },
-      {
-        name: "offer_letter_file",
-        label: "Offer letter",
-        type: "file",
-        description: "Upload an offer letter in any file format.",
-      },
-      {
-        name: "experience",
-        label: "Experience",
-      },
-      {
-        name: "skills",
-        label: "Skills",
-      },
-      {
-        name: "qualifications",
-        label: "Qualifications",
-      },
-      {
-        name: "remarks",
-        label: "Remarks",
-        type: "textarea",
-      },
-    ],
-  },
-  {
-    label: "Login & Access",
-    icon: ShieldIcon,
-    fields: [
-      {
-        name: "login_email",
-        label: "Login email",
-        type: "email",
-        required: true,
-      },
-      {
-        name: "username",
-        label: "Username",
-        required: true,
-      },
-      {
-        name: "password",
-        label: "Password",
-        type: "password-toggle",
-        required: true,
-      },
-      {
-        name: "role",
-        label: "Role",
-        required: true,
-        options: [
-          "Super Admin",
-          "Admin",
-          "Manager",
-          "Team Leader",
-          "Accountant",
-          "Employee",
-          "Viewer",
-        ],
-        searchable: false,
-      },
-      {
-        name: "workspace_ids",
-        label: "Workspace",
-        searchable: false,
-        type: "multi-select",
-      },
-      {
-        name: "is_active",
-        label: "Active account",
-        type: "checkbox",
-        required: true,
-      },
-    ],
-  },
-];
 
 function employeeToFormValues(employee: EmployeeRecord): TeamFormValues {
   const values = Object.fromEntries(
@@ -380,543 +63,6 @@ function employeeToFormValues(employee: EmployeeRecord): TeamFormValues {
   return values;
 }
 
-const inputClass =
-  "h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-transparent px-3 text-base text-gray-800 shadow-theme-xs outline-none transition focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 sm:text-sm dark:border-gray-800 dark:bg-gray-dark dark:text-white/90 dark:focus:border-brand-800";
-
-function ImageUploadPreview({
-  src,
-  fileName,
-  alt,
-  onError,
-}: {
-  src: string;
-  fileName: string;
-  alt: string;
-  onError: () => void;
-}) {
-  return (
-    <div className="w-full max-w-lg">
-      <div className="flex h-64 items-center justify-center">
-        <img src={src} alt={alt} onError={onError} className="max-h-full max-w-full object-contain" />
-      </div>
-      <div className="mt-3 flex items-center gap-3">
-        <ImageIcon className="size-5 shrink-0 text-brand-500 dark:text-brand-300" />
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-gray-800 dark:text-white/90" title={fileName}>
-            {fileName}
-          </p>
-          <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">Image preview</p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function SearchableSelect({
-  label,
-  options,
-  value,
-  onChange,
-  hasError,
-  searchable = true,
-}: {
-  label: string;
-  options: string[];
-  value: string;
-  onChange: (value: string) => void;
-  hasError: boolean;
-  searchable?: boolean;
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
-  const wrapperRef = useRef<HTMLDivElement>(null);
-  const safeOptions = options.filter(
-    (option): option is string =>
-      typeof option === "string" && option.trim().length > 0,
-  );
-  const filteredOptions = searchable
-    ? safeOptions.filter((option) =>
-        option.toLowerCase().includes(query.toLowerCase()),
-      )
-    : safeOptions;
-  useEffect(() => {
-    if (!isOpen) return;
-    const updatePlacement = () => {
-      if (!wrapperRef.current) return;
-      const rect = wrapperRef.current.getBoundingClientRect();
-      const viewportPadding = 8;
-      const gap = 4;
-      const spaceBelow = window.innerHeight - rect.bottom - viewportPadding;
-      const spaceAbove = rect.top - viewportPadding;
-      const opensAbove = spaceBelow < 220 && spaceAbove > spaceBelow;
-      const availableHeight = Math.max(
-        120,
-        Math.min(320, opensAbove ? spaceAbove - gap : spaceBelow - gap),
-      );
-      setMenuStyle({
-        left: rect.left,
-        width: rect.width,
-        maxHeight: availableHeight,
-        ...(opensAbove
-          ? { bottom: window.innerHeight - rect.top + gap }
-          : { top: rect.bottom + gap }),
-      });
-    };
-    updatePlacement();
-    window.addEventListener("resize", updatePlacement);
-    window.addEventListener("scroll", updatePlacement, true);
-    return () => {
-      window.removeEventListener("resize", updatePlacement);
-      window.removeEventListener("scroll", updatePlacement, true);
-    };
-  }, [isOpen]);
-  return (
-    <div
-      ref={wrapperRef}
-      className={`relative min-w-0 ${isOpen ? "z-30" : ""}`}
-    >
-      <button
-        type="button"
-        onClick={() => setIsOpen((current) => !current)}
-        className={`${inputClass} ${hasError ? "border-error-500" : ""} flex items-center justify-between text-start`}
-      >
-        <span
-          className={
-            value ? "text-gray-800 dark:text-white/90" : "text-gray-400"
-          }
-        >
-          {value || `Select ${label.toLowerCase()}`}
-        </span>
-        <ChevronDownIcon className="size-4 text-gray-400" />
-      </button>
-      {isOpen &&
-        createPortal(
-          <div
-            style={menuStyle}
-            className="fixed z-9999 flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white p-2 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark"
-          >
-            {searchable && (
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                className={`${inputClass} h-9 shrink-0`}
-                placeholder={`Search ${label.toLowerCase()}`}
-              />
-            )}
-            <div className="mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain">
-              {filteredOptions.length ? (
-                filteredOptions.map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    onClick={() => {
-                      onChange(option);
-                      setQuery("");
-                      setIsOpen(false);
-                    }}
-                    className="w-full rounded-md px-3 py-2 text-start text-sm text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5"
-                  >
-                    {option}
-                  </button>
-                ))
-              ) : (
-                <p className="px-3 py-2 text-sm text-gray-400">
-                  No results found
-                </p>
-              )}
-            </div>
-          </div>,
-          document.body,
-        )}
-    </div>
-  );
-}
-
-function FieldControl({
-  field,
-  value = "",
-  onValueChange,
-  selectedFile,
-  selectedFilePreviewUrl,
-  onFileChange,
-  isDifferentAddress = false,
-  onDifferentAddressChange,
-  hasError = false,
-  optionsOverride,
-  optionsOverrides,
-  addressValues = {},
-  onAddressValueChange,
-  workspaceOptions = [],
-}: {
-  field: Field;
-  value?: string;
-  onValueChange: (value: string) => void;
-  selectedFile?: File | null;
-  selectedFilePreviewUrl?: string;
-  onFileChange?: (file: File | null) => void;
-  isDifferentAddress?: boolean;
-  onDifferentAddressChange?: (value: boolean) => void;
-  hasError?: boolean;
-  optionsOverride?: string[];
-  optionsOverrides?: Record<string, string[]>;
-  addressValues?: TeamFormValues;
-  onAddressValueChange?: (name: string, value: string) => void;
-  workspaceOptions?: WorkspaceOption[];
-}) {
-  const [isDragging, setIsDragging] = useState(false);
-  const [isWorkspaceMenuOpen, setIsWorkspaceMenuOpen] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [photoPreviewError, setPhotoPreviewError] = useState(false);
-  const workspaceWrapperRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const photoPreviewUrl = selectedFile?.type.startsWith("image/")
-    ? selectedFilePreviewUrl ?? ""
-    : field.name === "photo" && value
-        ? getEmployeeFileUrl(value)
-        : "";
-  const readProfilePhoto = (file: File | undefined) => {
-    if (!file) return;
-    setPhotoPreviewError(false);
-    onFileChange?.(file);
-    onValueChange(file.name);
-  };
-  const fieldClass = hasError
-    ? "border-error-500 focus:border-error-500 focus:ring-error-500/10"
-    : "";
-
-  if (field.type === "multi-select") {
-    const selectedIds = new Set(value.split(",").filter(Boolean));
-    const selectedNames = workspaceOptions
-      .filter((workspace) => selectedIds.has(workspace.id))
-      .map((workspace) => workspace.name);
-
-    return (
-      <div ref={workspaceWrapperRef} className="relative">
-        <button
-          type="button"
-          onClick={() => setIsWorkspaceMenuOpen((current) => !current)}
-          className={`${inputClass} ${fieldClass} flex items-center justify-between text-start`}
-        >
-          <span className={selectedNames.length ? "text-gray-800 dark:text-white/90" : "text-gray-400"}>
-            {selectedNames.length
-              ? selectedNames.length === 1
-                ? selectedNames[0]
-                : `${selectedNames.length} workspaces selected`
-              : "Select workspaces"}
-          </span>
-          <ChevronDownIcon
-            className={`size-4 text-gray-400 transition-transform ${isWorkspaceMenuOpen ? "rotate-180" : ""}`}
-          />
-        </button>
-        {isWorkspaceMenuOpen &&
-          createPortal(
-            <div
-              className="fixed z-9999 w-[min(32rem,calc(100vw-2rem))] overflow-hidden rounded-lg border border-gray-200 bg-white p-2 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark"
-              style={(() => {
-                const rect = workspaceWrapperRef.current?.getBoundingClientRect();
-                return rect
-                  ? { left: rect.left, top: rect.bottom + 4, width: rect.width }
-                  : undefined;
-              })()}
-            >
-              <div className="max-h-52 overflow-y-auto">
-                {workspaceOptions.length ? (
-                  workspaceOptions.map((workspace) => (
-                    <label
-                      key={workspace.id}
-                      className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.has(workspace.id)}
-                        onChange={(event) => {
-                          const next = new Set(selectedIds);
-                          if (event.target.checked) next.add(workspace.id);
-                          else next.delete(workspace.id);
-                          onValueChange([...next].join(","));
-                        }}
-                        className="size-4 rounded accent-brand-500"
-                      />
-                      {workspace.name}
-                    </label>
-                  ))
-                ) : (
-                  <p className="px-3 py-2 text-sm text-gray-400">
-                    No workspaces found
-                  </p>
-                )}
-              </div>
-            </div>,
-            document.body,
-          )}
-      </div>
-    );
-  }
-
-  if (field.type === "radio")
-    return (
-      <div className="flex flex-wrap gap-4 pt-2">
-        {field.options?.map((option) => (
-          <label
-            key={option}
-            className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300"
-          >
-            <input
-              type="radio"
-              name={field.name}
-              value={option}
-              checked={value === option}
-              onChange={(event) => onValueChange(event.target.value)}
-              className="size-4 accent-brand-500"
-            />
-            {option}
-          </label>
-        ))}
-      </div>
-    );
-  if (field.type === "checkbox")
-    return (
-      <label className="flex h-11 items-center gap-3 text-sm text-gray-600 dark:text-gray-300">
-        <input
-          type="checkbox"
-          checked={value === "true"}
-          onChange={(event) => onValueChange(String(event.target.checked))}
-          className="size-4 rounded accent-brand-500"
-        />
-        {field.label}
-      </label>
-    );
-  if (field.type === "file" && field.name === "photo")
-    return (
-      <div
-        className={`flex min-h-52 w-full min-w-0 flex-col items-center justify-center rounded-2xl border border-dashed px-5 py-6 text-center transition ${isDragging ? "border-brand-500 bg-brand-50 shadow-focus-ring dark:bg-brand-500/10" : "border-gray-300 bg-gray-50/40 hover:border-brand-400 dark:border-gray-700 dark:bg-white/[0.02] dark:hover:border-brand-500"}`}
-        onDragEnter={(event) => { event.preventDefault(); setIsDragging(true); }}
-        onDragOver={(event) => event.preventDefault()}
-        onDragLeave={() => setIsDragging(false)}
-        onDrop={(event) => { event.preventDefault(); setIsDragging(false); setPhotoPreviewError(false); readProfilePhoto(event.dataTransfer.files?.[0]); }}
-      >
-        {photoPreviewUrl && !photoPreviewError ? (
-          <ImageUploadPreview
-            src={photoPreviewUrl}
-            fileName={selectedFile?.name || "Current profile photo"}
-            alt="Employee profile preview"
-            onError={() => setPhotoPreviewError(true)}
-          />
-        ) : (
-          <>
-            <div className="mb-3 flex size-11 items-center justify-center rounded-full bg-gray-200/80 text-gray-700 dark:bg-white/10 dark:text-gray-200"><UploadIcon className="size-5" /></div>
-            <p className="text-base font-semibold text-gray-900 dark:text-white">Upload a profile photo</p>
-            <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">Choose an image or drag it here.</p>
-          </>
-        )}
-        {photoPreviewError && <p role="status" className="mt-3 text-xs text-error-600">Image preview could not be loaded.</p>}
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
-          <button type="button" onClick={() => fileInputRef.current?.click()} className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-600">
-            {photoPreviewUrl ? "Change photo" : "Browse image"}
-          </button>
-          <input ref={fileInputRef} type="file" accept="image/*" onChange={(event) => { setPhotoPreviewError(false); readProfilePhoto(event.target.files?.[0]); }} className="hidden" />
-          {(selectedFile || value) && <button type="button" onClick={() => { onFileChange?.(null); onValueChange(""); setPhotoPreviewError(false); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="text-sm font-medium text-error-600 hover:text-error-700 dark:text-error-400">Remove photo</button>}
-        </div>
-      </div>
-    );
-  if (field.type === "file")
-    return (
-      <div
-        className={`flex min-h-52 w-full min-w-0 flex-col items-center justify-center rounded-2xl border border-dashed px-5 py-6 text-center transition ${isDragging ? "border-brand-500 bg-brand-50 shadow-focus-ring dark:bg-brand-500/10" : "border-gray-300 bg-gray-50/40 hover:border-brand-400 dark:border-gray-700 dark:bg-white/[0.02] dark:hover:border-brand-500"}`}
-          onDragEnter={(event) => { event.preventDefault(); setIsDragging(true); }}
-        onDragOver={(event) => event.preventDefault()}
-        onDragLeave={() => setIsDragging(false)}
-        onDrop={(event) => {
-          event.preventDefault();
-          setIsDragging(false);
-          setPhotoPreviewError(false);
-          readProfilePhoto(event.dataTransfer.files?.[0]);
-        }}
-      >
-        {selectedFile?.type.startsWith("image/") && photoPreviewUrl && !photoPreviewError ? (
-          <ImageUploadPreview
-            src={photoPreviewUrl}
-            fileName={selectedFile.name}
-            alt={`${field.label} preview`}
-            onError={() => setPhotoPreviewError(true)}
-          />
-        ) : (
-          <>
-            <div className="mb-4 flex size-14 items-center justify-center rounded-full bg-gray-200/80 text-gray-700 dark:bg-white/10 dark:text-gray-200">
-              <UploadIcon className="size-6" />
-            </div>
-            <p className="text-xl font-semibold tracking-tight text-gray-900 dark:text-white">
-              Drag &amp; Drop Files Here
-            </p>
-            <p className="mt-2 max-w-sm text-sm leading-5 text-gray-600 dark:text-gray-400">
-              Drag and drop a file here or browse. Any file format is supported.
-            </p>
-          </>
-        )}
-        {selectedFile && !selectedFile.type.startsWith("image/") && (
-          <p className="mt-4 max-w-full truncate text-xs text-gray-500 dark:text-gray-400">
-            Selected: {selectedFile.name}
-          </p>
-        )}
-        {!selectedFile && value && (
-          <p className="mt-4 max-w-full truncate text-xs text-gray-500 dark:text-gray-400">
-            Current file: {value.split("/").pop()}
-          </p>
-        )}
-        {selectedFile?.type.startsWith("image/") && photoPreviewError && (
-          <p role="status" className="mt-3 text-xs text-error-600">Image preview could not be loaded.</p>
-        )}
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-600"
-          >
-            {selectedFile ? "Change file" : "Browse file"}
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="*/*"
-            onChange={(event) => { setPhotoPreviewError(false); readProfilePhoto(event.target.files?.[0]); }}
-            className="hidden"
-          />
-          {selectedFile && (
-            <button
-              type="button"
-              onClick={() => {
-                onFileChange?.(null);
-                onValueChange("");
-                setPhotoPreviewError(false);
-                if (fileInputRef.current) fileInputRef.current.value = "";
-              }}
-              className="text-sm font-medium text-error-600 hover:text-error-700 dark:text-error-400"
-            >
-              Remove file
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  if (field.type === "conditional-address") {
-    const permanentFields: Field[] = [
-      {
-        name: "permanent_address_line1",
-        label: "Address line 1",
-        required: true,
-      },
-      { name: "permanent_address_line2", label: "Address line 2" },
-      {
-        name: "permanent_country",
-        label: "Country",
-        required: true,
-        options: [],
-      },
-      { name: "permanent_state", label: "State", required: true, options: [] },
-      {
-        name: "permanent_district",
-        label: "District",
-        required: true,
-        options: [],
-      },
-      {
-        name: "permanent_pincode",
-        label: "Pincode",
-        type: "number",
-        required: true,
-      },
-    ];
-    return (
-      <div className="space-y-4 md:col-span-2">
-        <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-          <input
-            type="checkbox"
-            checked={isDifferentAddress}
-            onChange={(event) =>
-              onDifferentAddressChange?.(event.target.checked)
-            }
-            className="size-4 rounded accent-brand-500"
-          />
-          Permanent address is different from current address
-        </label>
-        {isDifferentAddress && (
-          <div className="grid grid-cols-1 gap-5 rounded-xl border border-gray-200 p-4 md:grid-cols-2 dark:border-gray-800">
-            <h4 className="text-sm font-semibold text-gray-800 md:col-span-2 dark:text-white/90">
-              Permanent address
-            </h4>
-            {permanentFields.map((addressField) => (
-              <label key={addressField.name}>
-                <span className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                  {addressField.label}
-                  {addressField.required && (
-                    <span className="ms-1 text-error-500">*</span>
-                  )}
-                </span>
-                <FieldControl
-                  field={addressField}
-                  value={addressValues[addressField.name]}
-                  onValueChange={(nextValue) =>
-                    onAddressValueChange?.(addressField.name, nextValue)
-                  }
-                  optionsOverride={optionsOverrides?.[addressField.name]}
-                />
-              </label>
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  }
-  if (field.options || optionsOverride)
-    return (
-      <SearchableSelect
-        label={field.label}
-        options={optionsOverride ?? field.options ?? []}
-        value={value}
-        onChange={onValueChange}
-        hasError={hasError}
-        searchable={field.searchable}
-      />
-    );
-  if (field.type === "date")
-    return (
-      <input
-        type="date"
-        value={value}
-        onChange={(event) => onValueChange(event.target.value)}
-        placeholder={`Select ${field.label.toLowerCase()}`}
-        className={`${inputClass} ${fieldClass}`}
-      />
-    );
-  if (field.type === "textarea")
-    return (
-      <textarea
-        value={value}
-        onChange={(event) => onValueChange(event.target.value)}
-        placeholder={`Enter ${field.label.toLowerCase()}`}
-        className={`${inputClass} ${fieldClass} h-24 py-3`}
-      />
-    );
-  return field.type === "password-toggle" ? (
-    <div className="relative">
-      <input type={showPassword ? "text" : "password"} value={value} onChange={(event) => onValueChange(event.target.value)} placeholder={`Enter ${field.label.toLowerCase()}`} className={`${inputClass} ${fieldClass} pe-11`} />
-      <button type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} className="absolute inset-y-0 end-0 flex items-center px-3 text-gray-500">
-        {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-      </button>
-    </div>
-  ) : (
-    <input
-      type={field.type || "text"}
-      readOnly={field.name === "employee_code"}
-      value={value}
-      onChange={(event) => onValueChange(event.target.value)}
-      placeholder={field.name === "employee_code" ? "Generated employee ID" : `Enter ${field.label.toLowerCase()}`}
-      className={`${inputClass} ${fieldClass} ${field.name === "employee_code" ? "bg-gray-50 text-gray-500 dark:bg-white/5" : ""}`}
-    />
-  );
-}
-
 export default function Teams() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -926,6 +72,8 @@ export default function Teams() {
   const canCreate = hasPermission(user, "Teams", "create");
   const canUpdate = hasPermission(user, "Teams", "update");
   const canDelete = hasPermission(user, "Teams", "delete");
+  const isAdmin = user?.role === "Super Admin" || user?.role === "Admin";
+  const canLoadRoleOptions = isAdmin;
   const [isCreating, setIsCreating] = useState(false);
   const [activeTab, setActiveTab] = useState(0);
   const [search, setSearch] = useState("");
@@ -964,10 +112,11 @@ export default function Teams() {
   const [confirmAction, setConfirmAction] = useState<"create" | "update" | "draft" | null>(null);
   const [departments, setDepartments] = useState<string[]>([]);
   const [reportingManagers, setReportingManagers] = useState<string[]>([]);
+  const [skillOptionItems, setSkillOptionItems] = useState<DropdownOption[]>([]);
   const [roleOptions, setRoleOptions] = useState<string[]>([]);
-  const [workspaceOptions, setWorkspaceOptions] = useState<WorkspaceOption[]>(
-    [],
-  );
+  const [workspaceOptions, setWorkspaceOptions] = useState<
+    Array<{ id: string; name: string }>
+  >([]);
   const [countries, setCountries] = useState<string[]>([]);
   const [states, setStates] = useState<string[]>([]);
   const [districts, setDistricts] = useState<string[]>([]);
@@ -1032,7 +181,7 @@ export default function Teams() {
     const nextPreviewUrls = { ...selectedFilePreviewUrlsRef.current };
     const previousPreviewUrl = nextPreviewUrls[name];
     if (previousPreviewUrl) URL.revokeObjectURL(previousPreviewUrl);
-    if (file?.type.startsWith("image/")) {
+    if (file) {
       nextPreviewUrls[name] = URL.createObjectURL(file);
     } else {
       delete nextPreviewUrls[name];
@@ -1154,10 +303,11 @@ export default function Teams() {
   }, []);
 
   useEffect(() => {
-    void listRoles()
+    if (!canLoadRoleOptions) return;
+    void listRoleOptions()
       .then((roles) => setRoleOptions(roles.map((role) => role.name)))
       .catch(() => setRoleOptions([]));
-  }, []);
+  }, [canLoadRoleOptions]);
 
   useEffect(() => {
     void listCountries()
@@ -1186,16 +336,56 @@ export default function Teams() {
     void Promise.all([
       listOptions("department"),
       listOptions("reporting_manager"),
+      listOptions("skill"),
     ])
-      .then(([departmentOptions, managerOptions]) => {
+      .then(([departmentOptions, managerOptions, skills]) => {
         setDepartments(departmentOptions.map((option) => option.value));
         setReportingManagers(managerOptions.map((option) => option.value));
+        setSkillOptionItems(skills);
       })
       .catch(() => {
         setDepartments([]);
         setReportingManagers([]);
+        setSkillOptionItems([]);
       });
   }, [isCreating]);
+
+  const handleCreateSkill = async (rawValue: string) => {
+    const result = await createOrGetOption("skill", rawValue);
+    if (result.options) {
+      setSkillOptionItems(result.options);
+    } else {
+      setSkillOptionItems((current) =>
+        current.some(
+          (item) => item.value.toLowerCase() === result.value.toLowerCase(),
+        )
+          ? current
+          : [
+              ...current,
+              { id: result.id ?? result.value, value: result.value },
+            ].sort((a, b) => a.value.localeCompare(b.value)),
+      );
+    }
+    return result.value;
+  };
+
+  const handleDeleteSkill = async (optionValue: string) => {
+    let target = skillOptionItems.find(
+      (item) => item.value.toLowerCase() === optionValue.toLowerCase(),
+    );
+    if (!target || target.id === target.value) {
+      const latest = await listOptions("skill");
+      setSkillOptionItems(latest);
+      target = latest.find(
+        (item) => item.value.toLowerCase() === optionValue.toLowerCase(),
+      );
+    }
+    if (!target) return;
+    await deleteOption(target.id);
+    setSkillOptionItems((current) =>
+      current.filter((item) => item.id !== target.id),
+    );
+  };
 
   useEffect(() => {
     const showList = () => {
@@ -1498,10 +688,10 @@ export default function Teams() {
   return (
     <>
       <PageMeta
-        title="Teams | Yatzar Operations"
-        description="Yatzar Operations teams"
+        title="Yatzar Team | Yatzar Operations"
+        description="Yatzar Operations team members"
       />
-      <PageBreadcrumb pageTitle={t("ecommerce.title") || "Teams"} />
+      <PageBreadcrumb pageTitle={t("ecommerce.title") || "Yatzar Team"} />
       {apiError && (
         <p className="mb-4 rounded-lg border border-error-200 bg-error-50 px-4 py-3 text-sm text-error-600">
           {apiError}
@@ -2040,9 +1230,21 @@ export default function Teams() {
                               ? departments
                               : field.name === "reporting_manager"
                                 ? reportingManagers
-                                : field.name === "role"
-                                  ? roleOptions
-                                  : undefined
+                                : field.name === "skills"
+                                  ? skillOptionItems.map((item) => item.value)
+                                  : field.name === "role"
+                                    ? canLoadRoleOptions
+                                      ? roleOptions
+                                      : []
+                                    : undefined
+                    }
+                    onCreateOption={
+                      field.name === "skills" ? handleCreateSkill : undefined
+                    }
+                    onDeleteOption={
+                      field.name === "skills" && isAdmin
+                        ? handleDeleteSkill
+                        : undefined
                     }
                     optionsOverrides={{
                       permanent_country: countries,

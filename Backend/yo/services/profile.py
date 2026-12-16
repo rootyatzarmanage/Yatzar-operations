@@ -1,12 +1,30 @@
+from datetime import datetime
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
+from yo.core.config import settings
 from yo.core.exceptions import AppException
 from yo.core.security import hash_password, verify_password
+from yo.models.employee import Employee
 from yo.models.user import User
+from yo.repositories.employee import EmployeeRepository
+from yo.repositories.employee_experience import EmployeeExperienceRepository
+from yo.repositories.support import SupportRepository
 from yo.repositories.user import UserRepository
-from yo.schemas.requests.profile import ChangePasswordRequest, ProfileUpdateRequest
-from yo.schemas.responses.profile import ProfileResponse
+from yo.schemas.requests.profile import (
+    ChangePasswordRequest,
+    EmployeeExperienceRequest,
+    EmployeeProfileUpdateRequest,
+    ProfileUpdateRequest,
+)
+from yo.schemas.responses.profile import (
+    EmployeeExperienceResponse,
+    EmployeeProfileResponse,
+    ProfileResponse,
+)
 
 
 class ProfileService:
@@ -76,3 +94,109 @@ class ProfileService:
         except IntegrityError as exc:
             raise AppException("That email address is already in use.", 409) from exc
         return self.get_profile(user)
+
+
+class EmployeeProfileService:
+    def __init__(
+        self,
+        repository: EmployeeRepository,
+        experiences: EmployeeExperienceRepository | None = None,
+    ):
+        self.repository = repository
+        self.experiences = experiences
+
+    async def get_employee(self, user: User) -> Employee:
+        employee = await self.repository.get_active_employee_for_user(user.id)
+        if employee is None:
+            raise AppException("An active employee profile is required.", 403)
+        role_name = (
+            employee.user.role.name.strip().casefold()
+            if employee.user is not None and employee.user.role is not None
+            else ""
+        )
+        if role_name == "super admin":
+            raise AppException("Employee profile access is not available for Super Admin.", 403)
+        return employee
+
+    async def get_profile(self, user: User) -> EmployeeProfileResponse:
+        employee = await self.get_employee(user)
+        profile = EmployeeProfileResponse.model_validate(employee)
+        profile.experiences = [
+            EmployeeExperienceResponse.model_validate(experience)
+            for experience in employee.experiences
+            if experience.deleted_at is None
+        ]
+        return profile
+
+    async def update_profile(
+        self, user: User, request: EmployeeProfileUpdateRequest,
+    ) -> EmployeeProfileResponse:
+        employee = await self.get_employee(user)
+        values = request.model_dump(exclude_unset=True)
+        values["updated_by"] = user.id
+        employee = await self.repository.update_employee(employee, values)
+        if values.get("skills"):
+            await SupportRepository(self.repository.session).sync_skill_options(values["skills"])
+        return await self.get_profile(user)
+
+    def _experience_repository(self) -> EmployeeExperienceRepository:
+        if self.experiences is None:
+            raise RuntimeError("Employee experience repository is not configured.")
+        return self.experiences
+
+    async def create_experience(
+        self, user: User, request: EmployeeExperienceRequest,
+    ) -> EmployeeExperienceResponse:
+        employee = await self.get_employee(user)
+        values = request.model_dump()
+        end_current_experience_id = values.pop("end_current_experience_id")
+        if end_current_experience_id is not None:
+            repository = self._experience_repository()
+            current_experience = await repository.get_for_employee(
+                employee.id,
+                end_current_experience_id,
+            )
+            if current_experience is None or not current_experience.is_current:
+                raise AppException("The selected current experience was not found.", 404)
+            now = datetime.now(ZoneInfo(settings.MAIL_TIMEZONE))
+            await repository.update(
+                current_experience,
+                {
+                    "is_current": False,
+                    "end_month": now.month,
+                    "end_year": now.year,
+                    "updated_by": user.id,
+                },
+            )
+        values.update(created_by=user.id, updated_by=user.id)
+        experience = await self._experience_repository().create(employee.id, values)
+        return EmployeeExperienceResponse.model_validate(experience)
+
+    async def update_experience(
+        self,
+        user: User,
+        experience_id: UUID,
+        request: EmployeeExperienceRequest,
+    ) -> EmployeeExperienceResponse:
+        if request.end_current_experience_id is not None:
+            raise AppException(
+                "A current position can only be ended while adding a new experience.",
+                422,
+            )
+        employee = await self.get_employee(user)
+        repository = self._experience_repository()
+        experience = await repository.get_for_employee(employee.id, experience_id)
+        if experience is None:
+            raise AppException("Experience entry was not found.", 404)
+        values = request.model_dump()
+        values["updated_by"] = user.id
+        experience = await repository.update(experience, values)
+        return EmployeeExperienceResponse.model_validate(experience)
+
+    async def delete_experience(self, user: User, experience_id: UUID) -> None:
+        employee = await self.get_employee(user)
+        repository = self._experience_repository()
+        experience = await repository.get_for_employee(employee.id, experience_id)
+        if experience is None:
+            raise AppException("Experience entry was not found.", 404)
+        await repository.soft_delete(experience, user.id)

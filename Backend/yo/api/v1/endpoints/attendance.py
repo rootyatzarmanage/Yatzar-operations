@@ -1,0 +1,476 @@
+from datetime import date
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Query, Request, status
+
+from yo.core.auth.dependencies import CurrentUser
+from yo.core.database import DatabaseSession
+from yo.core.schemas.responses import SuccessResponse
+from yo.schemas.requests.attendance import (
+    ApprovalDecisionRequest,
+    AttendanceHolidayRequest,
+    AttendanceLocationRequest,
+    AttendanceVerifyRequest,
+    BulkApprovalDecisionRequest,
+    EmployeeAttendanceRequestCreate,
+    EmployeeCheckInRequest,
+    EmployeeCheckOutRequest,
+    MonthlyLeavePolicyRequest,
+    OfficeShiftPolicyUpdateRequest,
+    YearlyLeavePolicyRequest,
+)
+from yo.schemas.responses.attendance import (
+    AttendanceApprovalListResponse,
+    AttendanceEmployeeOptionResponse,
+    AttendanceHolidayResponse,
+    AttendanceLocationResponse,
+    AttendanceRequestItemResponse,
+    AttendanceVerifyResponse,
+    AttendanceWeeklySummaryResponse,
+    ClientIpResponse,
+    EmployeeLeavePolicyResponse,
+    EmployeeAttendanceLocationResponse,
+    EmployeeAttendanceSettingsResponse,
+    GeocodeResultResponse,
+    MonthlyLeavePolicyResponse,
+    OfficeShiftPolicyResponse,
+    ShiftAndLocationsResponse,
+    YearlyLeavePolicyResponse,
+)
+from yo.repositories.employee import EmployeeRepository
+from yo.services.attendance import AttendanceService, resolve_client_ip
+
+router = APIRouter(prefix="/attendance", tags=["Attendance"])
+
+
+def require_super_admin(current_user: CurrentUser) -> None:
+    if not current_user.role or current_user.role.name != "Super Admin":
+        raise HTTPException(status_code=403, detail="Super Admin role required")
+
+
+@router.get("/shift-locations", response_model=SuccessResponse[ShiftAndLocationsResponse])
+async def get_shift_and_locations(session: DatabaseSession, current_user: CurrentUser):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).get_shift_and_locations(actor_id=current_user.id)
+    return SuccessResponse(data=data)
+
+
+def serialize_employee_attendance_settings(
+    settings: ShiftAndLocationsResponse,
+    employee_work_location: str | None,
+) -> EmployeeAttendanceSettingsResponse:
+    return EmployeeAttendanceSettingsResponse(
+        employee_work_location=employee_work_location,
+        offices=settings.offices,
+        locations=[
+            EmployeeAttendanceLocationResponse(
+                id=location.id,
+                name=location.name,
+                location_type=location.location_type,
+                address=location.address,
+                radius_meters=location.radius_meters,
+                latitude=location.latitude,
+                longitude=location.longitude,
+                allowed_ip_count=len(location.allowed_ips),
+                verification_mode=location.verification_mode,
+            )
+            for location in settings.locations
+        ],
+    )
+
+
+@router.get(
+    "/employee/shift-locations",
+    response_model=SuccessResponse[EmployeeAttendanceSettingsResponse],
+)
+async def get_employee_shift_and_locations(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    if current_user.role and current_user.role.name == "Super Admin":
+        raise HTTPException(status_code=403, detail="Employee attendance access is not available.")
+    employee = await EmployeeRepository(session).get_active_employee_for_user(
+        current_user.id,
+    )
+    if employee is None:
+        raise HTTPException(status_code=403, detail="An active employee profile is required.")
+
+    settings = await AttendanceService(session).get_shift_and_locations()
+    data = serialize_employee_attendance_settings(
+        settings,
+        employee.work_location,
+    )
+    return SuccessResponse(data=data)
+
+
+@router.get(
+    "/employee/leave-policy",
+    response_model=SuccessResponse[EmployeeLeavePolicyResponse],
+)
+async def get_employee_leave_policy(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    year: int = Query(..., ge=2000, le=2100),
+    month: int = Query(..., ge=1, le=12),
+):
+    if current_user.role and current_user.role.name == "Super Admin":
+        raise HTTPException(status_code=403, detail="Employee attendance access is not available.")
+    employee = await EmployeeRepository(session).get_active_employee_for_user(
+        current_user.id,
+    )
+    if employee is None:
+        raise HTTPException(status_code=403, detail="An active employee profile is required.")
+
+    service = AttendanceService(session)
+    y_used, y_pend, m_used, m_pend = await service.get_employee_leave_usage(employee.id, year, month)
+    data = EmployeeLeavePolicyResponse(
+        yearly=await service.get_yearly_leave_policy(year),
+        monthly=await service.get_monthly_leave_policy(year, month),
+        holidays=await service.list_year_holidays(year),
+        yearly_used=y_used,
+        yearly_pending=y_pend,
+        monthly_used=m_used,
+        monthly_pending=m_pend,
+    )
+    return SuccessResponse(data=data)
+
+
+async def _require_active_employee(session: DatabaseSession, current_user: CurrentUser):
+    if current_user.role and current_user.role.name == "Super Admin":
+        raise HTTPException(status_code=403, detail="Employee attendance access is not available.")
+    employee = await EmployeeRepository(session).get_active_employee_for_user(current_user.id)
+    if employee is None:
+        raise HTTPException(status_code=403, detail="An active employee profile is required.")
+    return employee
+
+
+@router.get("/employee/client-ip", response_model=SuccessResponse[ClientIpResponse])
+async def get_employee_client_ip(
+    request: Request,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    await _require_active_employee(session, current_user)
+    ip_address, source = await resolve_client_ip(request)
+    return SuccessResponse(data=ClientIpResponse(ip_address=ip_address, source=source))
+
+
+@router.get("/employee/summary", response_model=SuccessResponse[AttendanceWeeklySummaryResponse])
+async def get_employee_attendance_summary(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    week_start: date | None = Query(default=None),
+):
+    employee = await _require_active_employee(session, current_user)
+    data = await AttendanceService(session).get_weekly_summary(employee, week_start)
+    return SuccessResponse(data=data)
+
+
+@router.post("/employee/check-in", response_model=SuccessResponse[AttendanceWeeklySummaryResponse])
+async def employee_check_in(
+    payload: EmployeeCheckInRequest,
+    request: Request,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    employee = await _require_active_employee(session, current_user)
+    client_ip, _ = await resolve_client_ip(request)
+    data = await AttendanceService(session).check_in(
+        employee, payload, client_ip=client_ip, actor_id=current_user.id
+    )
+    msg = (
+        "Checked in. Punch flagged outside boundary and sent for approval."
+        if data.live_checkin and data.live_checkin.is_flagged
+        else "Checked in successfully."
+    )
+    return SuccessResponse(message=msg, data=data)
+
+
+@router.post("/employee/check-out", response_model=SuccessResponse[AttendanceWeeklySummaryResponse])
+async def employee_check_out(
+    payload: EmployeeCheckOutRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    employee = await _require_active_employee(session, current_user)
+    data = await AttendanceService(session).check_out(employee, payload, actor_id=current_user.id)
+    return SuccessResponse(message="Checked out successfully.", data=data)
+
+
+@router.post(
+    "/employee/requests",
+    status_code=status.HTTP_201_CREATED,
+    response_model=SuccessResponse[AttendanceRequestItemResponse],
+)
+async def create_employee_attendance_request(
+    payload: EmployeeAttendanceRequestCreate,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    employee = await _require_active_employee(session, current_user)
+    data = await AttendanceService(session).create_employee_request(
+        employee, payload, actor_id=current_user.id
+    )
+    return SuccessResponse(message="Request sent for approval", data=data)
+
+
+@router.post(
+    "/locations",
+    status_code=status.HTTP_201_CREATED,
+    response_model=SuccessResponse[AttendanceLocationResponse],
+)
+async def create_attendance_location(
+    payload: AttendanceLocationRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).create_location(payload, actor_id=current_user.id)
+    return SuccessResponse(message="Location added", data=data)
+
+
+@router.put("/locations/{location_id}", response_model=SuccessResponse[AttendanceLocationResponse])
+async def update_attendance_location(
+    location_id: UUID,
+    payload: AttendanceLocationRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).update_location(location_id, payload, actor_id=current_user.id)
+    return SuccessResponse(message="Location updated", data=data)
+
+
+@router.delete("/locations/{location_id}", response_model=SuccessResponse[dict[str, str]])
+async def delete_attendance_location(
+    location_id: UUID,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).delete_location(location_id, actor_id=current_user.id)
+    return SuccessResponse(message="Location removed", data=data)
+
+
+@router.put("/shifts/{location_id}", response_model=SuccessResponse[OfficeShiftPolicyResponse])
+async def update_office_shift(
+    location_id: UUID,
+    payload: OfficeShiftPolicyUpdateRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).update_office_shift(location_id, payload, actor_id=current_user.id)
+    return SuccessResponse(message="Office shift policy saved", data=data)
+
+
+@router.get("/client-ip", response_model=SuccessResponse[ClientIpResponse])
+async def get_detected_client_ip(request: Request, current_user: CurrentUser):
+    require_super_admin(current_user)
+    ip_address, source = await resolve_client_ip(request)
+    return SuccessResponse(data=ClientIpResponse(ip_address=ip_address, source=source))
+
+
+@router.post("/locations/{location_id}/verify", response_model=SuccessResponse[AttendanceVerifyResponse])
+async def verify_attendance_location(
+    location_id: UUID,
+    payload: AttendanceVerifyRequest,
+    request: Request,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    client_ip, _ = await resolve_client_ip(request)
+    data = await AttendanceService(session).verify_location_punch(location_id, payload, client_ip=client_ip)
+    return SuccessResponse(data=data)
+
+
+@router.get("/locations/geocode", response_model=SuccessResponse[list[GeocodeResultResponse]])
+async def geocode_location(
+    current_user: CurrentUser,
+    session: DatabaseSession,
+    q: str = Query(..., min_length=2, max_length=200),
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).geocode(q)
+    return SuccessResponse(data=data)
+
+
+@router.get("/locations/reverse-geocode", response_model=SuccessResponse[GeocodeResultResponse | None])
+async def reverse_geocode_location(
+    current_user: CurrentUser,
+    session: DatabaseSession,
+    lat: float = Query(..., ge=-90, le=90),
+    lng: float = Query(..., ge=-180, le=180),
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).reverse_geocode(lat, lng)
+    return SuccessResponse(data=data)
+
+
+@router.get("/leave-policy/yearly", response_model=SuccessResponse[YearlyLeavePolicyResponse])
+async def get_yearly_leave_policy(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    year: int = Query(..., ge=2000, le=2100),
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).get_yearly_leave_policy(year)
+    return SuccessResponse(data=data)
+
+
+@router.put("/leave-policy/yearly/{year}", response_model=SuccessResponse[YearlyLeavePolicyResponse])
+async def save_yearly_leave_policy(
+    year: int,
+    payload: YearlyLeavePolicyRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).upsert_yearly_leave_policy(year, payload, actor_id=current_user.id)
+    return SuccessResponse(message=f"Yearly policy saved for {year}", data=data)
+
+
+@router.get("/leave-policy/monthly", response_model=SuccessResponse[MonthlyLeavePolicyResponse])
+async def get_monthly_leave_policy(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    year: int = Query(..., ge=2000, le=2100),
+    month: int = Query(..., ge=1, le=12),
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).get_monthly_leave_policy(year, month)
+    return SuccessResponse(data=data)
+
+
+@router.put("/leave-policy/monthly/{year}/{month}", response_model=SuccessResponse[MonthlyLeavePolicyResponse])
+async def save_monthly_leave_policy(
+    year: int,
+    month: int,
+    payload: MonthlyLeavePolicyRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).upsert_monthly_leave_policy(year, month, payload, actor_id=current_user.id)
+    return SuccessResponse(message="Monthly policy saved", data=data)
+
+
+@router.post(
+    "/holidays",
+    status_code=status.HTTP_201_CREATED,
+    response_model=SuccessResponse[AttendanceHolidayResponse],
+)
+async def create_attendance_holiday(
+    payload: AttendanceHolidayRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).create_holiday(payload, actor_id=current_user.id)
+    return SuccessResponse(message="Holiday added", data=data)
+
+
+@router.delete("/holidays/{holiday_id}", response_model=SuccessResponse[dict[str, str]])
+async def delete_attendance_holiday(
+    holiday_id: UUID,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).delete_holiday(holiday_id, actor_id=current_user.id)
+    return SuccessResponse(message="Holiday removed", data=data)
+
+
+@router.get("/employees", response_model=SuccessResponse[list[AttendanceEmployeeOptionResponse]])
+async def list_attendance_employees(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).list_attendance_employees()
+    return SuccessResponse(data=data)
+
+
+@router.get("/summary", response_model=SuccessResponse[AttendanceWeeklySummaryResponse])
+async def get_admin_employee_summary(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    employee_id: UUID = Query(...),
+    week_start: date | None = Query(default=None),
+):
+    require_super_admin(current_user)
+    service = AttendanceService(session)
+    employee = await service.get_employee_or_404(employee_id)
+    data = await service.get_weekly_summary(employee, week_start)
+    return SuccessResponse(data=data)
+
+
+@router.get("/approvals", response_model=SuccessResponse[AttendanceApprovalListResponse])
+async def list_attendance_approvals(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    search: str | None = Query(default=None, max_length=150),
+    request_type: str = Query(default="all"),
+    status: str = Query(default="pending"),
+    sort_by: str = Query(default="date"),
+    sort_dir: str = Query(default="asc"),
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=10, ge=1, le=50),
+):
+    require_super_admin(current_user)
+    if request_type not in {"all", "duty", "leave", "reg", "flag"}:
+        raise HTTPException(status_code=400, detail="Invalid request type filter.")
+    if status not in {"pending", "approved", "rejected", "all"}:
+        raise HTTPException(status_code=400, detail="Invalid status filter.")
+    if sort_dir not in {"asc", "desc"}:
+        raise HTTPException(status_code=400, detail="Invalid sort direction.")
+    data = await AttendanceService(session).list_approvals(
+        search=search,
+        request_type=request_type,
+        status=status,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
+        page=page,
+        per_page=per_page,
+    )
+    return SuccessResponse(data=data)
+
+
+@router.post(
+    "/approvals/{request_id}/decide",
+    response_model=SuccessResponse[AttendanceRequestItemResponse],
+)
+async def decide_attendance_approval(
+    request_id: UUID,
+    payload: ApprovalDecisionRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).decide_request(
+        request_id, payload.decision, payload.review_note, actor_id=current_user.id
+    )
+    return SuccessResponse(
+        message=f"Request {payload.decision}",
+        data=data,
+    )
+
+
+@router.post(
+    "/approvals/bulk-decide",
+    response_model=SuccessResponse[list[AttendanceRequestItemResponse]],
+)
+async def bulk_decide_attendance_approvals(
+    payload: BulkApprovalDecisionRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).bulk_decide_requests(
+        payload.request_ids, payload.decision, payload.review_note, actor_id=current_user.id
+    )
+    return SuccessResponse(
+        message=f"{len(data)} request(s) {payload.decision}",
+        data=data,
+    )

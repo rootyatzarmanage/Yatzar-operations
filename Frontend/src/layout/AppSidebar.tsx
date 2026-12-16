@@ -11,7 +11,7 @@ import {
   UsersIcon,
   WorkspaceIcon,
 } from "../icons";
-import { CalendarDays, Volume1, Calendar1, Tag, Bell, Activity, ChartNoAxesColumn } from 'lucide-react'
+import { CalendarDays, Volume1, Calendar1, Tag, Bell, Activity, ChartNoAxesColumn, Clock } from 'lucide-react'
 import { ChevronLeft, MessageSquare, User, UsersRound, UserRoundPlus, UserRoundCheck, Trash2, ClipboardList, CalendarClock, Phone, Megaphone, Mail, Image, } from "lucide-react"
 import { Settings2 } from "lucide-react"
 import { cn } from "../utils";
@@ -97,6 +97,11 @@ const navItems: NavItem[] = [
     path: "/workspace",
   },
   {
+    icon: <Clock size={24} />,
+    name: "Attendance",
+    path: "/attendance",
+  },
+  {
     icon: <User fontSize={24} />,
     name: "Profile",
     path: "/profile",
@@ -158,6 +163,11 @@ const workspaceNavItems: NavItem[] = [
     name: "Tags",
     path: "/tags",
   },
+  {
+    icon: <Clock size={24} />,
+    name: "Attendance",
+    path: "/attendance",
+  },
 ];
 
 const submenuIcons: Record<string, React.ReactNode> = {
@@ -197,7 +207,8 @@ const AppSidebar: React.FC = () => {
             ? { ...subItem, path: `/workspace/${activeWorkspace.id}${subItem.path}` }
             : subItem)
           .filter((subItem) => canViewPath(user, subItem.path)) }
-        : activeWorkspace && item.path === "/notifications"
+        : activeWorkspace &&
+            (item.path === "/notifications" || item.path === "/attendance")
           ? item
         : activeWorkspace && item.path?.startsWith("/") && !item.path.startsWith("/workspace/")
           ? { ...item, path: `/workspace/${activeWorkspace.id}${item.path}` }
@@ -210,6 +221,11 @@ const AppSidebar: React.FC = () => {
         ) {
           return false;
         }
+        if (
+          item.path === "/attendance" &&
+          user?.role !== "Super Admin" &&
+          user?.role !== "Employee"
+        ) return false;
         if (!activeWorkspace && item.path === "/control-panel" && user?.role !== "Super Admin") return false;
         if (!activeWorkspace && item.path === "/announcements" && user?.role !== "Super Admin") return false;
         return item.subItems
