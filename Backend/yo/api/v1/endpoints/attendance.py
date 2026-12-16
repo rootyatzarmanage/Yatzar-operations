@@ -14,10 +14,13 @@ from yo.schemas.responses.attendance import (
     AttendanceLocationResponse,
     AttendanceVerifyResponse,
     ClientIpResponse,
+    EmployeeAttendanceLocationResponse,
+    EmployeeAttendanceSettingsResponse,
     GeocodeResultResponse,
     OfficeShiftPolicyResponse,
     ShiftAndLocationsResponse,
 )
+from yo.repositories.employee import EmployeeRepository
 from yo.services.attendance import AttendanceService, resolve_client_ip
 
 router = APIRouter(prefix="/attendance", tags=["Attendance"])
@@ -32,6 +35,54 @@ def require_super_admin(current_user: CurrentUser) -> None:
 async def get_shift_and_locations(session: DatabaseSession, current_user: CurrentUser):
     require_super_admin(current_user)
     data = await AttendanceService(session).get_shift_and_locations(actor_id=current_user.id)
+    return SuccessResponse(data=data)
+
+
+def serialize_employee_attendance_settings(
+    settings: ShiftAndLocationsResponse,
+    employee_work_location: str | None,
+) -> EmployeeAttendanceSettingsResponse:
+    return EmployeeAttendanceSettingsResponse(
+        employee_work_location=employee_work_location,
+        offices=settings.offices,
+        locations=[
+            EmployeeAttendanceLocationResponse(
+                id=location.id,
+                name=location.name,
+                location_type=location.location_type,
+                address=location.address,
+                radius_meters=location.radius_meters,
+                latitude=location.latitude,
+                longitude=location.longitude,
+                allowed_ip_count=len(location.allowed_ips),
+                verification_mode=location.verification_mode,
+            )
+            for location in settings.locations
+        ],
+    )
+
+
+@router.get(
+    "/employee/shift-locations",
+    response_model=SuccessResponse[EmployeeAttendanceSettingsResponse],
+)
+async def get_employee_shift_and_locations(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    if current_user.role and current_user.role.name == "Super Admin":
+        raise HTTPException(status_code=403, detail="Employee attendance access is not available.")
+    employee = await EmployeeRepository(session).get_active_employee_for_user(
+        current_user.id,
+    )
+    if employee is None:
+        raise HTTPException(status_code=403, detail="An active employee profile is required.")
+
+    settings = await AttendanceService(session).get_shift_and_locations()
+    data = serialize_employee_attendance_settings(
+        settings,
+        employee.work_location,
+    )
     return SuccessResponse(data=data)
 
 

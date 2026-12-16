@@ -68,6 +68,26 @@ class ShiftAndLocationsResponse(BaseModel):
     locations: list[AttendanceLocationResponse] = Field(default_factory=list)
 
 
+class EmployeeAttendanceLocationResponse(BaseModel):
+    id: UUID
+    name: str
+    location_type: str
+    address: str | None = None
+    radius_meters: int
+    latitude: float | None = None
+    longitude: float | None = None
+    allowed_ip_count: int
+    verification_mode: str
+
+    model_config = {"from_attributes": True}
+
+
+class EmployeeAttendanceSettingsResponse(BaseModel):
+    employee_work_location: str | None = None
+    offices: list[OfficeShiftPolicyResponse] = Field(default_factory=list)
+    locations: list[EmployeeAttendanceLocationResponse] = Field(default_factory=list)
+
+
 class AttendanceVerifyResponse(BaseModel):
     location_id: UUID
     location_name: str

@@ -65,6 +65,19 @@ export type ShiftAndLocationsData = {
   locations: AttendanceLocation[];
 };
 
+export type EmployeeAttendanceLocation = Omit<
+  AttendanceLocation,
+  "allowed_ips" | "created_at" | "updated_at"
+> & {
+  allowed_ip_count: number;
+};
+
+export type EmployeeAttendanceSettings = {
+  employee_work_location: string | null;
+  offices: OfficeShiftPolicy[];
+  locations: EmployeeAttendanceLocation[];
+};
+
 export type AttendanceLocationPayload = {
   name: string;
   location_type: LocationType;
@@ -119,6 +132,12 @@ export type GeocodeResult = {
 
 export function getShiftAndLocations() {
   return request<ShiftAndLocationsData>("/attendance/shift-locations");
+}
+
+export function getEmployeeAttendanceSettings() {
+  return request<EmployeeAttendanceSettings>(
+    "/attendance/employee/shift-locations",
+  );
 }
 
 export function createAttendanceLocation(payload: AttendanceLocationPayload) {

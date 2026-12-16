@@ -162,6 +162,11 @@ const workspaceNavItems: NavItem[] = [
     name: "Tags",
     path: "/tags",
   },
+  {
+    icon: <Clock size={24} />,
+    name: "Attendance",
+    path: "/attendance",
+  },
 ];
 
 const submenuIcons: Record<string, React.ReactNode> = {
@@ -201,7 +206,8 @@ const AppSidebar: React.FC = () => {
             ? { ...subItem, path: `/workspace/${activeWorkspace.id}${subItem.path}` }
             : subItem)
           .filter((subItem) => canViewPath(user, subItem.path)) }
-        : activeWorkspace && item.path === "/notifications"
+        : activeWorkspace &&
+            (item.path === "/notifications" || item.path === "/attendance")
           ? item
         : activeWorkspace && item.path?.startsWith("/") && !item.path.startsWith("/workspace/")
           ? { ...item, path: `/workspace/${activeWorkspace.id}${item.path}` }
@@ -214,7 +220,11 @@ const AppSidebar: React.FC = () => {
         ) {
           return false;
         }
-        if (!activeWorkspace && item.path === "/attendance" && user?.role !== "Super Admin") return false;
+        if (
+          item.path === "/attendance" &&
+          user?.role !== "Super Admin" &&
+          user?.role !== "Employee"
+        ) return false;
         if (!activeWorkspace && item.path === "/control-panel" && user?.role !== "Super Admin") return false;
         if (!activeWorkspace && item.path === "/announcements" && user?.role !== "Super Admin") return false;
         if (!activeWorkspace && item.path === "/activity-logs" && user?.role !== "Super Admin") return false;
