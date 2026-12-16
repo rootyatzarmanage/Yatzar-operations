@@ -174,6 +174,12 @@ export type MonthlyLeavePolicyPayload = {
   max_privilege_leave_days: number;
 };
 
+export type EmployeeLeavePolicy = {
+  yearly: YearlyLeavePolicy;
+  monthly: MonthlyLeavePolicy;
+  holidays: AttendanceHoliday[];
+};
+
 export type GeocodeResult = {
   display_name: string;
   latitude: number;
@@ -187,6 +193,12 @@ export function getShiftAndLocations() {
 export function getEmployeeAttendanceSettings() {
   return request<EmployeeAttendanceSettings>(
     "/attendance/employee/shift-locations",
+  );
+}
+
+export function getEmployeeLeavePolicy(year: number, month: number) {
+  return request<EmployeeLeavePolicy>(
+    `/attendance/employee/leave-policy?year=${year}&month=${month}`,
   );
 }
 

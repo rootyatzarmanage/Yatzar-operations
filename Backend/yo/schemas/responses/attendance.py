@@ -142,6 +142,12 @@ class MonthlyLeavePolicyResponse(BaseModel):
     updated_at: datetime | None = None
 
 
+class EmployeeLeavePolicyResponse(BaseModel):
+    yearly: YearlyLeavePolicyResponse
+    monthly: MonthlyLeavePolicyResponse
+    holidays: list[AttendanceHolidayResponse] = Field(default_factory=list)
+
+
 class GeocodeResultResponse(BaseModel):
     display_name: str
     latitude: float

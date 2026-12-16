@@ -18,6 +18,7 @@ from yo.schemas.responses.attendance import (
     AttendanceLocationResponse,
     AttendanceVerifyResponse,
     ClientIpResponse,
+    EmployeeLeavePolicyResponse,
     EmployeeAttendanceLocationResponse,
     EmployeeAttendanceSettingsResponse,
     GeocodeResultResponse,
@@ -88,6 +89,33 @@ async def get_employee_shift_and_locations(
     data = serialize_employee_attendance_settings(
         settings,
         employee.work_location,
+    )
+    return SuccessResponse(data=data)
+
+
+@router.get(
+    "/employee/leave-policy",
+    response_model=SuccessResponse[EmployeeLeavePolicyResponse],
+)
+async def get_employee_leave_policy(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    year: int = Query(..., ge=2000, le=2100),
+    month: int = Query(..., ge=1, le=12),
+):
+    if current_user.role and current_user.role.name == "Super Admin":
+        raise HTTPException(status_code=403, detail="Employee attendance access is not available.")
+    employee = await EmployeeRepository(session).get_active_employee_for_user(
+        current_user.id,
+    )
+    if employee is None:
+        raise HTTPException(status_code=403, detail="An active employee profile is required.")
+
+    service = AttendanceService(session)
+    data = EmployeeLeavePolicyResponse(
+        yearly=await service.get_yearly_leave_policy(year),
+        monthly=await service.get_monthly_leave_policy(year, month),
+        holidays=await service.list_year_holidays(year),
     )
     return SuccessResponse(data=data)
 

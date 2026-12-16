@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import ipaddress
 import json
 import urllib.request
@@ -581,6 +581,20 @@ class AttendanceService:
             .where(
                 extract("year", AttendanceHoliday.holiday_date) == year,
                 extract("month", AttendanceHoliday.holiday_date) == month,
+                AttendanceHoliday.deleted_at.is_(None),
+            )
+            .order_by(AttendanceHoliday.holiday_date.asc())
+        )
+        return [AttendanceHolidayResponse.model_validate(row) for row in rows]
+
+    async def list_year_holidays(self, year: int) -> list[AttendanceHolidayResponse]:
+        if year < 2000 or year > 2100:
+            raise AppException("Year must be between 2000 and 2100.", 400)
+        rows = await self.session.scalars(
+            select(AttendanceHoliday)
+            .where(
+                AttendanceHoliday.holiday_date >= date(year, 1, 1),
+                AttendanceHoliday.holiday_date <= date(year, 12, 31),
                 AttendanceHoliday.deleted_at.is_(None),
             )
             .order_by(AttendanceHoliday.holiday_date.asc())

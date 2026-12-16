@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Building2, Clock, MapPin } from "lucide-react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
+import EmployeeLeaveBalance from "@/components/attendance/EmployeeLeaveBalance";
 import {
   getEmployeeAttendanceSettings,
   type EmployeeAttendanceLocation,
@@ -280,7 +281,7 @@ export default function EmployeeAttendanceView() {
     <>
       <PageMeta
         title="Attendance | Yatzar Operations"
-        description="View your attendance shift and valid punch locations."
+        description="View your shift, valid punch locations, and leave policies."
       />
       <PageBreadcrumb pageTitle="Attendance" />
       <section className="w-full rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
@@ -338,6 +339,7 @@ export default function EmployeeAttendanceView() {
               )}
             </>
           )}
+          {activeTab === "leave" && <EmployeeLeaveBalance />}
         </div>
       </section>
     </>
