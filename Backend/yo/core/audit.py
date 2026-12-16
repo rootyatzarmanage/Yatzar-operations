@@ -82,6 +82,7 @@ _MENU_BY_PREFIX = {
     "announcements": "Announcements",
     "utility": "Utility",
     "meeting-providers": "Meeting Providers",
+    "attendance": "Attendance",
 }
 
 

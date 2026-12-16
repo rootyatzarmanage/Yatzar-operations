@@ -1,0 +1,129 @@
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Query, Request, status
+
+from yo.core.auth.dependencies import CurrentUser
+from yo.core.database import DatabaseSession
+from yo.core.schemas.responses import SuccessResponse
+from yo.schemas.requests.attendance import (
+    AttendanceLocationRequest,
+    AttendanceVerifyRequest,
+    OfficeShiftPolicyUpdateRequest,
+)
+from yo.schemas.responses.attendance import (
+    AttendanceLocationResponse,
+    AttendanceVerifyResponse,
+    ClientIpResponse,
+    GeocodeResultResponse,
+    OfficeShiftPolicyResponse,
+    ShiftAndLocationsResponse,
+)
+from yo.services.attendance import AttendanceService, resolve_client_ip
+
+router = APIRouter(prefix="/attendance", tags=["Attendance"])
+
+
+def require_super_admin(current_user: CurrentUser) -> None:
+    if not current_user.role or current_user.role.name != "Super Admin":
+        raise HTTPException(status_code=403, detail="Super Admin role required")
+
+
+@router.get("/shift-locations", response_model=SuccessResponse[ShiftAndLocationsResponse])
+async def get_shift_and_locations(session: DatabaseSession, current_user: CurrentUser):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).get_shift_and_locations(actor_id=current_user.id)
+    return SuccessResponse(data=data)
+
+
+@router.post(
+    "/locations",
+    status_code=status.HTTP_201_CREATED,
+    response_model=SuccessResponse[AttendanceLocationResponse],
+)
+async def create_attendance_location(
+    payload: AttendanceLocationRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).create_location(payload, actor_id=current_user.id)
+    return SuccessResponse(message="Location added", data=data)
+
+
+@router.put("/locations/{location_id}", response_model=SuccessResponse[AttendanceLocationResponse])
+async def update_attendance_location(
+    location_id: UUID,
+    payload: AttendanceLocationRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).update_location(location_id, payload, actor_id=current_user.id)
+    return SuccessResponse(message="Location updated", data=data)
+
+
+@router.delete("/locations/{location_id}", response_model=SuccessResponse[dict[str, str]])
+async def delete_attendance_location(
+    location_id: UUID,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).delete_location(location_id, actor_id=current_user.id)
+    return SuccessResponse(message="Location removed", data=data)
+
+
+@router.put("/shifts/{location_id}", response_model=SuccessResponse[OfficeShiftPolicyResponse])
+async def update_office_shift(
+    location_id: UUID,
+    payload: OfficeShiftPolicyUpdateRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).update_office_shift(location_id, payload, actor_id=current_user.id)
+    return SuccessResponse(message="Office shift policy saved", data=data)
+
+
+@router.get("/client-ip", response_model=SuccessResponse[ClientIpResponse])
+async def get_detected_client_ip(request: Request, current_user: CurrentUser):
+    require_super_admin(current_user)
+    ip_address, source = await resolve_client_ip(request)
+    return SuccessResponse(data=ClientIpResponse(ip_address=ip_address, source=source))
+
+
+@router.post("/locations/{location_id}/verify", response_model=SuccessResponse[AttendanceVerifyResponse])
+async def verify_attendance_location(
+    location_id: UUID,
+    payload: AttendanceVerifyRequest,
+    request: Request,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    client_ip, _ = await resolve_client_ip(request)
+    data = await AttendanceService(session).verify_location_punch(location_id, payload, client_ip=client_ip)
+    return SuccessResponse(data=data)
+
+
+@router.get("/locations/geocode", response_model=SuccessResponse[list[GeocodeResultResponse]])
+async def geocode_location(
+    current_user: CurrentUser,
+    session: DatabaseSession,
+    q: str = Query(..., min_length=2, max_length=200),
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).geocode(q)
+    return SuccessResponse(data=data)
+
+
+@router.get("/locations/reverse-geocode", response_model=SuccessResponse[GeocodeResultResponse | None])
+async def reverse_geocode_location(
+    current_user: CurrentUser,
+    session: DatabaseSession,
+    lat: float = Query(..., ge=-90, le=90),
+    lng: float = Query(..., ge=-180, le=180),
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).reverse_geocode(lat, lng)
+    return SuccessResponse(data=data)

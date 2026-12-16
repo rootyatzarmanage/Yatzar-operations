@@ -11,7 +11,7 @@ import {
   UsersIcon,
   WorkspaceIcon,
 } from "../icons";
-import { CalendarDays, Volume1, Calendar1, Tag, Bell, Activity, ChartNoAxesColumn } from 'lucide-react'
+import { CalendarDays, Volume1, Calendar1, Tag, Bell, Activity, ChartNoAxesColumn, Clock } from 'lucide-react'
 import { ChevronLeft, MessageSquare, User, UsersRound, UserRoundPlus, UserRoundCheck, Trash2, ClipboardList, CalendarClock, Phone, Megaphone, Mail, Image, } from "lucide-react"
 import { Settings2 } from "lucide-react"
 import { cn } from "../utils";
@@ -94,6 +94,11 @@ const navItems: NavItem[] = [
     name: "Workspace",
     key: "workspace",
     path: "/workspace",
+  },
+  {
+    icon: <Clock size={24} />,
+    name: "Attendance",
+    path: "/attendance",
   },
   {
     icon: <User fontSize={24} />,
@@ -209,6 +214,7 @@ const AppSidebar: React.FC = () => {
         ) {
           return false;
         }
+        if (!activeWorkspace && item.path === "/attendance" && user?.role !== "Super Admin") return false;
         if (!activeWorkspace && item.path === "/control-panel" && user?.role !== "Super Admin") return false;
         if (!activeWorkspace && item.path === "/announcements" && user?.role !== "Super Admin") return false;
         if (!activeWorkspace && item.path === "/activity-logs" && user?.role !== "Super Admin") return false;

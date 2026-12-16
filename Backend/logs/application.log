@@ -21825,3 +21825,31 @@ NameError: name 'CalendarEventGuest' is not defined. Did you mean: 'CalendarEven
 2026-12-15 12:06:20 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
 2026-12-15 12:06:20 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
 2026-12-15 12:06:20 INFO [yo.main] Mail worker started inside the web process
+2026-12-15 13:07:56 INFO [yo.main] Starting YO Backend API
+2026-12-15 13:07:56 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
+2026-12-15 13:07:56 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
+2026-12-15 13:07:56 INFO [yo.main] Mail worker started inside the web process
+2026-12-15 13:19:03 INFO [yo.main] Mail worker stopped
+2026-12-15 13:19:03 INFO [yo.main] Stopped YO Backend API
+2026-12-16 10:23:05 INFO [yo.main] Starting YO Backend API
+2026-12-16 10:23:05 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
+2026-12-16 10:23:05 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
+2026-12-16 10:23:05 INFO [yo.main] Mail worker started inside the web process
+2026-12-16 10:28:48 INFO [yo.api.v1.endpoints.contact] Contact records fetched successfully {"count": 0, "page": 1, "stage": "contact"}
+2026-12-16 10:28:48 INFO [yo.api.v1.endpoints.contact] Contact records fetched successfully {"count": 0, "page": 1, "stage": "contact"}
+2026-12-16 11:10:12 INFO [yo.main] Starting YO Backend API
+2026-12-16 11:10:12 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
+2026-12-16 11:10:12 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
+2026-12-16 11:10:12 INFO [yo.main] Mail worker started inside the web process
+2026-12-16 11:16:12 INFO [yo.main] Mail worker stopped
+2026-12-16 11:16:12 INFO [yo.main] Stopped YO Backend API
+2026-12-16 11:23:17 INFO [yo.main] Starting YO Backend API
+2026-12-16 11:23:17 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
+2026-12-16 11:23:17 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
+2026-12-16 11:23:17 INFO [yo.main] Mail worker started inside the web process
+2026-12-16 11:29:41 INFO [yo.main] Mail worker stopped
+2026-12-16 11:29:41 INFO [yo.main] Stopped YO Backend API
+2026-12-16 11:32:39 INFO [yo.main] Starting YO Backend API
+2026-12-16 11:32:39 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
+2026-12-16 11:32:39 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
+2026-12-16 11:32:39 INFO [yo.main] Mail worker started inside the web process

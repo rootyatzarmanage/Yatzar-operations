@@ -16,4 +16,5 @@ from yo.models.control_panel import EmailNotificationSettings
 from yo.models.activity_workflow import UserNotification
 from yo.models.user_meeting_provider import UserMeetingProvider
 from yo.models.utility import Announcement, AnnouncementRecipient, UserCustomReminder, UserStickyNote
-__all__ = ["Base", "DropdownOption", "Employee", "EmployeeExperience", "EmailNotificationSettings", "ActivityNotificationRecipient", "AuditLog", "ContactTag", "UserNotification", "UserMeetingProvider", "Announcement", "AnnouncementRecipient", "UserCustomReminder", "UserStickyNote", "Menu", "Role", "RolePermission", "RoleActivityVisibility", "SoftDeleteMixin", "TimestampMixin", "Workspace", "User","Tag","MailDelivery","CalendarEvent","CalendarEventGuest"]
+from yo.models.attendance import AttendanceLocation, OfficeShiftPolicy
+__all__ = ["Base", "DropdownOption", "Employee", "EmployeeExperience", "EmailNotificationSettings", "ActivityNotificationRecipient", "AuditLog", "ContactTag", "UserNotification", "UserMeetingProvider", "Announcement", "AnnouncementRecipient", "UserCustomReminder", "UserStickyNote", "AttendanceLocation", "OfficeShiftPolicy", "Menu", "Role", "RolePermission", "RoleActivityVisibility", "SoftDeleteMixin", "TimestampMixin", "Workspace", "User","Tag","MailDelivery","CalendarEvent","CalendarEventGuest"]

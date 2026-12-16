@@ -28,6 +28,7 @@ import Announcements from "./pages/Announcements";
 import ActivityLogs from "./pages/ActivityLogs";
 import Analytics from "./pages/Analytics";
 import Trash from "./pages/Trash";
+import Attendance from "./pages/Attendance";
 import { hasPermission, useAuth } from "./context/AuthContext";
 import { useWorkspace } from "./context/WorkspaceContext";
 import { getWorkspace } from "@/api/workspaces";
@@ -178,6 +179,7 @@ export default function App() {
             <Route path="/teams" element={<PermissionRoute menu="Teams"><Teams /></PermissionRoute>} />
             <Route path="/others" element={<PermissionRoute menu="Teams"><Others /></PermissionRoute>} />
             <Route path="/control-panel" element={<PermissionRoute menu="Teams" role="Super Admin"><ControlPanel /></PermissionRoute>} />
+            <Route path="/attendance" element={<PermissionRoute menu="Teams" role="Super Admin"><Attendance /></PermissionRoute>} />
             <Route path="/announcements" element={<PermissionRoute menu="Teams" role="Super Admin"><Announcements /></PermissionRoute>} />
             <Route path="/activity-logs" element={<PermissionRoute menu="Teams" role="Super Admin"><ActivityLogs /></PermissionRoute>} />
             <Route path="/notifications" element={<Notifications />} />
