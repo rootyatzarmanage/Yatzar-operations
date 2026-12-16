@@ -1,6 +1,7 @@
 import uuid
+from datetime import date
 
-from sqlalchemy import CheckConstraint, Float, ForeignKey, Index, Integer, JSON, String, Text, Uuid, text
+from sqlalchemy import CheckConstraint, Date, Float, ForeignKey, Index, Integer, JSON, String, Text, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from yo.core.database.base import Base, SoftDeleteMixin, TimestampMixin
@@ -126,3 +127,82 @@ class OfficeShiftPolicy(Base, TimestampMixin, SoftDeleteMixin):
     )
 
     location: Mapped["AttendanceLocation"] = relationship(back_populates="shift_policy")
+
+
+class YearlyLeavePolicy(Base, TimestampMixin, SoftDeleteMixin):
+    __tablename__ = "yearly_leave_policies"
+    __table_args__ = (
+        CheckConstraint("year BETWEEN 2000 AND 2100", name="ck_yearly_leave_year"),
+        CheckConstraint(
+            "paid_holidays >= 0 AND paid_holidays <= 366 "
+            "AND on_duty_days >= 0 AND on_duty_days <= 366 "
+            "AND casual_leave_days >= 0 AND casual_leave_days <= 366 "
+            "AND sick_leave_days >= 0 AND sick_leave_days <= 366 "
+            "AND privilege_leave_days >= 0 AND privilege_leave_days <= 366 "
+            "AND carry_forward_days >= 0 AND carry_forward_days <= 366 "
+            "AND planned_leave_notice_days >= 0 AND planned_leave_notice_days <= 366",
+            name="ck_yearly_leave_bounds",
+        ),
+        Index(
+            "uq_yearly_leave_active_year",
+            "year",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    year: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    paid_holidays: Mapped[float] = mapped_column(Float, nullable=False, default=12.0, server_default="12")
+    on_duty_days: Mapped[float] = mapped_column(Float, nullable=False, default=20.0, server_default="20")
+    casual_leave_days: Mapped[float] = mapped_column(Float, nullable=False, default=12.0, server_default="12")
+    sick_leave_days: Mapped[float] = mapped_column(Float, nullable=False, default=8.0, server_default="8")
+    privilege_leave_days: Mapped[float] = mapped_column(Float, nullable=False, default=15.0, server_default="15")
+    carry_forward_days: Mapped[float] = mapped_column(Float, nullable=False, default=5.0, server_default="5")
+    planned_leave_notice_days: Mapped[float] = mapped_column(Float, nullable=False, default=3.0, server_default="3")
+
+
+class MonthlyLeavePolicy(Base, TimestampMixin, SoftDeleteMixin):
+    __tablename__ = "monthly_leave_policies"
+    __table_args__ = (
+        CheckConstraint("year BETWEEN 2000 AND 2100", name="ck_monthly_leave_year"),
+        CheckConstraint("month BETWEEN 1 AND 12", name="ck_monthly_leave_month"),
+        CheckConstraint(
+            "max_on_duty_days >= 0 AND max_on_duty_days <= 31 "
+            "AND max_casual_leave_days >= 0 AND max_casual_leave_days <= 31 "
+            "AND max_sick_leave_days >= 0 AND max_sick_leave_days <= 31 "
+            "AND max_privilege_leave_days >= 0 AND max_privilege_leave_days <= 31",
+            name="ck_monthly_leave_bounds",
+        ),
+        Index(
+            "uq_monthly_leave_active_period",
+            "year",
+            "month",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    year: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    month: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    max_on_duty_days: Mapped[float] = mapped_column(Float, nullable=False, default=4.0, server_default="4")
+    max_casual_leave_days: Mapped[float] = mapped_column(Float, nullable=False, default=2.0, server_default="2")
+    max_sick_leave_days: Mapped[float] = mapped_column(Float, nullable=False, default=2.0, server_default="2")
+    max_privilege_leave_days: Mapped[float] = mapped_column(Float, nullable=False, default=3.0, server_default="3")
+
+
+class AttendanceHoliday(Base, TimestampMixin, SoftDeleteMixin):
+    __tablename__ = "attendance_holidays"
+    __table_args__ = (
+        Index(
+            "uq_attendance_holidays_active_date",
+            "holiday_date",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    holiday_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(150), nullable=False)

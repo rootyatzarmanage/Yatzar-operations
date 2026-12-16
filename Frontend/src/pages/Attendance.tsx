@@ -1,6 +1,7 @@
 import { useState } from "react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
+import LeaveAndHolidayPolicyTab from "@/components/attendance/LeaveAndHolidayPolicyTab";
 import ShiftAndLocationsTab from "@/components/attendance/ShiftAndLocationsTab";
 
 type AttendanceTab = "summary" | "shift" | "leave" | "approvals";
@@ -50,7 +51,11 @@ export default function Attendance() {
           aria-labelledby={`attendance-tab-${activeTab}`}
           className="p-5"
         >
-          {activeTab === "shift" ? <ShiftAndLocationsTab /> : null}
+          {activeTab === "shift" ? (
+            <ShiftAndLocationsTab />
+          ) : activeTab === "leave" ? (
+            <LeaveAndHolidayPolicyTab />
+          ) : null}
         </div>
       </section>
     </>

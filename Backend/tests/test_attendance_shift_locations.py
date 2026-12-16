@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from types import SimpleNamespace
 import unittest
 from uuid import uuid4
@@ -6,8 +6,11 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from yo.schemas.requests.attendance import (
+    AttendanceHolidayRequest,
     AttendanceLocationRequest,
+    MonthlyLeavePolicyRequest,
     OfficeShiftPolicyUpdateRequest,
+    YearlyLeavePolicyRequest,
 )
 from yo.services.attendance import AttendanceService, build_shift_response, resolve_client_ip
 
@@ -139,3 +142,28 @@ class AttendanceGeopyVerificationTests(unittest.IsolatedAsyncioTestCase):
         ip, source = await resolve_client_ip(fake_request)
         self.assertEqual(ip, "103.21.4.40")
         self.assertEqual(source, "proxy_header")
+
+
+class LeaveAndHolidayPolicySchemaTests(unittest.TestCase):
+    def test_yearly_and_monthly_policy_validation(self):
+        yearly = YearlyLeavePolicyRequest(
+            paid_holidays=12,
+            on_duty_days=20,
+            casual_leave_days=12.5,
+            sick_leave_days=8,
+            privilege_leave_days=15,
+            carry_forward_days=5,
+            planned_leave_notice_days=3,
+        )
+        self.assertEqual(yearly.casual_leave_days, 12.5)
+
+        with self.assertRaises(ValidationError):
+            MonthlyLeavePolicyRequest(
+                max_on_duty_days=4,
+                max_casual_leave_days=35,
+                max_sick_leave_days=2,
+                max_privilege_leave_days=3,
+            )
+
+        hol = AttendanceHolidayRequest(holiday_date=date(2026, 1, 14), name="  Pongal  ")
+        self.assertEqual(hol.name, "Pongal")

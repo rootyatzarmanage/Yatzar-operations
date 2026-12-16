@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -105,6 +105,41 @@ class AttendanceVerifyResponse(BaseModel):
 class ClientIpResponse(BaseModel):
     ip_address: str | None = None
     source: str
+
+
+class AttendanceHolidayResponse(BaseModel):
+    id: UUID
+    holiday_date: date
+    name: str
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class YearlyLeavePolicyResponse(BaseModel):
+    year: int
+    paid_holidays: float
+    on_duty_days: float
+    casual_leave_days: float
+    sick_leave_days: float
+    privilege_leave_days: float
+    carry_forward_days: float
+    planned_leave_notice_days: float
+    listed_holiday_count: int
+    is_saved: bool
+    updated_at: datetime | None = None
+
+
+class MonthlyLeavePolicyResponse(BaseModel):
+    year: int
+    month: int
+    max_on_duty_days: float
+    max_casual_leave_days: float
+    max_sick_leave_days: float
+    max_privilege_leave_days: float
+    holidays: list[AttendanceHolidayResponse] = Field(default_factory=list)
+    is_saved: bool
+    updated_at: datetime | None = None
 
 
 class GeocodeResultResponse(BaseModel):

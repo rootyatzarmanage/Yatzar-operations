@@ -6,19 +6,25 @@ from yo.core.auth.dependencies import CurrentUser
 from yo.core.database import DatabaseSession
 from yo.core.schemas.responses import SuccessResponse
 from yo.schemas.requests.attendance import (
+    AttendanceHolidayRequest,
     AttendanceLocationRequest,
     AttendanceVerifyRequest,
+    MonthlyLeavePolicyRequest,
     OfficeShiftPolicyUpdateRequest,
+    YearlyLeavePolicyRequest,
 )
 from yo.schemas.responses.attendance import (
+    AttendanceHolidayResponse,
     AttendanceLocationResponse,
     AttendanceVerifyResponse,
     ClientIpResponse,
     EmployeeAttendanceLocationResponse,
     EmployeeAttendanceSettingsResponse,
     GeocodeResultResponse,
+    MonthlyLeavePolicyResponse,
     OfficeShiftPolicyResponse,
     ShiftAndLocationsResponse,
+    YearlyLeavePolicyResponse,
 )
 from yo.repositories.employee import EmployeeRepository
 from yo.services.attendance import AttendanceService, resolve_client_ip
@@ -178,3 +184,77 @@ async def reverse_geocode_location(
     require_super_admin(current_user)
     data = await AttendanceService(session).reverse_geocode(lat, lng)
     return SuccessResponse(data=data)
+
+
+@router.get("/leave-policy/yearly", response_model=SuccessResponse[YearlyLeavePolicyResponse])
+async def get_yearly_leave_policy(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    year: int = Query(..., ge=2000, le=2100),
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).get_yearly_leave_policy(year)
+    return SuccessResponse(data=data)
+
+
+@router.put("/leave-policy/yearly/{year}", response_model=SuccessResponse[YearlyLeavePolicyResponse])
+async def save_yearly_leave_policy(
+    year: int,
+    payload: YearlyLeavePolicyRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).upsert_yearly_leave_policy(year, payload, actor_id=current_user.id)
+    return SuccessResponse(message=f"Yearly policy saved for {year}", data=data)
+
+
+@router.get("/leave-policy/monthly", response_model=SuccessResponse[MonthlyLeavePolicyResponse])
+async def get_monthly_leave_policy(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    year: int = Query(..., ge=2000, le=2100),
+    month: int = Query(..., ge=1, le=12),
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).get_monthly_leave_policy(year, month)
+    return SuccessResponse(data=data)
+
+
+@router.put("/leave-policy/monthly/{year}/{month}", response_model=SuccessResponse[MonthlyLeavePolicyResponse])
+async def save_monthly_leave_policy(
+    year: int,
+    month: int,
+    payload: MonthlyLeavePolicyRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).upsert_monthly_leave_policy(year, month, payload, actor_id=current_user.id)
+    return SuccessResponse(message="Monthly policy saved", data=data)
+
+
+@router.post(
+    "/holidays",
+    status_code=status.HTTP_201_CREATED,
+    response_model=SuccessResponse[AttendanceHolidayResponse],
+)
+async def create_attendance_holiday(
+    payload: AttendanceHolidayRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).create_holiday(payload, actor_id=current_user.id)
+    return SuccessResponse(message="Holiday added", data=data)
+
+
+@router.delete("/holidays/{holiday_id}", response_model=SuccessResponse[dict[str, str]])
+async def delete_attendance_holiday(
+    holiday_id: UUID,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).delete_holiday(holiday_id, actor_id=current_user.id)
+    return SuccessResponse(message="Holiday removed", data=data)

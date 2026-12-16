@@ -11,24 +11,36 @@ from geopy.distance import geodesic
 from geopy.exc import GeocoderServiceError, GeocoderTimedOut
 from geopy.geocoders import Nominatim
 from geopy.point import Point
-from sqlalchemy import func, select
+from sqlalchemy import extract, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from yo.core.exceptions import AppException, ConflictException, NotFoundException
-from yo.models.attendance import AttendanceLocation, OfficeShiftPolicy
+from yo.models.attendance import (
+    AttendanceHoliday,
+    AttendanceLocation,
+    MonthlyLeavePolicy,
+    OfficeShiftPolicy,
+    YearlyLeavePolicy,
+)
 from yo.schemas.requests.attendance import (
+    AttendanceHolidayRequest,
     AttendanceLocationRequest,
     AttendanceVerifyRequest,
+    MonthlyLeavePolicyRequest,
     OfficeShiftPolicyUpdateRequest,
+    YearlyLeavePolicyRequest,
     parse_hhmm,
 )
 from yo.schemas.responses.attendance import (
+    AttendanceHolidayResponse,
     AttendanceLocationResponse,
     AttendanceVerifyResponse,
     GeocodeResultResponse,
+    MonthlyLeavePolicyResponse,
     OfficeShiftPolicyResponse,
     ShiftAndLocationsResponse,
+    YearlyLeavePolicyResponse,
 )
 
 DEFAULT_START_MINUTES = 540
@@ -553,3 +565,215 @@ class AttendanceService:
             return await run_in_threadpool(_nominatim_reverse, latitude, longitude)
         except (GeocoderTimedOut, GeocoderServiceError) as exc:
             raise AppException("Reverse geocoding service is currently unavailable.", 503) from exc
+
+    async def _count_year_holidays(self, year: int) -> int:
+        count = await self.session.scalar(
+            select(func.count(AttendanceHoliday.id)).where(
+                extract("year", AttendanceHoliday.holiday_date) == year,
+                AttendanceHoliday.deleted_at.is_(None),
+            )
+        )
+        return int(count or 0)
+
+    async def _list_month_holidays(self, year: int, month: int) -> list[AttendanceHolidayResponse]:
+        rows = await self.session.scalars(
+            select(AttendanceHoliday)
+            .where(
+                extract("year", AttendanceHoliday.holiday_date) == year,
+                extract("month", AttendanceHoliday.holiday_date) == month,
+                AttendanceHoliday.deleted_at.is_(None),
+            )
+            .order_by(AttendanceHoliday.holiday_date.asc())
+        )
+        return [AttendanceHolidayResponse.model_validate(row) for row in rows]
+
+    async def get_yearly_leave_policy(self, year: int) -> YearlyLeavePolicyResponse:
+        if year < 2000 or year > 2100:
+            raise AppException("Year must be between 2000 and 2100.", 400)
+        row = await self.session.scalar(
+            select(YearlyLeavePolicy).where(
+                YearlyLeavePolicy.year == year,
+                YearlyLeavePolicy.deleted_at.is_(None),
+            )
+        )
+        is_saved = row is not None
+        if row is None:
+            row = await self.session.scalar(
+                select(YearlyLeavePolicy)
+                .where(
+                    YearlyLeavePolicy.year < year,
+                    YearlyLeavePolicy.deleted_at.is_(None),
+                )
+                .order_by(YearlyLeavePolicy.year.desc())
+                .limit(1)
+            )
+        listed_count = await self._count_year_holidays(year)
+        return YearlyLeavePolicyResponse(
+            year=year,
+            paid_holidays=row.paid_holidays if row else 12.0,
+            on_duty_days=row.on_duty_days if row else 20.0,
+            casual_leave_days=row.casual_leave_days if row else 12.0,
+            sick_leave_days=row.sick_leave_days if row else 8.0,
+            privilege_leave_days=row.privilege_leave_days if row else 15.0,
+            carry_forward_days=row.carry_forward_days if row else 5.0,
+            planned_leave_notice_days=row.planned_leave_notice_days if row else 3.0,
+            listed_holiday_count=listed_count,
+            is_saved=is_saved,
+            updated_at=row.updated_at if is_saved and row else None,
+        )
+
+    async def upsert_yearly_leave_policy(
+        self,
+        year: int,
+        payload: YearlyLeavePolicyRequest,
+        actor_id: UUID,
+    ) -> YearlyLeavePolicyResponse:
+        if year < 2000 or year > 2100:
+            raise AppException("Year must be between 2000 and 2100.", 400)
+        row = await self.session.scalar(
+            select(YearlyLeavePolicy)
+            .where(
+                YearlyLeavePolicy.year == year,
+                YearlyLeavePolicy.deleted_at.is_(None),
+            )
+            .with_for_update()
+        )
+        if row is None:
+            row = YearlyLeavePolicy(
+                year=year,
+                created_by=actor_id,
+                updated_by=actor_id,
+                **payload.model_dump(),
+            )
+            self.session.add(row)
+        else:
+            for field, value in payload.model_dump().items():
+                setattr(row, field, value)
+            row.updated_by = actor_id
+        await self.session.flush()
+        listed_count = await self._count_year_holidays(year)
+        return YearlyLeavePolicyResponse(
+            year=year,
+            paid_holidays=row.paid_holidays,
+            on_duty_days=row.on_duty_days,
+            casual_leave_days=row.casual_leave_days,
+            sick_leave_days=row.sick_leave_days,
+            privilege_leave_days=row.privilege_leave_days,
+            carry_forward_days=row.carry_forward_days,
+            planned_leave_notice_days=row.planned_leave_notice_days,
+            listed_holiday_count=listed_count,
+            is_saved=True,
+            updated_at=row.updated_at,
+        )
+
+    async def get_monthly_leave_policy(self, year: int, month: int) -> MonthlyLeavePolicyResponse:
+        if year < 2000 or year > 2100:
+            raise AppException("Year must be between 2000 and 2100.", 400)
+        if month < 1 or month > 12:
+            raise AppException("Month must be between 1 and 12.", 400)
+        row = await self.session.scalar(
+            select(MonthlyLeavePolicy).where(
+                MonthlyLeavePolicy.year == year,
+                MonthlyLeavePolicy.month == month,
+                MonthlyLeavePolicy.deleted_at.is_(None),
+            )
+        )
+        holidays = await self._list_month_holidays(year, month)
+        return MonthlyLeavePolicyResponse(
+            year=year,
+            month=month,
+            max_on_duty_days=row.max_on_duty_days if row else 4.0,
+            max_casual_leave_days=row.max_casual_leave_days if row else 2.0,
+            max_sick_leave_days=row.max_sick_leave_days if row else 2.0,
+            max_privilege_leave_days=row.max_privilege_leave_days if row else 3.0,
+            holidays=holidays,
+            is_saved=row is not None,
+            updated_at=row.updated_at if row else None,
+        )
+
+    async def upsert_monthly_leave_policy(
+        self,
+        year: int,
+        month: int,
+        payload: MonthlyLeavePolicyRequest,
+        actor_id: UUID,
+    ) -> MonthlyLeavePolicyResponse:
+        if year < 2000 or year > 2100:
+            raise AppException("Year must be between 2000 and 2100.", 400)
+        if month < 1 or month > 12:
+            raise AppException("Month must be between 1 and 12.", 400)
+        row = await self.session.scalar(
+            select(MonthlyLeavePolicy)
+            .where(
+                MonthlyLeavePolicy.year == year,
+                MonthlyLeavePolicy.month == month,
+                MonthlyLeavePolicy.deleted_at.is_(None),
+            )
+            .with_for_update()
+        )
+        if row is None:
+            row = MonthlyLeavePolicy(
+                year=year,
+                month=month,
+                created_by=actor_id,
+                updated_by=actor_id,
+                **payload.model_dump(),
+            )
+            self.session.add(row)
+        else:
+            for field, value in payload.model_dump().items():
+                setattr(row, field, value)
+            row.updated_by = actor_id
+        await self.session.flush()
+        holidays = await self._list_month_holidays(year, month)
+        return MonthlyLeavePolicyResponse(
+            year=year,
+            month=month,
+            max_on_duty_days=row.max_on_duty_days,
+            max_casual_leave_days=row.max_casual_leave_days,
+            max_sick_leave_days=row.max_sick_leave_days,
+            max_privilege_leave_days=row.max_privilege_leave_days,
+            holidays=holidays,
+            is_saved=True,
+            updated_at=row.updated_at,
+        )
+
+    async def create_holiday(
+        self,
+        payload: AttendanceHolidayRequest,
+        actor_id: UUID,
+    ) -> AttendanceHolidayResponse:
+        existing = await self.session.scalar(
+            select(AttendanceHoliday.id).where(
+                AttendanceHoliday.holiday_date == payload.holiday_date,
+                AttendanceHoliday.deleted_at.is_(None),
+            )
+        )
+        if existing is not None:
+            raise ConflictException("That date is already a paid holiday.")
+        holiday = AttendanceHoliday(
+            holiday_date=payload.holiday_date,
+            name=payload.name,
+            created_by=actor_id,
+            updated_by=actor_id,
+        )
+        self.session.add(holiday)
+        await self.session.flush()
+        return AttendanceHolidayResponse.model_validate(holiday)
+
+    async def delete_holiday(self, holiday_id: UUID, actor_id: UUID) -> dict[str, str]:
+        holiday = await self.session.scalar(
+            select(AttendanceHoliday)
+            .where(
+                AttendanceHoliday.id == holiday_id,
+                AttendanceHoliday.deleted_at.is_(None),
+            )
+            .with_for_update()
+        )
+        if holiday is None:
+            raise NotFoundException("Attendance holiday", str(holiday_id))
+        holiday.deleted_at = _utcnow()
+        holiday.deleted_by = actor_id
+        holiday.updated_by = actor_id
+        await self.session.flush()
+        return {"deleted_id": str(holiday_id)}

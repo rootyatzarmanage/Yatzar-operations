@@ -124,6 +124,56 @@ export type ClientIpInfo = {
   source: string;
 };
 
+export type AttendanceHoliday = {
+  id: string;
+  holiday_date: string;
+  name: string;
+  created_at: string;
+};
+
+export type YearlyLeavePolicy = {
+  year: number;
+  paid_holidays: number;
+  on_duty_days: number;
+  casual_leave_days: number;
+  sick_leave_days: number;
+  privilege_leave_days: number;
+  carry_forward_days: number;
+  planned_leave_notice_days: number;
+  listed_holiday_count: number;
+  is_saved: boolean;
+  updated_at: string | null;
+};
+
+export type YearlyLeavePolicyPayload = {
+  paid_holidays: number;
+  on_duty_days: number;
+  casual_leave_days: number;
+  sick_leave_days: number;
+  privilege_leave_days: number;
+  carry_forward_days: number;
+  planned_leave_notice_days: number;
+};
+
+export type MonthlyLeavePolicy = {
+  year: number;
+  month: number;
+  max_on_duty_days: number;
+  max_casual_leave_days: number;
+  max_sick_leave_days: number;
+  max_privilege_leave_days: number;
+  holidays: AttendanceHoliday[];
+  is_saved: boolean;
+  updated_at: string | null;
+};
+
+export type MonthlyLeavePolicyPayload = {
+  max_on_duty_days: number;
+  max_casual_leave_days: number;
+  max_sick_leave_days: number;
+  max_privilege_leave_days: number;
+};
+
 export type GeocodeResult = {
   display_name: string;
   latitude: number;
@@ -186,4 +236,48 @@ export function reverseGeocodeAttendanceCoords(lat: number, lng: number) {
   return request<GeocodeResult | null>(
     `/attendance/locations/reverse-geocode?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`,
   );
+}
+
+export function getYearlyLeavePolicy(year: number) {
+  return request<YearlyLeavePolicy>(`/attendance/leave-policy/yearly?year=${year}`);
+}
+
+export function saveYearlyLeavePolicy(year: number, payload: YearlyLeavePolicyPayload) {
+  return request<YearlyLeavePolicy>(`/attendance/leave-policy/yearly/${year}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getMonthlyLeavePolicy(year: number, month: number) {
+  return request<MonthlyLeavePolicy>(
+    `/attendance/leave-policy/monthly?year=${year}&month=${month}`,
+  );
+}
+
+export function saveMonthlyLeavePolicy(
+  year: number,
+  month: number,
+  payload: MonthlyLeavePolicyPayload,
+) {
+  return request<MonthlyLeavePolicy>(
+    `/attendance/leave-policy/monthly/${year}/${month}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function createAttendanceHoliday(payload: { holiday_date: string; name: string }) {
+  return request<AttendanceHoliday>("/attendance/holidays", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteAttendanceHoliday(holidayId: string) {
+  return request<{ deleted_id: string }>(`/attendance/holidays/${holidayId}`, {
+    method: "DELETE",
+  });
 }

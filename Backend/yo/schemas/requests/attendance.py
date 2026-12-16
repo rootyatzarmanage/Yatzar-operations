@@ -1,3 +1,4 @@
+from datetime import date
 import ipaddress
 import re
 from typing import Literal
@@ -168,3 +169,39 @@ class AttendanceVerifyRequest(BaseModel):
             self.latitude = float(point.latitude)
             self.longitude = float(point.longitude)
         return self
+
+
+class YearlyLeavePolicyRequest(BaseModel):
+    paid_holidays: float = Field(ge=0, le=366)
+    on_duty_days: float = Field(ge=0, le=366)
+    casual_leave_days: float = Field(ge=0, le=366)
+    sick_leave_days: float = Field(ge=0, le=366)
+    privilege_leave_days: float = Field(ge=0, le=366)
+    carry_forward_days: float = Field(ge=0, le=366)
+    planned_leave_notice_days: float = Field(ge=0, le=366)
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class MonthlyLeavePolicyRequest(BaseModel):
+    max_on_duty_days: float = Field(ge=0, le=31)
+    max_casual_leave_days: float = Field(ge=0, le=31)
+    max_sick_leave_days: float = Field(ge=0, le=31)
+    max_privilege_leave_days: float = Field(ge=0, le=31)
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class AttendanceHolidayRequest(BaseModel):
+    holiday_date: date
+    name: str = Field(min_length=1, max_length=150)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("name")
+    @classmethod
+    def clean_holiday_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Holiday name is required.")
+        return cleaned
