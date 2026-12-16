@@ -8,10 +8,12 @@ from pydantic import ValidationError
 from yo.schemas.requests.attendance import (
     AttendanceHolidayRequest,
     AttendanceLocationRequest,
+    EmployeeAttendanceRequestCreate,
     MonthlyLeavePolicyRequest,
     OfficeShiftPolicyUpdateRequest,
     YearlyLeavePolicyRequest,
 )
+from yo.schemas.responses.attendance import AttendanceShiftScaleResponse
 from yo.services.attendance import AttendanceService, build_shift_response, resolve_client_ip
 
 
@@ -167,3 +169,62 @@ class LeaveAndHolidayPolicySchemaTests(unittest.TestCase):
 
         hol = AttendanceHolidayRequest(holiday_date=date(2026, 1, 14), name="  Pongal  ")
         self.assertEqual(hol.name, "Pongal")
+
+
+class PunchSlotClassificationTests(unittest.TestCase):
+    def _shift(self):
+        return AttendanceShiftScaleResponse(
+            office_name="Coimbatore office",
+            start_minutes=540,
+            end_minutes=1080,
+            start_display="9:00 AM",
+            end_display="6:00 PM",
+            morning_start_minutes=540,
+            morning_end_minutes=810,
+            afternoon_start_minutes=810,
+            afternoon_end_minutes=1080,
+            half_day_minutes=270,
+            full_day_minutes=480,
+            late_grace_minutes=15,
+            auto_absent_minutes=1110,
+        )
+
+    def test_punch_classification_and_protected_slots(self):
+        shift = self._shift()
+        # Full day with flagged punch -> both present & pending
+        m, a = AttendanceService.classify_punch_slots(
+            545, 500, shift, ("none", None, False), ("none", None, False), is_flagged=True
+        )
+        self.assertEqual(m, ("present", None, True))
+        self.assertEqual(a, ("present", None, True))
+
+        # Half day starting in afternoon while morning has approved Leave -> morning stays leave
+        m2, a2 = AttendanceService.classify_punch_slots(
+            820, 280, shift, ("leave", "Casual leave", False), ("none", None, False), is_flagged=False
+        )
+        self.assertEqual(m2, ("leave", "Casual leave", False))
+        self.assertEqual(a2, ("present", None, False))
+
+        # Short day below half_day_minutes -> uncovered slots absent
+        m3, a3 = AttendanceService.classify_punch_slots(
+            540, 120, shift, ("none", None, False), ("none", None, False), is_flagged=False
+        )
+        self.assertEqual(m3, ("absent", None, False))
+        self.assertEqual(a3, ("absent", None, False))
+
+    def test_regularization_request_validation(self):
+        with self.assertRaises(ValidationError):
+            EmployeeAttendanceRequestCreate(
+                request_type="reg",
+                request_date=date(2026, 12, 14),
+                check_in_time="18:00",
+                check_out_time="09:00",
+            )
+        req = EmployeeAttendanceRequestCreate(
+            request_type="reg",
+            request_date=date(2026, 12, 14),
+            check_in_time="09:00",
+            check_out_time="18:00",
+            reason="Forgot to punch out",
+        )
+        self.assertEqual(req.slot, "full")

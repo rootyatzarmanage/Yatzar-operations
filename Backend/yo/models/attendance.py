@@ -1,7 +1,21 @@
 import uuid
-from datetime import date
+from datetime import date, datetime
 
-from sqlalchemy import CheckConstraint, Date, Float, ForeignKey, Index, Integer, JSON, String, Text, Uuid, text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    JSON,
+    String,
+    Text,
+    Uuid,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from yo.core.database.base import Base, SoftDeleteMixin, TimestampMixin
@@ -206,3 +220,129 @@ class AttendanceHoliday(Base, TimestampMixin, SoftDeleteMixin):
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     holiday_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(150), nullable=False)
+
+
+class AttendanceRecord(Base, TimestampMixin, SoftDeleteMixin):
+    __tablename__ = "attendance_records"
+    __table_args__ = (
+        CheckConstraint(
+            "morning_status IN ('none', 'present', 'duty', 'leave', 'absent')",
+            name="ck_attendance_records_morning_status",
+        ),
+        CheckConstraint(
+            "afternoon_status IN ('none', 'present', 'duty', 'leave', 'absent')",
+            name="ck_attendance_records_afternoon_status",
+        ),
+        CheckConstraint(
+            "worked_minutes >= 0",
+            name="ck_attendance_records_worked_minutes",
+        ),
+        Index(
+            "uq_attendance_records_active_emp_date",
+            "employee_id",
+            "attendance_date",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    employee_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("employees.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    attendance_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    location_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("attendance_locations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    location_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    check_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    check_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    check_in_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    check_out_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    check_in_latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    check_in_longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    check_in_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    check_in_distance_meters: Mapped[float | None] = mapped_column(Float, nullable=True)
+    is_flagged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    flag_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    morning_status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="none", server_default="none",
+    )
+    morning_label: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    morning_pending: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    afternoon_status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="none", server_default="none",
+    )
+    afternoon_label: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    afternoon_pending: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    worked_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    reg_pending: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+
+    employee: Mapped["Employee"] = relationship()
+
+
+class AttendanceRequest(Base, TimestampMixin, SoftDeleteMixin):
+    __tablename__ = "attendance_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "request_type IN ('duty', 'leave', 'reg', 'flag')",
+            name="ck_attendance_requests_type",
+        ),
+        CheckConstraint(
+            "slot IN ('full', 'morning', 'afternoon')",
+            name="ck_attendance_requests_slot",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected')",
+            name="ck_attendance_requests_status",
+        ),
+        CheckConstraint(
+            "leave_key IS NULL OR leave_key IN ('duty', 'casual', 'sick', 'priv')",
+            name="ck_attendance_requests_leave_key",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    employee_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("employees.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    request_type: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    request_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    slot: Mapped[str] = mapped_column(String(20), nullable=False, default="full", server_default="full")
+    leave_key: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)
+    location_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("attendance_locations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    detail_label: Mapped[str] = mapped_column(String(150), nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    detail_summary: Mapped[str] = mapped_column(Text, nullable=False)
+    requested_in_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    requested_out_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    attendance_record_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("attendance_records.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pending", server_default="pending", index=True,
+    )
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    employee: Mapped["Employee"] = relationship()

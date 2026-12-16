@@ -8,6 +8,7 @@ from yo.schemas.responses.attendance import (
     AttendanceLocationResponse,
     EmployeeAttendanceLocationResponse,
     EmployeeLeavePolicyResponse,
+    LeaveUsageBucketResponse,
     MonthlyLeavePolicyResponse,
     ShiftAndLocationsResponse,
     YearlyLeavePolicyResponse,
@@ -126,6 +127,14 @@ class EmployeeAttendanceSettingsTests(unittest.IsolatedAsyncioTestCase):
                 "get_yearly_leave_policy": AsyncMock(return_value=yearly),
                 "get_monthly_leave_policy": AsyncMock(return_value=monthly),
                 "list_year_holidays": AsyncMock(return_value=[]),
+                "get_employee_leave_usage": AsyncMock(
+                    return_value=(
+                        LeaveUsageBucketResponse(),
+                        LeaveUsageBucketResponse(),
+                        LeaveUsageBucketResponse(),
+                        LeaveUsageBucketResponse(),
+                    )
+                ),
             },
         )()
 

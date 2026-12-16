@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Building2, Clock, MapPin } from "lucide-react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
+import AttendanceSummaryPanel from "@/components/attendance/AttendanceSummaryPanel";
 import EmployeeLeaveBalance from "@/components/attendance/EmployeeLeaveBalance";
 import {
   getEmployeeAttendanceSettings,
@@ -230,7 +231,7 @@ function PunchLocationsCard({
 }
 
 export default function EmployeeAttendanceView() {
-  const [activeTab, setActiveTab] = useState<AttendanceTab>("shift");
+  const [activeTab, setActiveTab] = useState<AttendanceTab>("summary");
   const [settings, setSettings] =
     useState<EmployeeAttendanceSettings | null>(null);
   const [selectedOfficeId, setSelectedOfficeId] = useState("");
@@ -311,6 +312,12 @@ export default function EmployeeAttendanceView() {
           aria-labelledby={`employee-attendance-tab-${activeTab}`}
           className="p-5"
         >
+          {activeTab === "summary" && (
+            <AttendanceSummaryPanel
+              mode="employee"
+              locations={settings?.locations ?? []}
+            />
+          )}
           {activeTab === "shift" && (
             <>
               {loading && (

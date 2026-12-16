@@ -24,24 +24,28 @@ const MONTHS = [
 
 const YEARLY_BALANCE_CARDS = [
   {
+    key: "duty",
     title: "On Duty",
     annualKey: "on_duty_days",
     monthlyKey: "max_on_duty_days",
     verb: "Used",
   },
   {
+    key: "casual",
     title: "Casual leave",
     annualKey: "casual_leave_days",
     monthlyKey: "max_casual_leave_days",
     verb: "Taken",
   },
   {
+    key: "sick",
     title: "Sick leave",
     annualKey: "sick_leave_days",
     monthlyKey: "max_sick_leave_days",
     verb: "Taken",
   },
   {
+    key: "priv",
     title: "Privilege leave",
     annualKey: "privilege_leave_days",
     monthlyKey: "max_privilege_leave_days",
@@ -50,10 +54,10 @@ const YEARLY_BALANCE_CARDS = [
 ] as const;
 
 const MONTHLY_CARDS = [
-  { title: "Max On Duty days", monthlyKey: "max_on_duty_days" },
-  { title: "Max casual leave", monthlyKey: "max_casual_leave_days" },
-  { title: "Max sick leave", monthlyKey: "max_sick_leave_days" },
-  { title: "Max privilege leave", monthlyKey: "max_privilege_leave_days" },
+  { key: "duty", title: "Max On Duty days", monthlyKey: "max_on_duty_days" },
+  { key: "casual", title: "Max casual leave", monthlyKey: "max_casual_leave_days" },
+  { key: "sick", title: "Max sick leave", monthlyKey: "max_sick_leave_days" },
+  { key: "priv", title: "Max privilege leave", monthlyKey: "max_privilege_leave_days" },
 ] as const;
 
 function formatDays(value: number) {
@@ -144,8 +148,8 @@ export default function EmployeeLeaveBalance() {
           </h3>
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
             {tab === "yearly"
-              ? `Yearly allowances and monthly limits for ${MONTHS[month - 1]} ${year}. Leave usage is not tracked yet.`
-              : "Monthly limits and paid holiday dates configured by your Super Admin. Used totals stay at zero until leave usage is tracked."}
+              ? `Yearly allowances and monthly limits for ${MONTHS[month - 1]} ${year}. Pending requests are shown separately until approved.`
+              : "Monthly limits and paid holiday dates configured by your Super Admin."}
           </p>
         </div>
 
@@ -264,7 +268,8 @@ export default function EmployeeLeaveBalance() {
             </article>
             {YEARLY_BALANCE_CARDS.map((card) => {
               const total = yearlyPolicy[card.annualKey];
-              const used = 0;
+              const used = policy?.yearly_used[card.key] ?? 0;
+              const pending = policy?.yearly_pending[card.key] ?? 0;
               const remaining = Math.max(0, total - used);
               const percentage = progressPercent(used, total);
               return (
@@ -296,8 +301,8 @@ export default function EmployeeLeaveBalance() {
                     />
                   </div>
                   <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-                    {card.verb} {formatDays(used)} of {formatDays(total)} days this
-                    year
+                    {card.verb} {formatDays(used)} of {formatDays(total)} days this year
+                    {pending > 0 ? ` · ${formatDays(pending)} pending` : ""}
                   </p>
                 </article>
               );
@@ -308,7 +313,8 @@ export default function EmployeeLeaveBalance() {
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {MONTHLY_CARDS.map((card) => {
                 const limit = monthlyPolicy[card.monthlyKey];
-                const used = 0;
+                const used = policy?.monthly_used[card.key] ?? 0;
+                const pending = policy?.monthly_pending[card.key] ?? 0;
                 const percentage = progressPercent(used, limit);
                 return (
                   <article
@@ -331,7 +337,7 @@ export default function EmployeeLeaveBalance() {
                       aria-valuemin={0}
                       aria-valuemax={100}
                       aria-valuenow={percentage}
-                      aria-valuetext={`0 of ${formatDays(limit)} days used this month`}
+                      aria-valuetext={`${formatDays(used)} of ${formatDays(limit)} days used this month`}
                     >
                       <div
                         className="h-full rounded-full bg-brand-500 transition-all"
@@ -339,7 +345,8 @@ export default function EmployeeLeaveBalance() {
                       />
                     </div>
                     <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-                      Used 0 of {formatDays(limit)} days this month
+                      Used {formatDays(used)} of {formatDays(limit)} days this month
+                      {pending > 0 ? ` · ${formatDays(pending)} pending` : ""}
                     </p>
                   </article>
                 );

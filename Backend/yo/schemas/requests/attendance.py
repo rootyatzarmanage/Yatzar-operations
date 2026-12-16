@@ -2,6 +2,7 @@ from datetime import date
 import ipaddress
 import re
 from typing import Literal
+from uuid import UUID
 
 from geopy.point import Point
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -205,3 +206,112 @@ class AttendanceHolidayRequest(BaseModel):
         if not cleaned:
             raise ValueError("Holiday name is required.")
         return cleaned
+
+
+class EmployeeCheckInRequest(BaseModel):
+    location_id: UUID | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    note: str | None = Field(default=None, max_length=500)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("note")
+    @classmethod
+    def clean_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+    @model_validator(mode="after")
+    def validate_coords(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Provide both latitude and longitude together.")
+        if self.latitude is not None and self.longitude is not None:
+            try:
+                point = Point(latitude=self.latitude, longitude=self.longitude)
+            except ValueError as exc:
+                raise ValueError("Invalid GPS coordinates.") from exc
+            self.latitude = round(float(point.latitude), 6)
+            self.longitude = round(float(point.longitude), 6)
+        return self
+
+
+class EmployeeCheckOutRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=500)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("note")
+    @classmethod
+    def clean_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
+class EmployeeAttendanceRequestCreate(BaseModel):
+    request_type: Literal["duty", "leave", "reg"]
+    request_date: date
+    slot: Literal["full", "morning", "afternoon"] = "full"
+    leave_key: Literal["casual", "sick", "priv"] | None = None
+    location_id: UUID | None = None
+    site_name: str | None = Field(default=None, max_length=150)
+    check_in_time: str | None = None
+    check_out_time: str | None = None
+    reason: str | None = Field(default=None, max_length=500)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("site_name", "reason")
+    @classmethod
+    def clean_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+    @model_validator(mode="after")
+    def validate_by_type(self):
+        if self.request_type == "leave":
+            if self.leave_key is None:
+                raise ValueError("Select a leave type.")
+        elif self.request_type == "duty":
+            if self.location_id is None and not self.site_name:
+                raise ValueError("Select or enter a site for On Duty.")
+        elif self.request_type == "reg":
+            self.slot = "full"
+            if not self.check_in_time or not self.check_out_time:
+                raise ValueError("Both check-in and check-out times are required for regularization.")
+            in_m = parse_hhmm(self.check_in_time)
+            out_m = parse_hhmm(self.check_out_time)
+            if out_m <= in_m:
+                raise ValueError("Check-out time must be after check-in time.")
+            if out_m - in_m < 30:
+                raise ValueError("Regularized duration must be at least 30 minutes.")
+        return self
+
+
+class ApprovalDecisionRequest(BaseModel):
+    decision: Literal["approved", "rejected"]
+    review_note: str | None = Field(default=None, max_length=500)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("review_note")
+    @classmethod
+    def clean_review_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
+class BulkApprovalDecisionRequest(BaseModel):
+    request_ids: list[UUID] = Field(min_length=1, max_length=100)
+    decision: Literal["approved", "rejected"]
+    review_note: str | None = Field(default=None, max_length=500)
+
+    model_config = ConfigDict(extra="forbid")

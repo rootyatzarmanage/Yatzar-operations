@@ -1,0 +1,964 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  MapPin,
+  Plus,
+} from "lucide-react";
+import {
+  employeeCheckIn,
+  employeeCheckOut,
+  getAdminEmployeeSummary,
+  getEmployeeAttendanceSummary,
+  listAttendanceEmployees,
+  type AttendanceDaySummary,
+  type AttendanceEmployeeOption,
+  type AttendanceSlot,
+  type AttendanceWeeklySummary,
+  type EmployeeAttendanceLocation,
+} from "@/api/attendance";
+import CheckInModal from "@/components/attendance/CheckInModal";
+import NewRequestModal from "@/components/attendance/NewRequestModal";
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
+
+type Props = {
+  mode: "admin" | "employee";
+  locations?: EmployeeAttendanceLocation[];
+  onPendingCountChange?: (count: number) => void;
+};
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+function formatRangeDate(isoDate: string): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  if (!y || !m || !d) return isoDate;
+  return `${String(d).padStart(2, "0")}-${MONTHS[m - 1]}-${y}`;
+}
+
+function formatHM(minutes: number): string {
+  const safe = Math.max(0, Math.round(minutes));
+  return `${String(Math.floor(safe / 60)).padStart(2, "0")}:${String(safe % 60).padStart(2, "0")}`;
+}
+
+function formatClock(minutes: number): string {
+  const m = ((minutes % 1440) + 1440) % 1440;
+  const h24 = Math.floor(m / 60);
+  const mm = m % 60;
+  const suffix = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 || 12;
+  return `${h12}:${String(mm).padStart(2, "0")} ${suffix}`;
+}
+
+function formatElapsed(checkInIso: string, nowMs: number): string {
+  const startMs = new Date(checkInIso).getTime();
+  const totalSec = Math.max(0, Math.floor((nowMs - startMs) / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function formatDays(n: number): string {
+  const rounded = Math.round(n * 10) / 10;
+  return `${rounded} ${rounded === 1 ? "Day" : "Days"}`;
+}
+
+function shiftDateIso(isoDate: string, deltaDays: number): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + deltaDays);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+}
+
+function pctOnScale(minute: number, startM: number, endM: number): number {
+  const span = Math.max(60, endM > startM ? endM - startM : 1440 - startM + endM);
+  const offset = minute >= startM ? minute - startM : 1440 - startM + minute;
+  return Math.max(0, Math.min(100, (offset / span) * 100));
+}
+
+function slotClasses(status: AttendanceSlot["status"], pending: boolean): string {
+  const map: Record<AttendanceSlot["status"], string> = {
+    present: "bg-success-100 text-success-700 dark:bg-success-500/15 dark:text-success-300",
+    duty: "bg-[#ebe7fd] text-[#6b4de0] dark:bg-[#271f4d] dark:text-[#a78bfa]",
+    leave: "bg-[#fdeed2] text-[#b86a00] dark:bg-[#38290b] dark:text-[#fbbf24]",
+    absent: "bg-error-100 text-error-700 dark:bg-error-500/15 dark:text-error-300",
+    weekend: "bg-[#fbf3d6] text-[#8a6d00] dark:bg-[#2b2712] dark:text-[#e5c75a]",
+    holiday: "bg-[#fbf3d6] text-[#8a6d00] dark:bg-[#2b2712] dark:text-[#e5c75a]",
+    none: "bg-transparent text-gray-400 dark:text-gray-500",
+  };
+  const stripe = pending
+    ? " outline-1 outline-dashed outline-current -outline-offset-2"
+    : "";
+  return `${map[status]}${stripe}`;
+}
+
+function slotLabelText(slot: AttendanceSlot): string {
+  const base =
+    slot.status === "present"
+      ? "Present"
+      : slot.status === "duty"
+        ? `On Duty${slot.label ? ` · ${slot.label}` : ""}`
+        : slot.status === "leave"
+          ? slot.label || "Leave"
+          : slot.status === "absent"
+            ? "Absent"
+            : slot.status === "weekend"
+              ? "Weekend"
+              : slot.status === "holiday"
+                ? slot.label || "Holiday"
+                : "";
+  return slot.pending && base ? `${base} · pending` : base;
+}
+
+export default function AttendanceSummaryPanel({
+  mode,
+  locations = [],
+  onPendingCountChange,
+}: Props) {
+  const [employees, setEmployees] = useState<AttendanceEmployeeOption[]>([]);
+  const [selectedEmpId, setSelectedEmpId] = useState<string>("");
+  const [weekStart, setWeekStart] = useState<string | undefined>(undefined);
+  const [summary, setSummary] = useState<AttendanceWeeklySummary | null>(null);
+  const [daysMode, setDaysMode] = useState(true);
+  const [note, setNote] = useState("");
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [loading, setLoading] = useState(true);
+  const [checkingIn, setCheckingIn] = useState(false);
+  const [checkingOut, setCheckingOut] = useState(false);
+  const [showCheckInModal, setShowCheckInModal] = useState(false);
+  const [requestModal, setRequestModal] = useState<{
+    date: string;
+    type: "duty" | "leave" | "reg";
+  } | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  useAutoDismissMessage(notice, setNotice);
+
+  const fetchSummary = useCallback(
+    async (empId: string, wk?: string) => {
+      if (mode === "admin") {
+        if (!empId) return;
+        const data = await getAdminEmployeeSummary(empId, wk);
+        setSummary(data);
+        onPendingCountChange?.(data.pending_approvals_count);
+      } else {
+        const data = await getEmployeeAttendanceSummary(wk);
+        setSummary(data);
+      }
+    },
+    [mode, onPendingCountChange],
+  );
+
+  useEffect(() => {
+    let active = true;
+    const init = async () => {
+      try {
+        if (mode === "admin") {
+          const list = await listAttendanceEmployees();
+          if (!active) return;
+          setEmployees(list);
+          if (list.length > 0) {
+            const firstId = list[0].id;
+            setSelectedEmpId(firstId);
+            const data = await getAdminEmployeeSummary(firstId);
+            if (!active) return;
+            setSummary(data);
+            onPendingCountChange?.(data.pending_approvals_count);
+          } else {
+            setSummary(null);
+          }
+        } else {
+          const data = await getEmployeeAttendanceSummary();
+          if (!active) return;
+          setSummary(data);
+        }
+        setError("");
+      } catch (reason) {
+        if (!active) return;
+        setError(
+          reason instanceof Error
+            ? reason.message
+            : "Unable to load attendance summary.",
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void init();
+    return () => {
+      active = false;
+    };
+  }, [mode, onPendingCountChange]);
+
+  // Live timer for active check-in
+  useEffect(() => {
+    if (!summary?.live_checkin) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [summary?.live_checkin]);
+
+  const reloadCurrent = async (wk = weekStart) => {
+    setError("");
+    try {
+      await fetchSummary(selectedEmpId, wk);
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "Unable to refresh attendance.",
+      );
+    }
+  };
+
+  const handleEmployeeChange = async (empId: string) => {
+    setSelectedEmpId(empId);
+    setLoading(true);
+    setError("");
+    try {
+      await fetchSummary(empId, weekStart);
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "Unable to load employee attendance.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleStepWeek = async (deltaDays: number) => {
+    if (!summary) return;
+    const nextStart = shiftDateIso(summary.week_start, deltaDays);
+    setWeekStart(nextStart);
+    setError("");
+    try {
+      await fetchSummary(selectedEmpId, nextStart);
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "Unable to load week summary.",
+      );
+    }
+  };
+
+  const handleThisWeek = async () => {
+    setWeekStart(undefined);
+    setError("");
+    try {
+      await fetchSummary(selectedEmpId, undefined);
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "Unable to load current week.",
+      );
+    }
+  };
+
+  const handleConfirmCheckIn = async (payload: {
+    location_id: string | null;
+    latitude: number | null;
+    longitude: number | null;
+  }) => {
+    setCheckingIn(true);
+    try {
+      const updated = await employeeCheckIn({
+        ...payload,
+        note: note.trim() || null,
+      });
+      setSummary(updated);
+      setWeekStart(updated.week_start);
+      setNote("");
+      setShowCheckInModal(false);
+      setNotice(
+        updated.live_checkin?.is_flagged
+          ? "Checked in. Outside boundary — sent for approval."
+          : `Checked in at ${updated.live_checkin?.check_in_display ?? ""} · ${updated.live_checkin?.place_name ?? ""}`,
+      );
+    } finally {
+      setCheckingIn(false);
+    }
+  };
+
+  const handleCheckOut = async () => {
+    setCheckingOut(true);
+    setError("");
+    try {
+      const updated = await employeeCheckOut({ note: note.trim() || null });
+      setSummary(updated);
+      setNote("");
+      const todayRow = updated.days.find((d) => d.is_today);
+      setNotice(
+        todayRow && todayRow.worked_minutes >= updated.shift.full_day_minutes
+          ? "Checked out. Full day recorded."
+          : `Checked out after ${todayRow?.worked_display ?? "00:00"} h.`,
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to check out.");
+    } finally {
+      setCheckingOut(false);
+    }
+  };
+
+  const liveElapsedMinutes = summary?.live_checkin
+    ? Math.max(
+        0,
+        Math.floor(
+          (nowMs - new Date(summary.live_checkin.check_in_at).getTime()) / 60000,
+        ),
+      )
+    : null;
+
+  const liveNowMinute =
+    summary?.live_checkin && liveElapsedMinutes !== null
+      ? (summary.live_checkin.check_in_minutes + liveElapsedMinutes) % 1440
+      : (summary?.now_minutes ?? 540);
+
+  if (loading) {
+    return (
+      <p className="py-8 text-sm text-gray-500 dark:text-gray-400">
+        Loading attendance summary…
+      </p>
+    );
+  }
+
+  if (mode === "admin" && employees.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-gray-300 p-8 text-center text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">
+        No active employees found. Add employees in Teams to view their attendance summary.
+      </div>
+    );
+  }
+
+  const shift = summary?.shift;
+  const startM = shift?.start_minutes ?? 540;
+  const endM = shift?.end_minutes ?? 1080;
+  const spanM = Math.max(60, endM > startM ? endM - startM : 1440 - startM + endM);
+  const splitPct = shift
+    ? pctOnScale(shift.morning_end_minutes, startM, endM)
+    : 50;
+
+  const scaleTicks = shift
+    ? [
+        { pct: 0, label: formatClock(startM) },
+        { pct: 25, label: formatClock(startM + Math.round(spanM * 0.25)) },
+        { pct: splitPct, label: formatClock(shift.morning_end_minutes) },
+        { pct: 75, label: formatClock(startM + Math.round(spanM * 0.75)) },
+        { pct: 100, label: formatClock(endM) },
+      ]
+    : [];
+
+  const liveTodayRow = summary?.days.find((d) => d.is_live);
+  const extraLiveMinutes =
+    liveTodayRow && liveElapsedMinutes !== null
+      ? Math.max(0, liveElapsedMinutes - liveTodayRow.worked_minutes)
+      : 0;
+  const totals = summary?.totals;
+  const totalWorkedWithLive = (totals?.worked_minutes ?? 0) + extraLiveMinutes;
+  const deviationWithLive = (totals?.deviation_minutes ?? 0) + extraLiveMinutes;
+
+  return (
+    <div className="space-y-4">
+      {error && (
+        <p
+          role="alert"
+          className="rounded-lg border border-error-200 bg-error-50 px-4 py-3 text-sm text-error-700 dark:border-error-500/30 dark:bg-error-500/10 dark:text-error-300"
+        >
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p
+          role="status"
+          className="rounded-lg border border-success-200 bg-success-50 px-4 py-3 text-sm text-success-700 dark:border-success-500/30 dark:bg-success-500/10 dark:text-success-300"
+        >
+          {notice}
+        </p>
+      )}
+
+      {/* Super Admin employee selector */}
+      {mode === "admin" && (
+        <div className="flex flex-wrap items-center gap-3">
+          <label
+            htmlFor="admin-emp-summary-select"
+            className="text-sm font-semibold text-gray-700 dark:text-gray-200"
+          >
+            View attendance of
+          </label>
+          <select
+            id="admin-emp-summary-select"
+            value={selectedEmpId}
+            onChange={(event) => void handleEmployeeChange(event.target.value)}
+            className="h-10 min-w-[220px] rounded-lg border border-gray-200 bg-transparent px-3 text-sm font-medium text-gray-800 outline-none focus:border-brand-400 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+          >
+            {employees.map((emp) => (
+              <option key={emp.id} value={emp.id}>
+                {emp.employee_name} ({emp.employee_code})
+              </option>
+            ))}
+          </select>
+          {summary && (
+            <span className="inline-flex items-center rounded-full bg-[#fdeed2] px-3 py-1 text-xs font-semibold text-[#b86a00] dark:bg-[#38290b] dark:text-[#fbbf24]">
+              Read only · {summary.employee_name}
+              {summary.work_location ? ` · ${summary.work_location}` : ""}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Employee check-in / check-out bar */}
+      {mode === "employee" && summary && shift && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-gray-200 bg-gray-50/70 p-4 dark:border-gray-800 dark:bg-white/[0.02]">
+          <div className="whitespace-nowrap text-sm font-bold text-gray-800 dark:text-white/90">
+            {shift.office_name}{" "}
+            <span className="font-medium text-gray-500 dark:text-gray-400">
+              [ {shift.start_display} – {shift.end_display} ]
+            </span>
+          </div>
+          <input
+            type="text"
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            placeholder={
+              summary.live_checkin
+                ? "Add notes for check-out"
+                : "Add notes for check-in"
+            }
+            aria-label="Attendance punch note"
+            className="h-10 min-w-[200px] flex-1 rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none focus:border-brand-400 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+          />
+          <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+            <MapPin size={15} className="shrink-0 text-brand-500" />
+            <span>
+              {summary.live_checkin
+                ? `${summary.live_checkin.place_name}${summary.live_checkin.is_flagged ? " (Flagged for approval)" : ""}`
+                : "Location and office network are verified when you check in"}
+            </span>
+          </div>
+          {summary.live_checkin ? (
+            <button
+              type="button"
+              disabled={checkingOut}
+              onClick={() => void handleCheckOut()}
+              className="inline-flex h-11 min-w-[176px] items-center justify-center gap-2 rounded-xl bg-gray-900 px-4 text-sm font-semibold text-white hover:bg-gray-800 disabled:opacity-60 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-100"
+            >
+              <Clock size={16} />
+              Check-out {formatElapsed(summary.live_checkin.check_in_at, nowMs)}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowCheckInModal(true)}
+              className="inline-flex h-11 min-w-[160px] items-center justify-center gap-2 rounded-xl bg-brand-500 px-5 text-sm font-semibold text-white hover:bg-brand-600"
+            >
+              <Clock size={16} />
+              Check-in
+            </button>
+          )}
+        </div>
+      )}
+
+      {summary && shift && totals && (
+        <>
+          {/* Week switcher & New request */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleStepWeek(-7)}
+                aria-label="Previous week"
+                className="grid size-8 place-items-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <span className="text-sm font-semibold text-gray-800 dark:text-white/90">
+                {formatRangeDate(summary.week_start)} –{" "}
+                {formatRangeDate(summary.week_end)}
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleStepWeek(7)}
+                aria-label="Next week"
+                className="grid size-8 place-items-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
+              >
+                <ChevronRight size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleThisWeek()}
+                className="h-8 rounded-lg border border-gray-200 px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/5"
+              >
+                This week
+              </button>
+            </div>
+
+            {mode === "employee" && (
+              <button
+                type="button"
+                onClick={() =>
+                  setRequestModal({ date: summary.today, type: "duty" })
+                }
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white hover:bg-brand-600"
+              >
+                <Plus size={16} />
+                New request
+              </button>
+            )}
+          </div>
+
+          {/* Absent alert */}
+          {summary.alert && (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-error-200 bg-error-50 px-4 py-2.5 text-sm text-gray-800 dark:border-error-500/30 dark:bg-error-500/10 dark:text-gray-100">
+              <AlertTriangle size={17} className="shrink-0 text-error-600" />
+              <div className="flex-1">{summary.alert.message}</div>
+              {mode === "employee" && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRequestModal({
+                      date: summary.alert!.attendance_date,
+                      type: "reg",
+                    })
+                  }
+                  className="h-8 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-800 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                >
+                  Regularize
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Legend key */}
+          <div className="rounded-xl border border-gray-200 bg-gray-50/70 px-4 py-3 text-xs text-gray-600 dark:border-gray-800 dark:bg-white/[0.02] dark:text-gray-300">
+            <div>
+              <b className="text-gray-800 dark:text-white/90">How to read your week:</b>{" "}
+              the green bar shows checked-in hours. The coloured blocks below show morning (
+              {formatClock(shift.morning_start_minutes)} –{" "}
+              {formatClock(shift.morning_end_minutes)}) and afternoon (
+              {formatClock(shift.afternoon_start_minutes)} –{" "}
+              {formatClock(shift.afternoon_end_minutes)}).
+            </div>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-gray-500 dark:text-gray-400">
+              <span className="inline-flex items-center gap-1.5">
+                <i className="inline-block h-2.5 w-3.5 rounded-xs bg-success-500" />
+                Checked in
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <i className="inline-block h-2.5 w-3.5 rounded-xs border border-success-500 bg-success-100 dark:bg-success-500/20" />
+                Present
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <i className="inline-block h-2.5 w-3.5 rounded-xs border border-[#6b4de0] bg-[#ebe7fd] dark:bg-[#271f4d]" />
+                On Duty
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <i className="inline-block h-2.5 w-3.5 rounded-xs border border-[#b86a00] bg-[#fdeed2] dark:bg-[#38290b]" />
+                Leave
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <i className="inline-block h-2.5 w-3.5 rounded-xs border border-error-500 bg-error-100 dark:bg-error-500/20" />
+                Absent
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <i className="inline-block h-2.5 w-3.5 rounded-xs border border-[#8a6d00] bg-[#fbf3d6] dark:bg-[#2b2712]" />
+                Holiday / weekend
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <i className="inline-block h-2.5 w-3.5 rounded-xs border border-dashed border-gray-400 bg-gray-100 dark:bg-gray-800" />
+                Waiting for approval
+              </span>
+            </div>
+          </div>
+
+          {/* Timeline scale */}
+          <div className="hidden grid-cols-[72px_118px_minmax(0,1fr)_118px_124px] gap-3 px-3 text-[11px] text-gray-400 md:grid">
+            <span />
+            <span />
+            <div className="relative h-4">
+              {scaleTicks.map((tick, idx) => (
+                <span
+                  key={`${tick.label}-${idx}`}
+                  style={{ left: `${tick.pct}%` }}
+                  className={`absolute top-0 whitespace-nowrap ${
+                    idx === 0
+                      ? ""
+                      : idx === scaleTicks.length - 1
+                        ? "-translate-x-full"
+                        : "-translate-x-1/2"
+                  }`}
+                >
+                  {tick.label}
+                </span>
+              ))}
+            </div>
+            <span />
+            <span />
+          </div>
+
+          {/* 7-day rows */}
+          <div className="space-y-2">
+            {summary.days.map((day: AttendanceDaySummary) => {
+              const sameFullBlock =
+                day.morning.status === day.afternoon.status &&
+                day.morning.label === day.afternoon.label &&
+                day.morning.pending === day.afternoon.pending &&
+                (day.morning.status === "weekend" || day.morning.status === "holiday");
+
+              const dayWorked =
+                day.is_live && liveElapsedMinutes !== null
+                  ? liveElapsedMinutes
+                  : day.worked_minutes;
+
+              const barStartPct =
+                day.in_minutes !== null
+                  ? pctOnScale(day.in_minutes, startM, endM)
+                  : 0;
+              const barEndMin = day.is_live ? liveNowMinute : day.out_minutes;
+              const barEndPct =
+                barEndMin !== null
+                  ? Math.max(barStartPct + 2, pctOnScale(barEndMin, startM, endM))
+                  : barStartPct;
+
+              return (
+                <div
+                  key={day.attendance_date}
+                  className={`grid grid-cols-1 gap-3 rounded-2xl border p-3 md:grid-cols-[72px_118px_minmax(0,1fr)_118px_124px] md:items-center ${
+                    day.is_today
+                      ? "border-brand-500 ring-1 ring-brand-500/40"
+                      : "border-gray-200 dark:border-gray-800"
+                  }`}
+                >
+                  {/* Day column */}
+                  <div className="flex items-center justify-between md:flex-col md:items-start">
+                    <div>
+                      <div className="text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        {day.day_name}
+                      </div>
+                      <div className="text-lg font-bold text-gray-800 dark:text-white/90">
+                        {day.day_number}
+                      </div>
+                    </div>
+                    {day.is_today && (
+                      <span className="rounded-md bg-brand-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        Today
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Check-in time */}
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-gray-800 dark:text-white/90">
+                      {day.in_display ?? "—"}
+                    </div>
+                    {day.in_status_text && (
+                      <div
+                        className={`text-xs ${
+                          day.is_late
+                            ? "font-medium text-[#b86a00] dark:text-[#fbbf24]"
+                            : "text-gray-500 dark:text-gray-400"
+                        }`}
+                      >
+                        {day.in_status_text}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Timeline track */}
+                  <div className="min-w-0">
+                    <div className="relative h-12 overflow-hidden rounded-xl border border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-900">
+                      {/* Quarter & split vertical guide lines */}
+                      <div
+                        className="pointer-events-none absolute inset-y-0 w-px bg-gray-200 dark:bg-gray-800"
+                        style={{ left: "25%" }}
+                      />
+                      <div
+                        className="pointer-events-none absolute inset-y-0 w-px bg-gray-200 dark:bg-gray-800"
+                        style={{ left: "75%" }}
+                      />
+
+                      {sameFullBlock ? (
+                        <div
+                          title={slotLabelText(day.morning)}
+                          className={`absolute inset-1 flex items-center justify-center rounded-lg px-2 text-xs font-semibold ${slotClasses(
+                            day.morning.status,
+                            day.morning.pending,
+                          )}`}
+                        >
+                          <span className="truncate">{slotLabelText(day.morning)}</span>
+                        </div>
+                      ) : (
+                        <>
+                          <div
+                            title={slotLabelText(day.morning)}
+                            style={{ left: "2px", width: `calc(${splitPct}% - 3px)` }}
+                            className={`absolute bottom-1 top-6 flex items-center rounded-md px-2 text-[11px] font-semibold ${slotClasses(
+                              day.morning.status,
+                              day.morning.pending,
+                            )}`}
+                          >
+                            <span className="truncate">{slotLabelText(day.morning)}</span>
+                          </div>
+                          <div
+                            title={slotLabelText(day.afternoon)}
+                            style={{
+                              left: `calc(${splitPct}% + 1px)`,
+                              right: "2px",
+                            }}
+                            className={`absolute bottom-1 top-6 flex items-center rounded-md px-2 text-[11px] font-semibold ${slotClasses(
+                              day.afternoon.status,
+                              day.afternoon.pending,
+                            )}`}
+                          >
+                            <span className="truncate">{slotLabelText(day.afternoon)}</span>
+                          </div>
+                        </>
+                      )}
+
+                      {day.in_minutes !== null && (day.is_live || day.out_minutes !== null) && (
+                        <div
+                          title={`Checked in ${day.in_display} to ${day.is_live ? "now" : day.out_display}`}
+                          style={{
+                            left: `${barStartPct}%`,
+                            width: `${Math.max(2, barEndPct - barStartPct)}%`,
+                          }}
+                          className="absolute top-1 flex h-4.5 items-center overflow-hidden rounded-md bg-success-600 px-2 text-[10px] font-bold text-white"
+                        >
+                          <span className="truncate">
+                            {day.in_display} to {day.is_live ? "now" : day.out_display}
+                          </span>
+                        </div>
+                      )}
+
+                      {day.is_live && (
+                        <div
+                          style={{ left: `${pctOnScale(liveNowMinute, startM, endM)}%` }}
+                          className="pointer-events-none absolute inset-y-0 w-0.5 bg-brand-500"
+                        />
+                      )}
+                    </div>
+                    <p className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
+                      {day.caption}
+                    </p>
+                  </div>
+
+                  {/* Check-out time */}
+                  <div className="md:text-right">
+                    <div className="text-sm font-semibold text-gray-800 dark:text-white/90">
+                      {day.out_display ?? "—"}
+                    </div>
+                    {day.out_status_text && (
+                      <div
+                        className={`text-xs ${
+                          day.is_early || day.out_status_text === "Missed check-out"
+                            ? "font-medium text-[#b86a00] dark:text-[#fbbf24]"
+                            : "text-gray-500 dark:text-gray-400"
+                        }`}
+                      >
+                        {day.out_status_text}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Hours worked & badges */}
+                  <div className="flex items-center justify-between gap-2 md:justify-end">
+                    <div className="md:text-right">
+                      <div className="text-sm font-bold text-gray-800 dark:text-white/90">
+                        {formatHM(dayWorked)}
+                      </div>
+                      <div className="text-[11px] text-gray-500 dark:text-gray-400">
+                        Hrs worked
+                      </div>
+                      {day.reg_pending && (
+                        <span className="mt-0.5 inline-block rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
+                          Reg. pending
+                        </span>
+                      )}
+                      {day.is_flagged && !day.reg_pending && (
+                        <span className="mt-0.5 inline-block rounded-full bg-error-50 px-2 py-0.5 text-[10px] font-semibold text-error-700 dark:bg-error-500/15 dark:text-error-300">
+                          Flagged
+                        </span>
+                      )}
+                    </div>
+                    {mode === "employee" && day.can_request && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRequestModal({
+                            date: day.attendance_date,
+                            type: "duty",
+                          })
+                        }
+                        title={`Request for ${day.attendance_date}`}
+                        aria-label={`Request for ${day.attendance_date}`}
+                        className="grid size-7 shrink-0 place-items-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
+                      >
+                        <Plus size={14} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Weekly summary footer (Days / Hours) */}
+          <div className="flex flex-wrap items-stretch overflow-hidden rounded-2xl border border-gray-200 dark:border-gray-800">
+            {daysMode ? (
+              <>
+                <SummaryStat
+                  border="border-[#b86a00]"
+                  label="Payable days"
+                  value={formatDays(totals.payable_days)}
+                />
+                <SummaryStat
+                  border="border-success-500"
+                  label="Present"
+                  value={formatDays(totals.present_days)}
+                />
+                <SummaryStat
+                  border="border-[#6b4de0]"
+                  label="On Duty"
+                  value={formatDays(totals.duty_days)}
+                />
+                <SummaryStat
+                  border="border-[#b86a00]"
+                  label="Leave"
+                  value={formatDays(totals.leave_days)}
+                />
+                <SummaryStat
+                  border="border-brand-500"
+                  label="Holidays"
+                  value={formatDays(totals.holiday_days)}
+                />
+                <SummaryStat
+                  border="border-[#8a6d00]"
+                  label="Weekend"
+                  value={formatDays(totals.weekend_days)}
+                />
+                <SummaryStat
+                  border="border-gray-400"
+                  label="Pending"
+                  value={formatDays(totals.pending_days)}
+                />
+              </>
+            ) : (
+              <>
+                <SummaryStat
+                  border="border-success-500"
+                  label="Worked"
+                  value={`${formatHM(totalWorkedWithLive)} h`}
+                />
+                <SummaryStat
+                  border="border-[#6b4de0]"
+                  label="On Duty credit"
+                  value={`${formatHM(totals.on_duty_credit_minutes)} h`}
+                />
+                <SummaryStat
+                  border="border-brand-500"
+                  label="Expected so far"
+                  value={`${formatHM(totals.expected_minutes)} h`}
+                />
+                <SummaryStat
+                  border={
+                    deviationWithLive < 0 ? "border-error-500" : "border-success-500"
+                  }
+                  label="Deviation"
+                  value={`${deviationWithLive < 0 ? "−" : "+"}${formatHM(
+                    Math.abs(deviationWithLive),
+                  )} h`}
+                />
+              </>
+            )}
+
+            <div className="ml-auto flex items-center px-4 py-3">
+              <div
+                className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 dark:border-gray-700 dark:bg-gray-900"
+                role="group"
+                aria-label="Summary unit"
+              >
+                <button
+                  type="button"
+                  aria-pressed={daysMode}
+                  onClick={() => setDaysMode(true)}
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                    daysMode
+                      ? "bg-white text-gray-900 shadow-xs dark:bg-gray-800 dark:text-white"
+                      : "text-gray-500 hover:text-gray-700 dark:text-gray-400"
+                  }`}
+                >
+                  Days
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!daysMode}
+                  onClick={() => setDaysMode(false)}
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                    !daysMode
+                      ? "bg-white text-gray-900 shadow-xs dark:bg-gray-800 dark:text-white"
+                      : "text-gray-500 hover:text-gray-700 dark:text-gray-400"
+                  }`}
+                >
+                  Hours
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {showCheckInModal && summary && (
+        <CheckInModal
+          locations={locations}
+          preferredWorkLocation={summary.work_location}
+          note={note}
+          submitting={checkingIn}
+          onClose={() => setShowCheckInModal(false)}
+          onConfirm={handleConfirmCheckIn}
+        />
+      )}
+
+      {requestModal && summary && (
+        <NewRequestModal
+          initialDate={requestModal.date}
+          initialType={requestModal.type}
+          shift={summary.shift}
+          locations={locations}
+          onClose={() => setRequestModal(null)}
+          onSubmitted={async () => {
+            await reloadCurrent();
+            setNotice("Request sent for approval.");
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function SummaryStat({
+  border,
+  label,
+  value,
+}: {
+  border: string;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className={`my-2.5 ml-3 border-l-[3px] ${border} px-3 py-1 min-w-[104px]`}>
+      <div className="text-xs font-semibold text-gray-800 dark:text-white/90">
+        {label}
+      </div>
+      <div className="text-xs text-gray-500 dark:text-gray-400">{value}</div>
+    </div>
+  );
+}

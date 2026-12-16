@@ -1,42 +1,61 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import ipaddress
 import json
 import urllib.request
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import Request
 from geopy.distance import geodesic
 from geopy.exc import GeocoderServiceError, GeocoderTimedOut
 from geopy.geocoders import Nominatim
 from geopy.point import Point
-from sqlalchemy import extract, func, select
+from sqlalchemy import extract, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
+from yo.core.config import settings
 from yo.core.exceptions import AppException, ConflictException, NotFoundException
 from yo.models.attendance import (
     AttendanceHoliday,
     AttendanceLocation,
+    AttendanceRecord,
+    AttendanceRequest,
     MonthlyLeavePolicy,
     OfficeShiftPolicy,
     YearlyLeavePolicy,
 )
+from yo.models.employee import Employee
 from yo.schemas.requests.attendance import (
     AttendanceHolidayRequest,
     AttendanceLocationRequest,
     AttendanceVerifyRequest,
+    EmployeeAttendanceRequestCreate,
+    EmployeeCheckInRequest,
+    EmployeeCheckOutRequest,
     MonthlyLeavePolicyRequest,
     OfficeShiftPolicyUpdateRequest,
     YearlyLeavePolicyRequest,
     parse_hhmm,
 )
 from yo.schemas.responses.attendance import (
+    AttendanceAlertResponse,
+    AttendanceApprovalListResponse,
+    AttendanceDaySummaryResponse,
+    AttendanceEmployeeOptionResponse,
     AttendanceHolidayResponse,
+    AttendanceLiveCheckinResponse,
     AttendanceLocationResponse,
+    AttendanceRequestItemResponse,
+    AttendanceShiftScaleResponse,
+    AttendanceSlotResponse,
     AttendanceVerifyResponse,
+    AttendanceWeeklySummaryResponse,
+    AttendanceWeekTotalsResponse,
     GeocodeResultResponse,
+    LeaveUsageBucketResponse,
     MonthlyLeavePolicyResponse,
     OfficeShiftPolicyResponse,
     ShiftAndLocationsResponse,
@@ -791,3 +810,1130 @@ class AttendanceService:
         holiday.updated_by = actor_id
         await self.session.flush()
         return {"deleted_id": str(holiday_id)}
+
+    @staticmethod
+    def get_app_tz():
+        try:
+            return ZoneInfo(settings.MAIL_TIMEZONE)
+        except Exception:
+            return timezone(timedelta(hours=5, minutes=30))
+
+    @classmethod
+    def now_local(cls) -> datetime:
+        return datetime.now(cls.get_app_tz())
+
+    @classmethod
+    def dt_to_local_minutes(cls, dt: datetime) -> int:
+        local = dt.astimezone(cls.get_app_tz())
+        return local.hour * 60 + local.minute
+
+    @classmethod
+    def local_date_minutes_to_utc(cls, d: date, minutes: int) -> datetime:
+        tz = cls.get_app_tz()
+        local_dt = datetime(d.year, d.month, d.day, (minutes % 1440) // 60, minutes % 60, tzinfo=tz)
+        return local_dt.astimezone(timezone.utc)
+
+    @staticmethod
+    def _sunday_of_week(anchor: date) -> date:
+        # Python weekday(): Mon=0 .. Sun=6 -> Sunday offset = (weekday + 1) % 7
+        return anchor - timedelta(days=(anchor.weekday() + 1) % 7)
+
+    @staticmethod
+    def _slot_display(slot: str) -> str:
+        return {"full": "Full day", "morning": "Morning", "afternoon": "Afternoon"}.get(slot, slot)
+
+    @staticmethod
+    def _leave_label(key: str) -> str:
+        return {
+            "duty": "On Duty",
+            "casual": "Casual leave",
+            "sick": "Sick leave",
+            "priv": "Privilege leave",
+        }.get(key, key)
+
+    async def _resolve_employee_shift(self, employee: Employee) -> AttendanceShiftScaleResponse:
+        offices = list(
+            await self.session.scalars(
+                select(AttendanceLocation)
+                .where(
+                    AttendanceLocation.location_type == "office",
+                    AttendanceLocation.deleted_at.is_(None),
+                )
+                .order_by(AttendanceLocation.name.asc())
+            )
+        )
+        matched_office: AttendanceLocation | None = None
+        work_loc = (employee.work_location or "").strip().lower()
+        if work_loc and offices:
+            matched_office = (
+                next((o for o in offices if o.name.strip().lower() == work_loc), None)
+                or next((o for o in offices if o.name.strip().lower().startswith(work_loc)), None)
+                or next((o for o in offices if work_loc in o.name.strip().lower()), None)
+            )
+        if matched_office is None and offices:
+            matched_office = offices[0]
+
+        policy: OfficeShiftPolicy | None = None
+        if matched_office is not None:
+            policy = await self.session.scalar(
+                select(OfficeShiftPolicy).where(
+                    OfficeShiftPolicy.location_id == matched_office.id,
+                    OfficeShiftPolicy.deleted_at.is_(None),
+                )
+            )
+
+        start_m = policy.start_minutes if policy else DEFAULT_START_MINUTES
+        end_m = policy.end_minutes if policy else DEFAULT_END_MINUTES
+        ms_m = policy.morning_start_minutes if policy else DEFAULT_MORNING_START_MINUTES
+        me_m = policy.morning_end_minutes if policy else DEFAULT_MORNING_END_MINUTES
+        as_m = policy.afternoon_start_minutes if policy else DEFAULT_AFTERNOON_START_MINUTES
+        ae_m = policy.afternoon_end_minutes if policy else DEFAULT_AFTERNOON_END_MINUTES
+        half_m = policy.half_day_minutes if policy else DEFAULT_HALF_DAY_MINUTES
+        full_m = policy.full_day_minutes if policy else DEFAULT_FULL_DAY_MINUTES
+        grace_m = policy.late_grace_minutes if policy else DEFAULT_LATE_GRACE_MINUTES
+        cutoff_m = policy.auto_absent_minutes if policy else DEFAULT_AUTO_ABSENT_MINUTES
+
+        return AttendanceShiftScaleResponse(
+            office_name=matched_office.name if matched_office else "General",
+            start_minutes=start_m,
+            end_minutes=end_m,
+            start_display=format_clock(start_m),
+            end_display=format_clock(end_m),
+            morning_start_minutes=ms_m,
+            morning_end_minutes=me_m,
+            afternoon_start_minutes=as_m,
+            afternoon_end_minutes=ae_m,
+            half_day_minutes=half_m,
+            full_day_minutes=full_m,
+            late_grace_minutes=grace_m,
+            auto_absent_minutes=cutoff_m,
+        )
+
+    @staticmethod
+    def classify_punch_slots(
+        in_minutes: int | None,
+        worked_minutes: int,
+        shift: AttendanceShiftScaleResponse,
+        current_morning: tuple[str, str | None, bool],
+        current_afternoon: tuple[str, str | None, bool],
+        is_flagged: bool = False,
+    ) -> tuple[tuple[str, str | None, bool], tuple[str, str | None, bool]]:
+        def is_protected(slot_state: tuple[str, str | None, bool]) -> bool:
+            return slot_state[0] in {"duty", "leave"} and not slot_state[2]
+
+        morning = current_morning
+        afternoon = current_afternoon
+
+        if worked_minutes >= shift.full_day_minutes:
+            if not is_protected(morning):
+                morning = ("present", None, is_flagged)
+            if not is_protected(afternoon):
+                afternoon = ("present", None, is_flagged)
+        elif worked_minutes >= shift.half_day_minutes:
+            started_afternoon = in_minutes is not None and in_minutes >= shift.morning_end_minutes
+            if started_afternoon:
+                if not is_protected(morning):
+                    morning = ("absent", None, False)
+                if not is_protected(afternoon):
+                    afternoon = ("present", None, is_flagged)
+            else:
+                if not is_protected(morning):
+                    morning = ("present", None, is_flagged)
+                if not is_protected(afternoon):
+                    afternoon = ("absent", None, False)
+        else:
+            if not is_protected(morning):
+                morning = ("absent", None, False)
+            if not is_protected(afternoon):
+                afternoon = ("absent", None, False)
+
+        return morning, afternoon
+
+    async def list_attendance_employees(self) -> list[AttendanceEmployeeOptionResponse]:
+        rows = await self.session.scalars(
+            select(Employee)
+            .where(Employee.status == 1, Employee.deleted_at.is_(None))
+            .order_by(Employee.employee_name.asc(), Employee.employee_code.asc())
+        )
+        return [
+            AttendanceEmployeeOptionResponse(
+                id=emp.id,
+                employee_code=emp.employee_code,
+                employee_name=emp.employee_name or emp.display_name or emp.employee_code,
+                work_location=emp.work_location,
+                department=emp.department,
+            )
+            for emp in rows
+        ]
+
+    async def get_employee_or_404(self, employee_id: UUID) -> Employee:
+        emp = await self.session.scalar(
+            select(Employee).where(
+                Employee.id == employee_id,
+                Employee.status == 1,
+                Employee.deleted_at.is_(None),
+            )
+        )
+        if emp is None:
+            raise NotFoundException("Employee", str(employee_id))
+        return emp
+
+    async def _get_or_create_record(
+        self,
+        employee_id: UUID,
+        attendance_date: date,
+        actor_id: UUID,
+        for_update: bool = False,
+    ) -> AttendanceRecord:
+        stmt = select(AttendanceRecord).where(
+            AttendanceRecord.employee_id == employee_id,
+            AttendanceRecord.attendance_date == attendance_date,
+            AttendanceRecord.deleted_at.is_(None),
+        )
+        if for_update:
+            stmt = stmt.with_for_update()
+        record = await self.session.scalar(stmt)
+        if record is None:
+            record = AttendanceRecord(
+                employee_id=employee_id,
+                attendance_date=attendance_date,
+                morning_status="none",
+                afternoon_status="none",
+                created_by=actor_id,
+                updated_by=actor_id,
+            )
+            self.session.add(record)
+            await self.session.flush()
+        return record
+
+    async def check_in(
+        self,
+        employee: Employee,
+        payload: EmployeeCheckInRequest,
+        client_ip: str | None,
+        actor_id: UUID,
+    ) -> AttendanceWeeklySummaryResponse:
+        now = self.now_local()
+        today = now.date()
+        now_min = now.hour * 60 + now.minute
+        shift = await self._resolve_employee_shift(employee)
+
+        record = await self._get_or_create_record(employee.id, today, actor_id, for_update=True)
+        if record.check_in_at is not None and record.check_out_at is None:
+            raise ConflictException("You are already checked in for today.")
+        if record.check_in_at is not None and record.check_out_at is not None:
+            raise ConflictException(
+                "Attendance for today is already completed. Submit a Regularization request if you need changes."
+            )
+
+        is_flagged = False
+        flag_reason: str | None = None
+        location_name = "Outside registered areas"
+        distance_meters: float | None = None
+
+        if payload.location_id is not None:
+            location = await self._get_active_location(payload.location_id)
+            if location.location_type == "client":
+                raise AppException(
+                    "Client visits do not support direct geofence check-in; submit an On Duty request.",
+                    400,
+                )
+            location_name = location.name
+            verify_res = await self.verify_location_punch(
+                location.id,
+                AttendanceVerifyRequest(latitude=payload.latitude, longitude=payload.longitude),
+                client_ip=client_ip,
+            )
+            distance_meters = verify_res.distance_meters
+            if not verify_res.is_valid:
+                is_flagged = True
+                parts: list[str] = [f"Punch outside {location.name} verification rule"]
+                if verify_res.distance_meters is not None:
+                    parts.append(f"{verify_res.distance_meters} m (limit {location.radius_meters} m)")
+                elif location.verification_mode in {"both", "either", "gps"}:
+                    parts.append("GPS unavailable")
+                if location.verification_mode in {"both", "either", "ip"}:
+                    parts.append(f"IP {client_ip or 'unknown'} {'matched' if verify_res.ip_matched else 'not matched'}")
+                flag_reason = " · ".join(parts)
+        else:
+            is_flagged = True
+            flag_reason = (
+                f"Punch outside registered areas · IP {client_ip or 'unknown'}"
+            )
+
+        record.location_id = payload.location_id
+        record.location_name = location_name
+        record.check_in_at = now.astimezone(timezone.utc)
+        record.check_in_note = payload.note
+        record.check_in_latitude = payload.latitude
+        record.check_in_longitude = payload.longitude
+        record.check_in_ip = client_ip
+        record.check_in_distance_meters = distance_meters
+        record.is_flagged = is_flagged
+        record.flag_reason = flag_reason
+        record.updated_by = actor_id
+
+        if record.morning_status in {"none", "absent"}:
+            record.morning_status = "present"
+            record.morning_pending = is_flagged
+        if record.afternoon_status in {"none", "absent"}:
+            record.afternoon_status = "present"
+            record.afternoon_pending = is_flagged
+
+        await self.session.flush()
+
+        if is_flagged:
+            slot = "morning" if now_min < shift.afternoon_start_minutes else "afternoon"
+            self.session.add(
+                AttendanceRequest(
+                    employee_id=employee.id,
+                    request_type="flag",
+                    request_date=today,
+                    slot=slot,
+                    leave_key=None,
+                    location_id=payload.location_id,
+                    detail_label=location_name,
+                    reason=payload.note,
+                    detail_summary=flag_reason or "Flagged punch outside boundary",
+                    attendance_record_id=record.id,
+                    status="pending",
+                    created_by=actor_id,
+                    updated_by=actor_id,
+                )
+            )
+            await self.session.flush()
+
+        return await self.get_weekly_summary(employee, today)
+
+    async def check_out(
+        self,
+        employee: Employee,
+        payload: EmployeeCheckOutRequest,
+        actor_id: UUID,
+    ) -> AttendanceWeeklySummaryResponse:
+        now = self.now_local()
+        today = now.date()
+        shift = await self._resolve_employee_shift(employee)
+
+        record = await self.session.scalar(
+            select(AttendanceRecord)
+            .where(
+                AttendanceRecord.employee_id == employee.id,
+                AttendanceRecord.attendance_date == today,
+                AttendanceRecord.deleted_at.is_(None),
+            )
+            .with_for_update()
+        )
+        if record is None or record.check_in_at is None or record.check_out_at is not None:
+            raise AppException("No active check-in found for today.", 400)
+
+        out_utc = now.astimezone(timezone.utc)
+        worked_minutes = max(0, round((out_utc - record.check_in_at).total_seconds() / 60))
+        in_minutes = self.dt_to_local_minutes(record.check_in_at)
+
+        pending_flag = await self.session.scalar(
+            select(AttendanceRequest.id).where(
+                AttendanceRequest.attendance_record_id == record.id,
+                AttendanceRequest.request_type == "flag",
+                AttendanceRequest.status == "pending",
+                AttendanceRequest.deleted_at.is_(None),
+            )
+        )
+        still_flagged = pending_flag is not None
+
+        morning, afternoon = self.classify_punch_slots(
+            in_minutes=in_minutes,
+            worked_minutes=worked_minutes,
+            shift=shift,
+            current_morning=(record.morning_status, record.morning_label, record.morning_pending),
+            current_afternoon=(record.afternoon_status, record.afternoon_label, record.afternoon_pending),
+            is_flagged=still_flagged,
+        )
+
+        record.check_out_at = out_utc
+        record.check_out_note = payload.note
+        record.worked_minutes = worked_minutes
+        record.morning_status, record.morning_label, record.morning_pending = morning
+        record.afternoon_status, record.afternoon_label, record.afternoon_pending = afternoon
+        record.is_flagged = still_flagged
+        record.updated_by = actor_id
+        await self.session.flush()
+
+        return await self.get_weekly_summary(employee, today)
+
+    async def get_employee_leave_usage(
+        self,
+        employee_id: UUID,
+        year: int,
+        month: int,
+    ) -> tuple[
+        LeaveUsageBucketResponse,
+        LeaveUsageBucketResponse,
+        LeaveUsageBucketResponse,
+        LeaveUsageBucketResponse,
+    ]:
+        rows = list(
+            await self.session.scalars(
+                select(AttendanceRequest).where(
+                    AttendanceRequest.employee_id == employee_id,
+                    AttendanceRequest.request_type.in_(["duty", "leave"]),
+                    AttendanceRequest.status.in_(["approved", "pending"]),
+                    AttendanceRequest.request_date >= date(year, 1, 1),
+                    AttendanceRequest.request_date <= date(year, 12, 31),
+                    AttendanceRequest.deleted_at.is_(None),
+                )
+            )
+        )
+        y_used = {"duty": 0.0, "casual": 0.0, "sick": 0.0, "priv": 0.0}
+        y_pend = {"duty": 0.0, "casual": 0.0, "sick": 0.0, "priv": 0.0}
+        m_used = {"duty": 0.0, "casual": 0.0, "sick": 0.0, "priv": 0.0}
+        m_pend = {"duty": 0.0, "casual": 0.0, "sick": 0.0, "priv": 0.0}
+
+        for req in rows:
+            key = req.leave_key
+            if key not in y_used:
+                continue
+            amt = 1.0 if req.slot == "full" else 0.5
+            if req.status == "approved":
+                y_used[key] += amt
+                if req.request_date.month == month:
+                    m_used[key] += amt
+            else:
+                y_pend[key] += amt
+                if req.request_date.month == month:
+                    m_pend[key] += amt
+
+        return (
+            LeaveUsageBucketResponse(**y_used),
+            LeaveUsageBucketResponse(**y_pend),
+            LeaveUsageBucketResponse(**m_used),
+            LeaveUsageBucketResponse(**m_pend),
+        )
+
+    async def create_employee_request(
+        self,
+        employee: Employee,
+        payload: EmployeeAttendanceRequestCreate,
+        actor_id: UUID,
+    ) -> AttendanceRequestItemResponse:
+        now = self.now_local()
+        today = now.date()
+        req_date = payload.request_date
+
+        if employee.date_of_joining and req_date < employee.date_of_joining:
+            raise AppException("Cannot submit an attendance request before your joining date.", 400)
+
+        holiday = await self.session.scalar(
+            select(AttendanceHoliday).where(
+                AttendanceHoliday.holiday_date == req_date,
+                AttendanceHoliday.deleted_at.is_(None),
+            )
+        )
+        is_weekend = req_date.weekday() in (5, 6)
+
+        if payload.request_type in {"duty", "leave"}:
+            if req_date < today:
+                raise AppException(
+                    "On Duty and Leave requests can only be submitted for today or upcoming dates. Use Regularization for past days.",
+                    400,
+                )
+            if holiday is not None:
+                raise AppException(f"{req_date.isoformat()} is already a paid holiday ({holiday.name}).", 400)
+            if is_weekend:
+                raise AppException(f"{req_date.isoformat()} is a weekly off.", 400)
+
+            leave_key = "duty" if payload.request_type == "duty" else payload.leave_key
+            assert leave_key is not None
+            amt = 1.0 if payload.slot == "full" else 0.5
+
+            yearly_pol = await self.get_yearly_leave_policy(req_date.year)
+            monthly_pol = await self.get_monthly_leave_policy(req_date.year, req_date.month)
+
+            if leave_key == "priv" and yearly_pol.planned_leave_notice_days > 0:
+                days_ahead = (req_date - today).days
+                if days_ahead < yearly_pol.planned_leave_notice_days:
+                    raise AppException(
+                        f"Privilege leave requires at least {int(yearly_pol.planned_leave_notice_days)} day(s) notice.",
+                        400,
+                    )
+
+            y_used, y_pend, m_used, m_pend = await self.get_employee_leave_usage(
+                employee.id, req_date.year, req_date.month
+            )
+            yearly_cap_map = {
+                "duty": yearly_pol.on_duty_days,
+                "casual": yearly_pol.casual_leave_days,
+                "sick": yearly_pol.sick_leave_days,
+                "priv": yearly_pol.privilege_leave_days,
+            }
+            monthly_cap_map = {
+                "duty": monthly_pol.max_on_duty_days,
+                "casual": monthly_pol.max_casual_leave_days,
+                "sick": monthly_pol.max_sick_leave_days,
+                "priv": monthly_pol.max_privilege_leave_days,
+            }
+
+            y_taken = getattr(y_used, leave_key) + getattr(y_pend, leave_key)
+            m_taken = getattr(m_used, leave_key) + getattr(m_pend, leave_key)
+            y_cap = yearly_cap_map[leave_key]
+            m_cap = monthly_cap_map[leave_key]
+            label_title = self._leave_label(leave_key)
+
+            if y_taken + amt > y_cap:
+                remaining = max(0.0, y_cap - y_taken)
+                raise AppException(
+                    f"Insufficient {label_title} balance for {req_date.year} ({remaining:g} day(s) left).",
+                    400,
+                )
+            if m_taken + amt > m_cap:
+                raise AppException(
+                    f"{label_title} is limited to {m_cap:g} day(s) in {req_date.strftime('%b %Y')} (already used/pending: {m_taken:g}).",
+                    400,
+                )
+
+            existing_reqs = list(
+                await self.session.scalars(
+                    select(AttendanceRequest).where(
+                        AttendanceRequest.employee_id == employee.id,
+                        AttendanceRequest.request_date == req_date,
+                        AttendanceRequest.request_type.in_(["duty", "leave"]),
+                        AttendanceRequest.status.in_(["pending", "approved"]),
+                        AttendanceRequest.deleted_at.is_(None),
+                    )
+                )
+            )
+            requested_slots = {"morning", "afternoon"} if payload.slot == "full" else {payload.slot}
+            for existing in existing_reqs:
+                covered = {"morning", "afternoon"} if existing.slot == "full" else {existing.slot}
+                if requested_slots & covered:
+                    raise ConflictException(
+                        f"Selected slot on {req_date.isoformat()} already has a {existing.status} {existing.detail_label} request."
+                    )
+
+            detail_label = label_title
+            if payload.request_type == "duty":
+                if payload.location_id is not None:
+                    loc = await self._get_active_location(payload.location_id)
+                    detail_label = loc.name
+                else:
+                    detail_label = payload.site_name or "Client visit"
+                detail_summary = f"On Duty · {detail_label}" + (f" · {payload.reason}" if payload.reason else "")
+            else:
+                detail_summary = f"{label_title} · {self._slot_display(payload.slot)}" + (
+                    f" · {payload.reason}" if payload.reason else ""
+                )
+
+            record = await self._get_or_create_record(employee.id, req_date, actor_id, for_update=True)
+            if "morning" in requested_slots:
+                record.morning_status = payload.request_type
+                record.morning_label = detail_label
+                record.morning_pending = True
+            if "afternoon" in requested_slots:
+                record.afternoon_status = payload.request_type
+                record.afternoon_label = detail_label
+                record.afternoon_pending = True
+            record.updated_by = actor_id
+
+            req = AttendanceRequest(
+                employee_id=employee.id,
+                request_type=payload.request_type,
+                request_date=req_date,
+                slot=payload.slot,
+                leave_key=leave_key,
+                location_id=payload.location_id,
+                detail_label=detail_label,
+                reason=payload.reason,
+                detail_summary=detail_summary,
+                attendance_record_id=record.id,
+                status="pending",
+                created_by=actor_id,
+                updated_by=actor_id,
+            )
+            self.session.add(req)
+            await self.session.flush()
+            return self._serialize_request(req, employee)
+
+        # Regularization
+        if req_date > today:
+            raise AppException("Regularization can only be requested for today or past dates.", 400)
+        if holiday is not None or is_weekend:
+            raise AppException("Cannot regularize a weekend or paid holiday.", 400)
+
+        existing_reg = await self.session.scalar(
+            select(AttendanceRequest.id).where(
+                AttendanceRequest.employee_id == employee.id,
+                AttendanceRequest.request_date == req_date,
+                AttendanceRequest.request_type == "reg",
+                AttendanceRequest.status == "pending",
+                AttendanceRequest.deleted_at.is_(None),
+            )
+        )
+        if existing_reg is not None:
+            raise ConflictException("A regularization request is already pending for this date.")
+
+        in_m = parse_hhmm(payload.check_in_time or "09:00")
+        out_m = parse_hhmm(payload.check_out_time or "18:00")
+        detail_summary = f"Regularization · {format_clock(in_m)} to {format_clock(out_m)}" + (
+            f" · {payload.reason}" if payload.reason else ""
+        )
+
+        record = await self._get_or_create_record(employee.id, req_date, actor_id, for_update=True)
+        record.reg_pending = True
+        record.updated_by = actor_id
+
+        req = AttendanceRequest(
+            employee_id=employee.id,
+            request_type="reg",
+            request_date=req_date,
+            slot="full",
+            leave_key=None,
+            location_id=None,
+            detail_label="Regularization",
+            reason=payload.reason,
+            detail_summary=detail_summary,
+            requested_in_minutes=in_m,
+            requested_out_minutes=out_m,
+            attendance_record_id=record.id,
+            status="pending",
+            created_by=actor_id,
+            updated_by=actor_id,
+        )
+        self.session.add(req)
+        await self.session.flush()
+        return self._serialize_request(req, employee)
+
+    def _serialize_request(self, req: AttendanceRequest, emp: Employee) -> AttendanceRequestItemResponse:
+        return AttendanceRequestItemResponse(
+            id=req.id,
+            employee_id=emp.id,
+            employee_name=emp.employee_name or emp.display_name or emp.employee_code,
+            employee_code=emp.employee_code,
+            department=emp.department,
+            request_type=req.request_type,
+            request_date=req.request_date,
+            slot=req.slot,
+            slot_display=self._slot_display(req.slot),
+            leave_key=req.leave_key,
+            detail_label=req.detail_label,
+            reason=req.reason,
+            detail_summary=req.detail_summary,
+            requested_in_minutes=req.requested_in_minutes,
+            requested_out_minutes=req.requested_out_minutes,
+            status=req.status,
+            review_note=req.review_note,
+            reviewed_at=req.reviewed_at,
+            created_at=req.created_at,
+        )
+
+    async def list_approvals(
+        self,
+        *,
+        search: str | None = None,
+        request_type: str = "all",
+        status: str = "pending",
+        sort_by: str = "date",
+        sort_dir: str = "asc",
+        page: int = 1,
+        per_page: int = 10,
+    ) -> AttendanceApprovalListResponse:
+        base_stmt = (
+            select(AttendanceRequest, Employee)
+            .join(Employee, AttendanceRequest.employee_id == Employee.id)
+            .where(
+                AttendanceRequest.deleted_at.is_(None),
+                Employee.deleted_at.is_(None),
+            )
+        )
+        if status != "all":
+            base_stmt = base_stmt.where(AttendanceRequest.status == status)
+        if request_type != "all":
+            base_stmt = base_stmt.where(AttendanceRequest.request_type == request_type)
+        if search and search.strip():
+            pat = f"%{search.strip()}%"
+            base_stmt = base_stmt.where(
+                or_(
+                    Employee.employee_name.ilike(pat),
+                    Employee.employee_code.ilike(pat),
+                    AttendanceRequest.detail_summary.ilike(pat),
+                    AttendanceRequest.detail_label.ilike(pat),
+                )
+            )
+
+        sort_col_map = {
+            "who": Employee.employee_name,
+            "type": AttendanceRequest.request_type,
+            "date": AttendanceRequest.request_date,
+            "slot": AttendanceRequest.slot,
+            "created": AttendanceRequest.created_at,
+        }
+        sort_col = sort_col_map.get(sort_by, AttendanceRequest.request_date)
+        order_expr = sort_col.desc() if sort_dir == "desc" else sort_col.asc()
+
+        total = int(
+            await self.session.scalar(
+                select(func.count()).select_from(base_stmt.subquery())
+            )
+            or 0
+        )
+        pending_count = int(
+            await self.session.scalar(
+                select(func.count(AttendanceRequest.id))
+                .join(Employee, AttendanceRequest.employee_id == Employee.id)
+                .where(
+                    AttendanceRequest.status == "pending",
+                    AttendanceRequest.deleted_at.is_(None),
+                    Employee.deleted_at.is_(None),
+                )
+            )
+            or 0
+        )
+
+        rows = (
+            await self.session.execute(
+                base_stmt.order_by(order_expr, AttendanceRequest.created_at.desc())
+                .offset((page - 1) * per_page)
+                .limit(per_page)
+            )
+        ).all()
+
+        return AttendanceApprovalListResponse(
+            items=[self._serialize_request(req, emp) for req, emp in rows],
+            total=total,
+            page=page,
+            per_page=per_page,
+            pending_count=pending_count,
+        )
+
+    async def decide_request(
+        self,
+        request_id: UUID,
+        decision: str,
+        review_note: str | None,
+        actor_id: UUID,
+    ) -> AttendanceRequestItemResponse:
+        req = await self.session.scalar(
+            select(AttendanceRequest)
+            .where(
+                AttendanceRequest.id == request_id,
+                AttendanceRequest.deleted_at.is_(None),
+            )
+            .with_for_update()
+        )
+        if req is None:
+            raise NotFoundException("Attendance request", str(request_id))
+        if req.status != "pending":
+            raise ConflictException(f"Request has already been {req.status}.")
+
+        employee = await self.get_employee_or_404(req.employee_id)
+        shift = await self._resolve_employee_shift(employee)
+        today = self.now_local().date()
+        approved = decision == "approved"
+
+        record = await self._get_or_create_record(employee.id, req.request_date, actor_id, for_update=True)
+
+        if req.request_type in {"duty", "leave"}:
+            covered = {"morning", "afternoon"} if req.slot == "full" else {req.slot}
+            if approved:
+                if "morning" in covered:
+                    record.morning_status = req.request_type
+                    record.morning_label = req.detail_label
+                    record.morning_pending = False
+                if "afternoon" in covered:
+                    record.afternoon_status = req.request_type
+                    record.afternoon_label = req.detail_label
+                    record.afternoon_pending = False
+            else:
+                has_punch = record.check_in_at is not None and record.check_out_at is not None
+                if has_punch:
+                    in_m = self.dt_to_local_minutes(record.check_in_at)  # type: ignore[arg-type]
+                    m_restored, a_restored = self.classify_punch_slots(
+                        in_minutes=in_m,
+                        worked_minutes=record.worked_minutes,
+                        shift=shift,
+                        current_morning=(
+                            ("none", None, False) if "morning" in covered else (record.morning_status, record.morning_label, record.morning_pending)
+                        ),
+                        current_afternoon=(
+                            ("none", None, False) if "afternoon" in covered else (record.afternoon_status, record.afternoon_label, record.afternoon_pending)
+                        ),
+                        is_flagged=record.is_flagged,
+                    )
+                    record.morning_status, record.morning_label, record.morning_pending = m_restored
+                    record.afternoon_status, record.afternoon_label, record.afternoon_pending = a_restored
+                else:
+                    fallback = "absent" if req.request_date < today else "none"
+                    if "morning" in covered:
+                        record.morning_status = fallback
+                        record.morning_label = None
+                        record.morning_pending = False
+                    if "afternoon" in covered:
+                        record.afternoon_status = fallback
+                        record.afternoon_label = None
+                        record.afternoon_pending = False
+
+        elif req.request_type == "reg":
+            record.reg_pending = False
+            if approved and req.requested_in_minutes is not None and req.requested_out_minutes is not None:
+                in_m = req.requested_in_minutes
+                out_m = req.requested_out_minutes
+                worked_m = out_m - in_m
+                record.check_in_at = self.local_date_minutes_to_utc(req.request_date, in_m)
+                record.check_out_at = self.local_date_minutes_to_utc(req.request_date, out_m)
+                record.worked_minutes = worked_m
+                record.is_flagged = False
+                m_new, a_new = self.classify_punch_slots(
+                    in_minutes=in_m,
+                    worked_minutes=worked_m,
+                    shift=shift,
+                    current_morning=(record.morning_status, record.morning_label, record.morning_pending),
+                    current_afternoon=(record.afternoon_status, record.afternoon_label, record.afternoon_pending),
+                    is_flagged=False,
+                )
+                record.morning_status, record.morning_label, record.morning_pending = m_new
+                record.afternoon_status, record.afternoon_label, record.afternoon_pending = a_new
+
+        elif req.request_type == "flag":
+            record.is_flagged = False
+            if approved:
+                if record.morning_status == "present":
+                    record.morning_pending = False
+                if record.afternoon_status == "present":
+                    record.afternoon_pending = False
+            else:
+                if record.morning_status == "present":
+                    record.morning_status = "absent"
+                    record.morning_label = None
+                    record.morning_pending = False
+                if record.afternoon_status == "present":
+                    record.afternoon_status = "absent"
+                    record.afternoon_label = None
+                    record.afternoon_pending = False
+
+        record.updated_by = actor_id
+        req.status = decision
+        req.review_note = review_note
+        req.reviewed_by = actor_id
+        req.reviewed_at = _utcnow()
+        req.updated_by = actor_id
+        await self.session.flush()
+        return self._serialize_request(req, employee)
+
+    async def bulk_decide_requests(
+        self,
+        request_ids: list[UUID],
+        decision: str,
+        review_note: str | None,
+        actor_id: UUID,
+    ) -> list[AttendanceRequestItemResponse]:
+        results: list[AttendanceRequestItemResponse] = []
+        seen: set[UUID] = set()
+        for req_id in request_ids:
+            if req_id in seen:
+                continue
+            seen.add(req_id)
+            results.append(await self.decide_request(req_id, decision, review_note, actor_id))
+        return results
+
+    async def get_weekly_summary(
+        self,
+        employee: Employee,
+        week_date: date | None = None,
+    ) -> AttendanceWeeklySummaryResponse:
+        now = self.now_local()
+        today = now.date()
+        now_min = now.hour * 60 + now.minute
+        week_start = self._sunday_of_week(week_date or today)
+        week_end = week_start + timedelta(days=6)
+        shift = await self._resolve_employee_shift(employee)
+
+        holidays = list(
+            await self.session.scalars(
+                select(AttendanceHoliday).where(
+                    AttendanceHoliday.holiday_date >= week_start,
+                    AttendanceHoliday.holiday_date <= week_end,
+                    AttendanceHoliday.deleted_at.is_(None),
+                )
+            )
+        )
+        holiday_map = {h.holiday_date: h.name for h in holidays}
+
+        records = list(
+            await self.session.scalars(
+                select(AttendanceRecord).where(
+                    AttendanceRecord.employee_id == employee.id,
+                    AttendanceRecord.attendance_date >= week_start,
+                    AttendanceRecord.attendance_date <= week_end,
+                    AttendanceRecord.deleted_at.is_(None),
+                )
+            )
+        )
+        record_map = {r.attendance_date: r for r in records}
+
+        pending_approvals_count = int(
+            await self.session.scalar(
+                select(func.count(AttendanceRequest.id))
+                .join(Employee, AttendanceRequest.employee_id == Employee.id)
+                .where(
+                    AttendanceRequest.status == "pending",
+                    AttendanceRequest.deleted_at.is_(None),
+                    Employee.deleted_at.is_(None),
+                )
+            )
+            or 0
+        )
+
+        days: list[AttendanceDaySummaryResponse] = []
+        live_checkin: AttendanceLiveCheckinResponse | None = None
+        alert: AttendanceAlertResponse | None = None
+
+        c_present = c_duty = c_leave = c_hol = c_wk = c_absent = c_pend = 0.0
+        total_worked = total_duty_credit = total_expected = 0
+        dow_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        slot_credit_m = shift.full_day_minutes // 2
+
+        for offset in range(7):
+            d = week_start + timedelta(days=offset)
+            is_today = d == today
+            is_weekend = d.weekday() in (5, 6)
+            holiday_name = holiday_map.get(d)
+            is_holiday = holiday_name is not None
+            before_joining = employee.date_of_joining is not None and d < employee.date_of_joining
+            rec = record_map.get(d)
+
+            in_min: int | None = None
+            out_min: int | None = None
+            worked_min = 0
+            is_live = False
+            is_late = False
+            is_early = False
+            in_status_text: str | None = None
+            out_status_text: str | None = None
+            reg_pending = rec.reg_pending if rec else False
+            is_flagged = rec.is_flagged if rec else False
+            flag_reason = rec.flag_reason if rec else None
+            location_name = rec.location_name if rec else None
+
+            if rec and rec.check_in_at is not None:
+                in_min = self.dt_to_local_minutes(rec.check_in_at)
+                late_diff = in_min - shift.start_minutes
+                if late_diff > shift.late_grace_minutes:
+                    is_late = True
+                    in_status_text = f"Late by {format_duration(late_diff)}"
+                else:
+                    in_status_text = "On time"
+
+                if rec.check_out_at is not None:
+                    out_min = self.dt_to_local_minutes(rec.check_out_at)
+                    worked_min = rec.worked_minutes
+                    early_diff = shift.end_minutes - out_min
+                    if early_diff > 0:
+                        is_early = True
+                        out_status_text = f"Early by {format_duration(early_diff)}"
+                    else:
+                        out_status_text = "Left on time"
+                elif is_today:
+                    is_live = True
+                    worked_min = max(0, int((now.astimezone(timezone.utc) - rec.check_in_at).total_seconds() // 60))
+                    out_status_text = "Checked in"
+                    live_checkin = AttendanceLiveCheckinResponse(
+                        record_id=rec.id,
+                        check_in_at=rec.check_in_at,
+                        check_in_minutes=in_min,
+                        check_in_display=format_clock(in_min),
+                        place_name=rec.location_name or shift.office_name,
+                        is_flagged=rec.is_flagged,
+                        note=rec.check_in_note,
+                    )
+                else:
+                    # Missed check-out on a past day
+                    out_status_text = "Missed check-out"
+
+            # Determine slot statuses
+            if is_holiday and not (rec and (rec.check_in_at is not None or rec.morning_status != "none" or rec.afternoon_status != "none")):
+                m_slot = AttendanceSlotResponse(status="holiday", label=holiday_name or "Holiday", pending=False)
+                a_slot = AttendanceSlotResponse(status="holiday", label=holiday_name or "Holiday", pending=False)
+            elif is_weekend and not (rec and (rec.check_in_at is not None or rec.morning_status != "none" or rec.afternoon_status != "none")):
+                m_slot = AttendanceSlotResponse(status="weekend", label="Weekend", pending=False)
+                a_slot = AttendanceSlotResponse(status="weekend", label="Weekend", pending=False)
+            elif before_joining:
+                m_slot = AttendanceSlotResponse(status="none", label="", pending=False)
+                a_slot = AttendanceSlotResponse(status="none", label="", pending=False)
+            elif rec is not None:
+                m_st, m_lb, m_pd = rec.morning_status, rec.morning_label or "", rec.morning_pending
+                a_st, a_lb, a_pd = rec.afternoon_status, rec.afternoon_label or "", rec.afternoon_pending
+
+                # Past day missed check-out: morning present (if none), afternoon absent (if none)
+                if d < today and rec.check_in_at is not None and rec.check_out_at is None:
+                    if m_st == "none":
+                        m_st, m_pd = "present", rec.is_flagged
+                    if a_st == "none":
+                        a_st, a_pd = "absent", False
+                elif d < today:
+                    if m_st == "none":
+                        m_st = "absent"
+                    if a_st == "none":
+                        a_st = "absent"
+                elif is_today and rec.check_in_at is None and now_min > shift.auto_absent_minutes:
+                    if m_st == "none":
+                        m_st = "absent"
+                    if a_st == "none":
+                        a_st = "absent"
+
+                m_slot = AttendanceSlotResponse(status=m_st, label=m_lb, pending=m_pd)
+                a_slot = AttendanceSlotResponse(status=a_st, label=a_lb, pending=a_pd)
+            else:
+                if d < today or (is_today and now_min > shift.auto_absent_minutes):
+                    m_slot = AttendanceSlotResponse(status="absent", label="", pending=False)
+                    a_slot = AttendanceSlotResponse(status="absent", label="", pending=False)
+                else:
+                    m_slot = AttendanceSlotResponse(status="none", label="", pending=False)
+                    a_slot = AttendanceSlotResponse(status="none", label="", pending=False)
+
+            # Totals accumulation
+            for sl in (m_slot, a_slot):
+                if sl.pending:
+                    c_pend += 0.5
+                elif sl.status == "present":
+                    c_present += 0.5
+                elif sl.status == "duty":
+                    c_duty += 0.5
+                    total_duty_credit += slot_credit_m
+                elif sl.status == "leave":
+                    c_leave += 0.5
+                elif sl.status == "holiday":
+                    c_hol += 0.5
+                elif sl.status == "weekend":
+                    c_wk += 0.5
+                elif sl.status == "absent":
+                    c_absent += 0.5
+
+                counted = (d < today) or (is_today and (out_min is not None or now_min > shift.auto_absent_minutes))
+                if counted and not sl.pending and sl.status in {"present", "absent", "duty"}:
+                    total_expected += slot_credit_m
+
+            total_worked += worked_min
+
+            can_regularize = (
+                d <= today
+                and not is_live
+                and not before_joining
+                and not reg_pending
+                and (m_slot.status == "absent" or a_slot.status == "absent")
+            )
+            if alert is None and can_regularize:
+                half_lbl = (
+                    "both slots"
+                    if m_slot.status == "absent" and a_slot.status == "absent"
+                    else ("morning" if m_slot.status == "absent" else "afternoon")
+                )
+                alert = AttendanceAlertResponse(
+                    attendance_date=d,
+                    half_label=half_lbl,
+                    message=f"{d.strftime('%a')} {d.day} {d.strftime('%b')}: the {half_lbl} has no punch or request, so it counts as absent.",
+                )
+
+            def slot_word(sl: AttendanceSlotResponse) -> str:
+                if sl.status == "present":
+                    return "Present"
+                if sl.status == "duty":
+                    return "On Duty"
+                if sl.status == "leave":
+                    return sl.label or "Leave"
+                if sl.status == "absent":
+                    return "Absent"
+                if sl.status == "holiday":
+                    return sl.label or "Holiday"
+                if sl.status == "weekend":
+                    return "Weekend"
+                return "Regular work"
+
+            wait_txt = " · waiting for approval" if (m_slot.pending or a_slot.pending or reg_pending) else ""
+            if before_joining:
+                caption = "Before joining date"
+            elif m_slot.status == "weekend" and a_slot.status == "weekend":
+                caption = "Weekly off"
+            elif m_slot.status == "holiday" and a_slot.status == "holiday":
+                caption = f"{m_slot.label} · paid holiday"
+            elif is_live and in_min is not None:
+                caption = f"Working now · checked in at {format_clock(in_min)}" + (
+                    " · flagged for approval" if is_flagged else ""
+                )
+            elif m_slot.status == "none" and a_slot.status == "none":
+                caption = "Not checked in yet" if is_today else "Upcoming day"
+            elif m_slot.status == a_slot.status and m_slot.label == a_slot.label:
+                if m_slot.status == "absent":
+                    caption = "Absent for the full day" + wait_txt
+                elif m_slot.status == "duty" and m_slot.label:
+                    caption = f"Full day · On Duty at {m_slot.label}{wait_txt}"
+                else:
+                    caption = f"Full day · {slot_word(m_slot)}{wait_txt}"
+            else:
+                caption = f"Morning: {slot_word(m_slot)} · Afternoon: {slot_word(a_slot)}{wait_txt}"
+
+            can_request = (not is_weekend) and (not is_holiday) and (d >= today)
+
+            days.append(
+                AttendanceDaySummaryResponse(
+                    attendance_date=d,
+                    day_name=dow_names[d.weekday()],
+                    day_number=d.day,
+                    is_today=is_today,
+                    is_weekend=is_weekend,
+                    is_holiday=is_holiday,
+                    holiday_name=holiday_name,
+                    is_live=is_live,
+                    can_request=can_request,
+                    can_regularize=can_regularize,
+                    in_minutes=in_min,
+                    in_display=format_clock(in_min) if in_min is not None else None,
+                    in_status_text=in_status_text,
+                    is_late=is_late,
+                    out_minutes=out_min,
+                    out_display=format_clock(out_min) if out_min is not None else None,
+                    out_status_text=out_status_text,
+                    is_early=is_early,
+                    morning=m_slot,
+                    afternoon=a_slot,
+                    worked_minutes=worked_min,
+                    worked_display=format_hhmm(worked_min),
+                    reg_pending=reg_pending,
+                    is_flagged=is_flagged,
+                    flag_reason=flag_reason,
+                    location_name=location_name,
+                    caption=caption,
+                )
+            )
+
+        payable = round(c_present + c_duty + c_leave + c_hol + c_wk, 1)
+        totals = AttendanceWeekTotalsResponse(
+            payable_days=payable,
+            present_days=round(c_present, 1),
+            duty_days=round(c_duty, 1),
+            leave_days=round(c_leave, 1),
+            holiday_days=round(c_hol, 1),
+            weekend_days=round(c_wk, 1),
+            absent_days=round(c_absent, 1),
+            pending_days=round(c_pend, 1),
+            worked_minutes=total_worked,
+            on_duty_credit_minutes=total_duty_credit,
+            expected_minutes=total_expected,
+            deviation_minutes=(total_worked + total_duty_credit) - total_expected,
+        )
+
+        return AttendanceWeeklySummaryResponse(
+            employee_id=employee.id,
+            employee_name=employee.employee_name or employee.display_name or employee.employee_code,
+            employee_code=employee.employee_code,
+            work_location=employee.work_location,
+            date_of_joining=employee.date_of_joining,
+            today=today,
+            now_minutes=now_min,
+            week_start=week_start,
+            week_end=week_end,
+            shift=shift,
+            live_checkin=live_checkin,
+            alert=alert,
+            days=days,
+            totals=totals,
+            pending_approvals_count=pending_approvals_count,
+        )
