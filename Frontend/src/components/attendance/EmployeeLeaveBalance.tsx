@@ -136,8 +136,8 @@ export default function EmployeeLeaveBalance() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+      <div className="flex flex-col gap-4 lg:flex-row lg:flex-nowrap lg:items-start lg:justify-between">
+        <div className="min-w-0 flex-1">
           <h3 className="flex items-center gap-2 text-base font-semibold text-gray-800 dark:text-white/90">
             <Calendar size={18} className="text-brand-500" />
             My leave balance
@@ -149,7 +149,7 @@ export default function EmployeeLeaveBalance() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap lg:shrink-0">
           <div
             className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 dark:border-gray-700 dark:bg-gray-900"
             role="group"
@@ -226,12 +226,12 @@ export default function EmployeeLeaveBalance() {
         ) : tab === "yearly" && yearlyPolicy ? (
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             <article className="rounded-2xl border border-gray-200 p-5 dark:border-gray-800">
-              <h4 className="text-base font-medium text-gray-500 dark:text-gray-400">
+              <h4 className="text-xs font-medium text-gray-700 dark:text-gray-300">
                 Paid holidays
               </h4>
-              <p className="mt-3 text-4xl font-semibold text-gray-900 dark:text-white">
+              <p className="mt-2 text-sm font-semibold text-gray-900 dark:text-white">
                 {formatDays(Math.max(0, yearlyPolicy.paid_holidays - passedHolidayCount))}
-                <span className="ml-2 text-xl font-normal text-gray-500 dark:text-gray-400">
+                <span className="ml-1.5 text-xs font-normal text-gray-500 dark:text-gray-400">
                   left
                 </span>
               </p>
@@ -257,13 +257,9 @@ export default function EmployeeLeaveBalance() {
                   }}
                 />
               </div>
-              <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
+              <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
                 Passed {formatDays(passedHolidayCount)} of{" "}
                 {formatDays(yearlyPolicy.paid_holidays)} days this year
-              </p>
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                This month: {monthlyPolicy?.holidays.length ?? 0} holiday
-                {(monthlyPolicy?.holidays.length ?? 0) === 1 ? "" : "s"}
               </p>
             </article>
             {YEARLY_BALANCE_CARDS.map((card) => {
@@ -271,18 +267,17 @@ export default function EmployeeLeaveBalance() {
               const used = 0;
               const remaining = Math.max(0, total - used);
               const percentage = progressPercent(used, total);
-              const monthlyLimit = monthlyPolicy?.[card.monthlyKey] ?? 0;
               return (
                 <article
                   key={card.annualKey}
                   className="rounded-2xl border border-gray-200 p-5 dark:border-gray-800"
                 >
-                  <h4 className="text-base font-medium text-gray-500 dark:text-gray-400">
+                  <h4 className="text-xs font-medium text-gray-700 dark:text-gray-300">
                     {card.title}
                   </h4>
-                  <p className="mt-3 text-4xl font-semibold text-gray-900 dark:text-white">
+                  <p className="mt-2 text-sm font-semibold text-gray-900 dark:text-white">
                     {formatDays(remaining)}
-                    <span className="ml-2 text-xl font-normal text-gray-500 dark:text-gray-400">
+                    <span className="ml-1.5 text-xs font-normal text-gray-500 dark:text-gray-400">
                       left
                     </span>
                   </p>
@@ -300,12 +295,9 @@ export default function EmployeeLeaveBalance() {
                       style={{ width: `${percentage}%` }}
                     />
                   </div>
-                  <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
+                  <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
                     {card.verb} {formatDays(used)} of {formatDays(total)} days this
                     year
-                  </p>
-                  <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                    This month: 0 of {formatDays(monthlyLimit)} days
                   </p>
                 </article>
               );
@@ -326,7 +318,7 @@ export default function EmployeeLeaveBalance() {
                     <h4 className="text-xs font-medium text-gray-700 dark:text-gray-300">
                       {card.title}
                     </h4>
-                    <p className="mt-2 text-lg font-semibold text-gray-900 dark:text-white">
+                    <p className="mt-2 text-sm font-semibold text-gray-900 dark:text-white">
                       {formatDays(limit)}
                       <span className="ml-1.5 text-xs font-normal text-gray-500 dark:text-gray-400">
                         days
