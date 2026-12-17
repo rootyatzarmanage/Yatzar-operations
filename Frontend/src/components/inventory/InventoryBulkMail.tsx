@@ -17,7 +17,8 @@ const defaultBodyFor = (module: string) => emptyBody
 const readText = (html: string) => new DOMParser().parseFromString(safeDocument(html), "text/html").body.textContent?.trim() ?? "";
 
 type BulkMailProps = {
-  workspace: string; targets: Target[]; initialSelectedIds: string[]; tagOptions?: TagOption[]; onClose: () => void; onSaved: (message: string) => void;
+  workspace: string; targets: Target[]; initialSelectedIds: string[]; tagOptions?: TagOption[]; singleRecipient?: boolean;
+  initialTemplateCode?: string; initialDocumentCodes?: string[]; onClose: () => void; onSaved: (message: string) => void;
 };
 
 class InventoryBulkMailBoundary extends Component<{ children: ReactNode; onClose: () => void }, { failed: boolean; message: string }> {
@@ -47,7 +48,7 @@ export default function InventoryBulkMail(props: BulkMailProps) {
   </InventoryBulkMailBoundary>;
 }
 
-function InventoryBulkMailContent({ workspace, targets, initialSelectedIds, tagOptions = [], onClose, onSaved }: BulkMailProps) {
+function InventoryBulkMailContent({ workspace, targets, initialSelectedIds, tagOptions = [], singleRecipient = false, initialTemplateCode, initialDocumentCodes = [], onClose, onSaved }: BulkMailProps) {
   const [config, setConfig] = useState<Awaited<ReturnType<typeof getInventory>>>();
   const [records, setRecords] = useState<Record<string, InventoryRecord>>({});
   const [chosen, setChosen] = useState(initialSelectedIds);
@@ -59,7 +60,7 @@ function InventoryBulkMailContent({ workspace, targets, initialSelectedIds, tagO
   const [template, setTemplate] = useState("");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState(() => defaultBodyFor(targets[0]?.module ?? "contacts"));
-  const [attachments, setAttachments] = useState<string[]>([]);
+  const [attachments, setAttachments] = useState<string[]>(initialDocumentCodes);
   const [sender, setSender] = useState<Sender>("workspace");
   const [from, setFrom] = useState("");
   const [cc, setCc] = useState("");
@@ -68,15 +69,19 @@ function InventoryBulkMailContent({ workspace, targets, initialSelectedIds, tagO
   const [schedule, setSchedule] = useState(false);
   const [when, setWhen] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
+  const [savedFields, setSavedFields] = useState<Record<string, string>>({});
   const [picker, setPicker] = useState<"merge" | "email" | "documents" | null>(null);
   const [fieldSearch, setFieldSearch] = useState("");
   const [fieldGroup, setFieldGroup] = useState("Contacts");
   const [templateStage, setTemplateStage] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const requestIds = useRef(new Map<string, string>());
+  const initialTemplateApplied = useRef(false);
   const targetsKey = chosen.join(",");
   const fieldKey = (target: Target, key: string) => `${target.id}::${key}`;
+  const hasUnsavedDetails = Object.entries(fields).some(([key, value]) => savedFields[key] !== value);
   const fieldValue = (target: Target, key: string) => fields[fieldKey(target, key)] ?? fields[key];
   const fieldsFor = (target: Target) => Object.fromEntries(Object.entries(fields).flatMap(([key, value]) => {
     if (!key.includes("::")) return [[key, value]];
@@ -135,10 +140,11 @@ function InventoryBulkMailContent({ workspace, targets, initialSelectedIds, tagO
     const tpl = "code" in item ? item as Template : { ...item, code: "MAIL", kind: "email", name: "", stage: "", version: 1, versioned: false, builtin: false, internal: false, fy: false, subject: "", defaults: {}, params: [] } satisfies Template;
     let result: ReturnType<typeof renderDoc>;
     try {
-      result = renderDoc({ ...client, contactEmail: to[target.id], params: { ...tpl.defaults, ...client.params, ...fields } },
+      const recipientParams = Object.fromEntries(Object.entries(targetFields).map(([key, value]) => [key.replace(/^\{+|\}+$/g, ""), value]));
+      result = renderDoc({ ...client, contactEmail: to[target.id], params: { ...tpl.defaults, ...client.params, ...recipientParams } },
         tpl, { draft: !pending, pending }, rate, renderCompany, { strip: true });
     } catch (reason) {
-      return { html: safeDocument(item.body ?? ""), missing: [], calc: undefined, invoice: undefined, company: renderCompany };
+      return { html: safeDocument(item.body ?? ""), missing: [], calc: undefined, invoice: undefined, values: {}, company: renderCompany };
     }
     const crmValues: Record<string, unknown> = { ...target.fields, name: target.name, email: to[target.id] };
     const valueFor = (token: string) => {
@@ -160,7 +166,7 @@ function InventoryBulkMailContent({ workspace, targets, initialSelectedIds, tagO
     });
     return { ...result, html: resolved, company: renderCompany };
     } catch {
-      return { html: safeDocument(item.body ?? ""), missing: [], calc: undefined, invoice: undefined, company };
+      return { html: safeDocument(item.body ?? ""), missing: [], calc: undefined, invoice: undefined, values: {}, company };
     }
   };
   const loadTemplate = (code: string) => {
@@ -179,6 +185,11 @@ function InventoryBulkMailContent({ workspace, targets, initialSelectedIds, tagO
       return aliases[key] ? `{${aliases[key]}}` : token;
     }));
   };
+  useEffect(() => {
+    if (!config || !initialTemplateCode || initialTemplateApplied.current) return;
+    initialTemplateApplied.current = true;
+    loadTemplate(initialTemplateCode);
+  }, [config, initialTemplateCode]);
   const rendered = active && config ? render(active, { body }) : undefined;
   const unresolved = (target: Target, code: string) => docOptions.find((item) => item.code === code &&
     !(records[target.id]?.documents ?? []).some((doc) => doc.code === code && !["Void", "Superseded"].includes(doc.status)));
@@ -216,8 +227,13 @@ function InventoryBulkMailContent({ workspace, targets, initialSelectedIds, tagO
     const documentTokens = [...(item.body ?? "").matchAll(/\{\{([A-Z0-9_]+)\}\}/g)].map((match) => match[1]);
     const editable = fieldTargets.flatMap((target) => {
       const targetProfile = records[target.id]?.profile;
-      const missingForTarget = render(target, item, true).missing as string[];
-      return documentTokens.filter((key) => CLIENT_FIELD_MAP[key] || SETTINGS_FIELD_MAP[key] || key in (targetProfile?.params ?? {}) || key in (item.defaults ?? {}) || missingForTarget.includes(key));
+      const snapshot = render(target, item, true);
+      const missingForTarget = snapshot.missing as string[];
+      return documentTokens.filter((key) => {
+        const value = (snapshot.values as Record<string, unknown> | undefined)?.[key];
+        const scalarValue = typeof value !== "string" || !/<\/?[a-z][^>]*>/i.test(value);
+        return scalarValue && (CLIENT_FIELD_MAP[key] || SETTINGS_FIELD_MAP[key] || key in (targetProfile?.params ?? {}) || key in (item.defaults ?? {}) || missingForTarget.includes(key) || value != null);
+      });
     });
     return [{ code, item, fields: [...new Set(editable)] }];
   });
@@ -233,13 +249,60 @@ function InventoryBulkMailContent({ workspace, targets, initialSelectedIds, tagO
     const clientKey = CLIENT_FIELD_MAP[key];
     const setting = SETTINGS_FIELD_MAP[key];
     const clientValue = clientKey === "custNo" ? target.id : profile?.fields?.[clientKey] ?? records[target.id]?.defaults?.[clientKey];
-    return String(clientKey ? clientValue ?? item.defaults?.[key] ?? "" : setting ? company[setting] ?? item.defaults?.[key] ?? "" : profile?.params?.[key] ?? item.defaults?.[key] ?? "");
+    return String(clientKey ? clientValue ?? item.defaults?.[key] ?? "" : setting ? company[setting] ?? item.defaults?.[key] ?? "" : profile?.params?.[key] ?? item.defaults?.[key] ?? (render(target, item, true).values as Record<string, unknown> | undefined)?.[key] ?? "");
   };
   const attachedDocumentFieldKeys = new Set(attachmentFields.flatMap((group) => group.fields));
   const remainingDetailFields = detailFields.filter((key) => !attachedDocumentFieldKeys.has(key));
   const idFor = (key: string) => {
     if (!requestIds.current.has(key)) requestIds.current.set(key, crypto.randomUUID());
     return requestIds.current.get(key)!;
+  };
+  const persistDetails = async () => {
+    if (!config) return;
+    const companyDraft = { ...company };
+    let changedCompany = false;
+    for (const [token, value] of Object.entries(fields).filter(([key]) => !key.includes("::"))) {
+      const companyKey = token.match(/^\{company\.(?:details\.)?([a-zA-Z0-9_]+)\}$/)?.[1] ?? SETTINGS_FIELD_MAP[token];
+      if (companyKey) { companyDraft[companyKey] = value; changedCompany = true; }
+    }
+    if (changedCompany) {
+      const saved = await saveInventorySettings(workspace, companyDraft, rate);
+      setConfig((current) => current && { ...current, company: saved.company, rate: saved.rate });
+    }
+    for (const target of selected) {
+      const targetFields = fieldsFor(target);
+      const updated = Object.entries(targetFields).filter(([token]) =>
+        new RegExp(`^\\{${target.module}\\.[a-z_]+\\}$`).test(token) || Boolean(CLIENT_FIELD_MAP[token]) ||
+        (!SETTINGS_FIELD_MAP[token] && /^[A-Z][A-Z0-9_]+$/.test(token)));
+      if (!updated.length) continue;
+      const base: Profile = records[target.id]?.profile ?? {
+        version: 0, fields: {}, params: {}, products: [], options: { plan: rate.plans[0]?.name ?? "Starter", years: rate.years[0]?.[0] ?? 1, express: false, existing: 0, optional: {} },
+        steps: {}, batches: { delivered: 0, approved: 0 }, outcome: "",
+      };
+      const profileFields = { ...(base.fields ?? {}) };
+      const profileParams = { ...(base.params ?? {}) };
+      for (const [token, value] of updated) {
+        if (CLIENT_FIELD_MAP[token]) { profileFields[CLIENT_FIELD_MAP[token]] = value; continue; }
+        if (/^[A-Z][A-Z0-9_]+$/.test(token)) {
+          if (!SETTINGS_FIELD_MAP[token]) profileParams[token] = value;
+          continue;
+        }
+        const key = token.slice(1, -1).split(".")[1];
+        const aliases: Record<string, string> = { name: "contactName", email: "contactEmail", phone: "contactPhone", company: "legalName", address: "addr1", first_name: "firstName", last_name: "lastName", lead_source: "source", lead_status: "leadStatus", customer_id: "custNo", owner: "owner" };
+        profileFields[aliases[key] ?? key.replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase())] = value;
+      }
+      const saved = await saveInventoryProfile(workspace, target.id, { ...base, fields: profileFields, params: profileParams });
+      setRecords((current) => ({ ...current, [target.id]: { ...current[target.id], profile: saved } }));
+    }
+  };
+  const saveDetails = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try { await persistDetails(); setSavedFields({ ...fields }); setNotice("Recipient and workspace details saved."); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to save the details."); }
+    finally { setBusy(false); }
   };
   const submit = async (mode: "send" | "schedule" | "draft") => {
     if (busy || !config) return;
@@ -260,39 +323,7 @@ function InventoryBulkMailContent({ workspace, targets, initialSelectedIds, tagO
       }
       if (mode !== "draft" && selected.some((target) => !to[target.id]?.trim())) throw new Error("Enter an email for each selected record or deselect the records without one.");
       if (mode === "schedule" && (!when || new Date(when).getTime() <= Date.now())) throw new Error("Choose a future delivery time.");
-      const companyDraft = { ...company };
-      let changedCompany = false;
-      for (const [token, value] of Object.entries(fields).filter(([key]) => !key.includes("::"))) {
-        const companyKey = token.match(/^\{company\.(?:details\.)?([a-zA-Z0-9_]+)\}$/)?.[1] ?? SETTINGS_FIELD_MAP[token];
-        if (companyKey && value.trim()) { companyDraft[companyKey] = value.trim(); changedCompany = true; }
-      }
-      if (changedCompany) {
-        const saved = await saveInventorySettings(workspace, companyDraft, rate);
-        setConfig((current) => current && { ...current, company: saved.company, rate: saved.rate });
-      }
-      for (const target of selected) {
-        const targetFields = fieldsFor(target);
-        const updated = Object.entries(targetFields).filter(([token, value]) => value.trim() && (new RegExp(`^\\{${target.module}\\.[a-z_]+\\}$`).test(token) || Boolean(CLIENT_FIELD_MAP[token]) || (!SETTINGS_FIELD_MAP[token] && /^[A-Z][A-Z0-9_]+$/.test(token))));
-        if (!updated.length) continue;
-        const base: Profile = records[target.id]?.profile ?? {
-          version: 0, fields: {}, params: {}, products: [], options: { plan: rate.plans[0]?.name ?? "Starter", years: rate.years[0]?.[0] ?? 1, express: false, existing: 0, optional: {} },
-          steps: {}, batches: { delivered: 0, approved: 0 }, outcome: "",
-        };
-        const profileFields = { ...(base.fields ?? {}) };
-        const profileParams = { ...(base.params ?? {}) };
-        for (const [token, value] of updated) {
-          if (CLIENT_FIELD_MAP[token]) { profileFields[CLIENT_FIELD_MAP[token]] = value.trim(); continue; }
-          if (/^[A-Z][A-Z0-9_]+$/.test(token)) {
-            if (!SETTINGS_FIELD_MAP[token]) profileParams[token] = value.trim();
-            continue;
-          }
-          const key = token.slice(1, -1).split(".")[1];
-          const aliases: Record<string, string> = { name: "contactName", email: "contactEmail", phone: "contactPhone", company: "legalName", address: "addr1", first_name: "firstName", last_name: "lastName", lead_source: "source", lead_status: "leadStatus", customer_id: "custNo", owner: "owner" };
-          profileFields[aliases[key] ?? key.replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase())] = value.trim();
-        }
-        const saved = await saveInventoryProfile(workspace, target.id, { ...base, fields: profileFields, params: profileParams });
-        setRecords((current) => ({ ...current, [target.id]: { ...current[target.id], profile: saved } }));
-      }
+      await persistDetails();
       const messages: InventoryBatchMessage[] = recipients.map((target) => {
         const issue_documents: InventoryBatchMessage["issue_documents"] = [];
         for (const code of attachments) {
@@ -336,9 +367,13 @@ function InventoryBulkMailContent({ workspace, targets, initialSelectedIds, tagO
     .filter((item) => picker === "email" ? item.kind === "email" : picker === "documents" ? item.kind === "doc" && !item.internal : true)
     .filter((item) => `${item.name} ${item.stage}`.toLowerCase().includes(fieldSearch.toLowerCase()));
 
-  const recipientPanel = <aside className="min-w-0 self-start space-y-4 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-dark lg:sticky lg:top-24">
+  const recipientPanel = <aside className="min-w-0 self-start space-y-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-dark lg:sticky lg:top-24">
     <div className="flex items-center justify-between gap-3"><h3 className="font-medium">To</h3><span className="rounded-full bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">{selected.length} selected</span></div>
-    <div className="space-y-3">
+    {singleRecipient ? <div className="space-y-2 rounded-lg bg-gray-50 p-3 dark:bg-white/5">
+      <p className="text-sm font-medium">{selected[0]?.name ?? targets[0]?.name}</p>
+      <TextField label="Email address" type="email" value={to[selected[0]?.id ?? targets[0]?.id] ?? ""}
+        onChange={(value) => setTo((current) => ({ ...current, [selected[0]?.id ?? targets[0]?.id]: value }))} />
+    </div> : <div className="space-y-3">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
         <Field label="Add recipients by tag"><select aria-label="Select recipients by tag" className={inputClass} value={tagChoice} onChange={(event) => setTagChoice(event.target.value)}>
           <option value="">Choose a tag…</option>{tagOptions.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
@@ -357,7 +392,7 @@ function InventoryBulkMailContent({ workspace, targets, initialSelectedIds, tagO
         {!visibleTargets.length && <p className="p-3 text-sm text-gray-500">No recipients match this search.</p>}
       </div>
       {targets.length > visibleTargets.length && <p className="text-xs text-gray-500">Showing {visibleTargets.length} recipients. Search to narrow the list.</p>}
-    </div>
+    </div>}
     <div className="border-t border-gray-200 pt-4 dark:border-gray-700">
       <h3 className="font-medium">Details to complete</h3>
       <p className="mt-1 text-xs text-gray-500">Recipient fields are saved to that record. Company fields apply to the workspace.</p>
@@ -392,18 +427,21 @@ function InventoryBulkMailContent({ workspace, targets, initialSelectedIds, tagO
               value={fieldValue(target, key) ?? mergeToken(key, target)} onChange={(value) => setFields((current) => ({ ...current, [fieldKey(target, key)]: value }))} />)}
           </details> : null;
         })}
+        {singleRecipient && <button type="button" className={`${buttonClass} w-full`} disabled={busy || !hasUnsavedDetails} onClick={() => void saveDetails()}>
+          {hasUnsavedDetails ? "Save recipient details" : "Details saved"}
+        </button>}
         <button type="button" className={buttonClass} onClick={() => { setFieldGroup("Contacts"); setFieldSearch(""); setPicker("merge"); }}>Insert merge field</button>
       </div>
     </div>
   </aside>;
 
-  return <main className="mx-auto max-w-screen-2xl space-y-5 px-1 pb-8 text-gray-800 dark:text-gray-200">
+  return <main className="mx-auto max-w-screen-2xl space-y-5 px-4 pb-10 pt-4 text-gray-800 dark:text-gray-200 sm:px-6">
     <div className="space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div><h1 className="text-xl font-semibold">Send mail</h1><p className="text-sm text-gray-500">{selected.length} selected · Merge fields resolve per record</p></div>
-        <button type="button" className={buttonClass} disabled={busy} onClick={onClose}>Back to records</button>
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-700 dark:bg-gray-dark">
+        <div><p className="text-xs font-semibold uppercase tracking-wide text-brand-600">{singleRecipient ? "Individual message" : "Email campaign"}</p><h1 className="mt-1 text-xl font-semibold">Send mail</h1><p className="mt-1 text-sm text-gray-500">{selected.length} {singleRecipient ? "recipient" : "selected · Merge fields resolve per record"}</p></div>
+        <button type="button" className={buttonClass} disabled={busy} onClick={onClose}>{singleRecipient ? "Back to record" : "Back to records"}</button>
       </header>
-      <InventoryMessage error={error || (selected.length > 100 ? "Select up to 100 records per send." : "")} />
+      <InventoryMessage error={error || (selected.length > 100 ? "Select up to 100 records per send." : "")} message={notice} />
       {!config && !error && selected.length <= 100 && <p role="status">Loading recipients…</p>}
       {config && <>
         <div className="flex gap-4 border-b border-gray-200 dark:border-gray-700" role="tablist" aria-label="Email editor">
@@ -426,14 +464,14 @@ function InventoryBulkMailContent({ workspace, targets, initialSelectedIds, tagO
           </div>
           {recipientPanel}
         </div> : <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <div className="min-w-0 space-y-3">
+          <div className="min-w-0 space-y-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-dark sm:p-5">
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="From address"><select className={inputClass} value={sender} onChange={(event) => setSender(event.target.value as Sender)}>
                 <option value="workspace">Workspace · {config.workspace_from || "Address required"}</option>
                 <option value="user">Signed-in user · {config.user_from}</option>
                 <option value="manual">Enter manually</option>
               </select></Field>
-              <Field label="Email template"><button type="button" className={`${buttonClass} w-full text-left`} onClick={() => { setFieldSearch(""); setTemplateStage(""); setPicker("email"); }}>
+              <Field label="Email template"><button type="button" className={`${buttonClass} h-10 w-full text-left`} onClick={() => { setFieldSearch(""); setTemplateStage(""); setPicker("email"); }}>
                 {config.templates.find((entry) => entry.code === template)?.name ?? "Blank message · Choose template"}
               </button></Field>
             </div>
@@ -442,17 +480,16 @@ function InventoryBulkMailContent({ workspace, targets, initialSelectedIds, tagO
             {showBcc ? <TextField label="Bcc" value={bcc} onChange={setBcc} /> : <button type="button" className={buttonClass} onClick={() => setShowBcc(true)}>Add Bcc</button>}
             <TextField label="Subject" value={subject} onChange={setSubject} />
             <SummernoteEditor value={body} onChange={setBody} />
-            <section className="space-y-2 rounded-lg border border-gray-200 p-3 dark:border-gray-700">
-              <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-medium">Documents to issue and attach ({attachments.length})</h3>
+            <section className="space-y-3 rounded-xl border border-gray-200 bg-gray-50/70 p-4 dark:border-gray-700 dark:bg-white/5">
+              <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-semibold">Documents to issue and attach</h3><p className="mt-1 text-xs text-gray-500">{attachments.length ? `${attachments.length} selected · issued as PDF when sent` : "Choose documents to issue and attach to this message."}</p></div>
                 <button type="button" className={buttonClass} onClick={() => { setFieldSearch(""); setTemplateStage(""); setPicker("documents"); }}>Choose documents</button></div>
-              <p className="text-xs text-gray-500">Each template is filled for each recipient, issued with its own reference, then attached as a PDF when you send.</p>
               <div className="flex flex-wrap gap-2">{attachments.map((code) => <span key={code} className="rounded-md bg-gray-100 px-2 py-1 text-xs dark:bg-white/10">📄 {docOptions.find((item) => item.code === code)?.name} · issue on send
                 <button className="ml-2" type="button" aria-label={`Remove ${code}`} onClick={() => setAttachments(attachments.filter((item) => item !== code))}>×</button></span>)}</div>
             </section>
           </div>
           {recipientPanel}
         </div>}
-        <footer className="flex flex-wrap items-end justify-end gap-2">
+        <footer className="sticky bottom-0 z-20 flex flex-wrap items-end justify-end gap-2 rounded-xl border border-gray-200 bg-white/95 p-3 shadow-lg backdrop-blur dark:border-gray-700 dark:bg-gray-900/95">
           {schedule && <TextField label="Delivery time" type="datetime-local" value={when} onChange={setWhen} />}
           <button type="button" className={buttonClass} disabled={busy || selected.length > 100} onClick={() => setSchedule(!schedule)}>{schedule ? "Cancel schedule" : "Send later"}</button>
           <button type="button" className={buttonClass} disabled={busy || selected.length > 100} onClick={() => void submit("draft")}>Save as draft</button>
@@ -481,7 +518,7 @@ function InventoryBulkMailContent({ workspace, targets, initialSelectedIds, tagO
               }
             }
             else { setAttachments((current) => current.includes(item.code) ? current.filter((code) => code !== item.code) : [...current, item.code]); setPicker(null); }
-          }}><span>{item.stage} · {item.name}</span><span className="text-xs text-gray-500">{item.kind === "email" ? "Use email template" : attachments.includes(item.code) ? "Attached · click to remove" : "Click to attach"}</span></button>)
+          }}><span>{item.stage} · {item.name}</span><span className="text-xs text-gray-500">{item.kind === "email" ? "Email template" : attachments.includes(item.code) ? "Attached · click to remove" : "Add as attachment"}</span></button>)
             : fieldOptions.filter((field) => `${field.label} ${field.token}`.toLowerCase().includes(fieldSearch.toLowerCase())).map((field) => <button key={field.token} type="button" className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm hover:bg-gray-50 dark:hover:bg-white/5" onClick={() => {
               setBody((current) => `${current}<p>${field.token}</p>`); setPicker(null); setFieldSearch("");
             }}><span>{field.label}</span><code className="text-xs text-gray-500">{field.token}</code></button>)}

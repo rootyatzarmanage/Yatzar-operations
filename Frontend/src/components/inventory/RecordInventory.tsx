@@ -1,17 +1,24 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
-  getDocument, getInventory, getInventoryMail, getInventoryRecord, issueDocument, saveInventoryProfile, setDocumentStatus,
+  deleteInventoryFile, downloadInventoryFile, getInventory, getInventoryMail, getInventoryRecord, saveInventoryProfile, uploadInventoryFile,
   type Company, type InventoryRecord, type IssuedDocument, type Profile, type Template,
 } from "@/api/inventory";
-import { DEFAULT_RATE, DEFAULT_SETTINGS, CLIENT_FIELD_MAP, SETTINGS_FIELD_MAP, DOC_STATUSES, PARAM_DEFS, STAGES, calc, pageHTML, renderDoc } from "./documentEngine";
-import { DocumentPreview, downloadCsv, downloadWord, printDocument, safeDocument } from "./DocumentPreview";
+import { DEFAULT_RATE, DEFAULT_SETTINGS, CLIENT_FIELD_MAP, SETTINGS_FIELD_MAP, PARAM_DEFS, STAGES, calc, pageHTML, renderDoc } from "./documentEngine";
+import { DocumentPreview, downloadWord, printDocument, safeDocument } from "./DocumentPreview";
 import { Field, InventoryMessage, TextField, buttonClass, inputClass, inventoryCard, primaryClass, tableClass } from "./InventoryFields";
 import { makeClient, RecordPricing, RecordProgress } from "./RecordPricing";
 import InventoryComposer, { draftFromMail, type MailDraft } from "./InventoryComposer";
+import InventoryDialog from "./InventoryDialog";
 
 export type RecordInventoryTab = "Documents" | "Register" | "Pricing" | "Progress" | "Mail";
 export type RecordInventoryProps = {
   workspace: string; record: string; stage: string; customerNumber?: string; canUpdate: boolean; canIssue: boolean;
+  onOpenMail?: (flow: InventoryMailFlow) => void;
+};
+export type InventoryMailFlow = {
+  templateCode?: string;
+  documentCodes: string[];
+  target: { id: string; name: string; email: string; module: string; fields: Record<string, unknown> };
 };
 const blankProfile = (plan: string, years: number): Profile => ({
   version: 0, fields: {}, params: {}, products: [], options: { plan, years, express: false, existing: 0, optional: {} },
@@ -21,7 +28,7 @@ const errorText = (error: unknown) => error instanceof Error ? error.message : "
 const labelFor = (key: string) => key.toLowerCase().replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase());
 const mailDocumentCodes: Record<string, string[]> = { E01: ["NDA", "IRQ"], E02: ["QUO", "PSC"], E03: ["BDN"], E04: ["INV"], E05: ["INV", "CCA"] };
 
-export default function RecordInventory({ workspace, record, customerNumber, canUpdate, canIssue, tab, setTab }: RecordInventoryProps & {
+export default function RecordInventory({ workspace, record, stage, customerNumber, canUpdate, canIssue, onOpenMail, tab, setTab }: RecordInventoryProps & {
   tab: RecordInventoryTab; setTab: (tab: RecordInventoryTab) => void;
 }) {
   const [config, setConfig] = useState<Awaited<ReturnType<typeof getInventory>>>();
@@ -29,14 +36,14 @@ export default function RecordInventory({ workspace, record, customerNumber, can
   const [profile, setProfile] = useState<Profile>();
   const [savedProfile, setSavedProfile] = useState<Profile>();
   const [code, setCode] = useState("");
-  const [showMissing, setShowMissing] = useState(false);
-  const [preview, setPreview] = useState<{ title: string; html: string }>();
+  const [fieldsExpanded, setFieldsExpanded] = useState(true);
+  const [showPrefilledConfirm, setShowPrefilledConfirm] = useState(false);
+  const [pendingSendFlow, setPendingSendFlow] = useState<{ templateCode?: string; documentCodes: string[] }>();
   const [composer, setComposer] = useState<MailDraft>();
   const [mailFilter, setMailFilter] = useState("All");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const pendingIssue = useRef<{ key: string; id: string }>(null);
   const dirty = profile !== savedProfile;
 
   useEffect(() => {
@@ -103,21 +110,74 @@ export default function RecordInventory({ workspace, record, customerNumber, can
   };
   const render = template ? getRender(template) : undefined;
   const missing = render?.missing ?? [];
+  const templateFieldKeys = template ? [...template.body.matchAll(/\{\{([A-Z0-9_]+)\}\}|\{(company\.details\.[a-zA-Z0-9_]+|(?:contacts|leads|customers)\.[a-z_]+)\}/g)].map((match) => match[1] ?? match[2]) : [];
+  const isEditableDocumentValue = (key: string) => {
+    if (PARAM_DEFS[key]) return false;
+    if (key.includes(".")) return true;
+    const value = render?.values[key];
+    // Generated tables and other template blocks are HTML, not text fields.
+    if (typeof value === "string" && /<\/?[a-z][^>]*>/i.test(value)) return false;
+    return /^[A-Z][A-Z0-9_]*$/.test(key);
+  };
   const documentFields = template ? Array.from(new Set([
-    ...missing,
-    ...[...template.body.matchAll(/\{\{([A-Z0-9_]+)\}\}|\{(company\.details\.[a-zA-Z0-9_]+|(?:contacts|leads|customers)\.[a-z_]+)\}/g)].map((match) => match[1] ?? match[2])
-      .filter((key) => CLIENT_FIELD_MAP[key] || key in profile.params || key in template.defaults),
+    // Keep the editor in the template's source order. Whether a token currently
+    // has a value must not move it to another position in the form.
+    ...templateFieldKeys.filter(isEditableDocumentValue),
+    ...missing.filter((key) => !templateFieldKeys.includes(key) && /^[A-Z][A-Z0-9_]*$/.test(key)),
     ...(template.params.includes("MILESTONE") && profile.params.MILESTONE === "CUSTOM" ? ["INV_CUSTOM_AMOUNT", "INV_CUSTOM_DESC"] : []),
-  ])).filter((key) => !PARAM_DEFS[key] && (key.includes(".") || CLIENT_FIELD_MAP[key] || key in profile.params || key in template.defaults)) : [];
+  ])).filter((key) => isEditableDocumentValue(key)) : [];
+  const valueForDocumentField = (key: string, sourceProfile: Profile = profile) => {
+    const sourceClient = makeClient(sourceProfile, entry.defaults, entry.documents, customerNumber || record);
+    const setting = SETTINGS_FIELD_MAP[key];
+    const field = CLIENT_FIELD_MAP[key];
+    const companyKey = key.match(/^company\.details\.(.+)$/)?.[1]?.replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase());
+    const moduleField = key.match(/^(?:contacts|leads|customers)\.([a-z_]+)$/)?.[1];
+    const moduleClientKeys: Record<string, string> = { name: "contactName", email: "contactEmail", phone: "contactPhone", company: "legalName", address: "addr1", first_name: "firstName", last_name: "lastName", lead_source: "source", lead_status: "leadStatus", customer_id: "custNo", owner: "owner" };
+    const configuredCompany: Company = { ...DEFAULT_SETTINGS, email: config.workspace_from ?? "", ...config.company };
+    for (const [mappedKey, settingKey] of Object.entries(SETTINGS_FIELD_MAP)) {
+      if (sourceProfile.fields[mappedKey] !== undefined) configuredCompany[settingKey] = sourceProfile.fields[mappedKey];
+    }
+    const raw = field ? sourceProfile.fields[field] ?? sourceClient[field] ?? template?.defaults[key] ?? render?.values[key] :
+      setting ? sourceProfile.fields[key] ?? configuredCompany[setting] ?? template?.defaults[key] ?? render?.values[key] :
+      companyKey ? sourceProfile.params[key] ?? template?.defaults[key] ?? configuredCompany[companyKey] ?? render?.values[key] :
+      moduleField ? sourceProfile.params[key] ?? template?.defaults[key] ?? sourceClient[moduleClientKeys[moduleField] ?? moduleField] ?? render?.values[key] :
+      sourceProfile.params[key] ?? template?.defaults[key] ?? render?.values[key] ?? "";
+    return raw == null ? "" : new DOMParser().parseFromString(String(raw), "text/html").body.textContent ?? "";
+  };
+  const editableBlankCount = documentFields.filter((key) => !valueForDocumentField(key).trim()).length;
   const saveDetails = async () => {
     if (!dirty) return;
     const saved = await saveInventoryProfile(workspace, record, profile);
     setProfile(saved);
     setSavedProfile(saved);
   };
+  const changedPrefilledFields = documentFields.filter((key) => {
+    const original = valueForDocumentField(key, savedProfile ?? profile).trim();
+    return original !== "" && original !== valueForDocumentField(key).trim();
+  });
+  const saveDocumentFields = () => {
+    if (changedPrefilledFields.length) setShowPrefilledConfirm(true);
+    else void perform(saveDetails, "Document fields saved.");
+  };
+  const openIssueFlow = (documentCodes: string[], templateCode?: string) => {
+    const next = { documentCodes, templateCode };
+    if (changedPrefilledFields.length) {
+      setPendingSendFlow(next);
+      setShowPrefilledConfirm(true);
+      return;
+    }
+    void perform(async () => {
+      await saveDetails();
+      const targetName = String(client.contactName || client.firstName || "Contact");
+      const module = stage === "lead" ? "leads" : stage === "customer" ? "customers" : "contacts";
+      onOpenMail?.({ ...next, target: {
+        id: record, name: targetName, email: String(client.contactEmail ?? ""), module,
+        fields: { name: targetName, email: String(client.contactEmail ?? ""), firstName: client.firstName, lastName: client.lastName, company: client.legalName, phone: client.contactPhone },
+      } });
+    });
+  };
   const openTemplate = (next: string) => {
     setCode(next);
-    setShowMissing(false);
     setTab("Documents");
   };
   const compose = (item?: Template, attachment?: IssuedDocument) => {
@@ -144,27 +204,6 @@ export default function RecordInventory({ workspace, record, customerNumber, can
     });
     setTab("Mail");
   };
-  const issue = (item: Template, asNew: boolean, send: boolean) => perform(async () => {
-    await saveDetails();
-    const snapshot = getRender(item, true);
-    const key = JSON.stringify([item.code, item.version, asNew, snapshot.html]);
-    if (pendingIssue.current?.key !== key) pendingIssue.current = { key, id: crypto.randomUUID() };
-    const invoice = snapshot.invoice;
-    const document = await issueDocument(workspace, record, pendingIssue.current.id, item,
-      pageHTML(snapshot.html, company), invoice ? { milestone: invoice.milestone, totalText: invoice.fmt(invoice.total) } : {}, asNew);
-    const [latest, content] = await Promise.all([getInventoryRecord(workspace, record), getDocument(workspace, record, document.id)]);
-    pendingIssue.current = null;
-    setEntry(latest);
-    if (latest.profile) {
-      setProfile(latest.profile);
-      setSavedProfile(latest.profile);
-    }
-    if (send) compose(undefined, document);
-    else {
-      setPreview({ title: document.reference, html: content.html });
-      setTab("Register");
-    }
-  }, "Document issued.");
   const updateToken = (key: string, value: string) => {
     const field = CLIENT_FIELD_MAP[key];
     const setting = SETTINGS_FIELD_MAP[key];
@@ -172,18 +211,18 @@ export default function RecordInventory({ workspace, record, customerNumber, can
       { ...profile, fields: { ...profile.fields, [key]: value } } :
       { ...profile, params: { ...profile.params, [key]: value } });
   };
-  const selectDocument = (document: IssuedDocument) => perform(async () => {
-    const content = await getDocument(workspace, record, document.id);
-    setPreview({ title: `${document.reference}${document.versioned ? ` · Rev ${document.revision}` : ""}`, html: content.html });
-  });
-  const exportDocument = (document: IssuedDocument) => perform(async () => {
-    const content = await getDocument(workspace, record, document.id);
-    downloadWord(content.html, `${document.reference}-R${document.revision}`);
-  });
+  const continueToMail = async (next: { templateCode?: string; documentCodes: string[] }) => {
+    const targetName = String(client.contactName || client.firstName || "Contact");
+    const module = stage === "lead" ? "leads" : stage === "customer" ? "customers" : "contacts";
+    onOpenMail?.({ ...next, target: {
+      id: record, name: targetName, email: String(client.contactEmail ?? ""), module,
+      fields: { name: targetName, email: String(client.contactEmail ?? ""), firstName: client.firstName, lastName: client.lastName, company: client.legalName, phone: client.contactPhone },
+    } });
+  };
   return <div className="space-y-4 text-gray-800 dark:text-gray-200" aria-busy={busy}>
     <InventoryMessage error={error} message={message} />
-    {canUpdate && (tab === "Documents" || tab === "Pricing" || tab === "Progress") && <div className="flex flex-wrap items-center justify-end gap-3">
-      {dirty && <p className="text-sm text-gray-500">You have unsaved record details.</p>}
+    {canUpdate && (tab === "Pricing" || tab === "Progress") && <div className="flex flex-wrap items-center justify-end gap-3">
+      <p className="min-h-5 text-sm text-gray-500">{dirty ? "You have unsaved record details." : "\u00a0"}</p>
       <button type="button" className={primaryClass} disabled={busy || !dirty}
         onClick={() => void perform(saveDetails, "Record details saved.")}>Save details</button>
     </div>}
@@ -209,28 +248,18 @@ export default function RecordInventory({ workspace, record, customerNumber, can
           {template.kind === "doc" ? <div className="flex flex-wrap gap-2">
             {canIssue && <>
               <button type="button" className={primaryClass} disabled={busy} onClick={() => {
-                if (missing.length && !showMissing) { setShowMissing(true); return; }
-                void issue(template, false, false);
-              }}>{showMissing && missing.length ? "Issue with blanks" : "Issue document"}</button>
+                openIssueFlow([template.code]);
+              }}>Issue document</button>
               {template.versioned && entry.documents.some((doc) => doc.code === code && doc.status !== "Void") &&
-                <button type="button" className={buttonClass} disabled={busy} onClick={() => {
-                  if (missing.length && !showMissing) { setShowMissing(true); return; }
-                  void issue(template, true, false);
-                }}>Issue with new reference</button>}
-              {!template.internal && <button type="button" className={buttonClass} disabled={busy} onClick={() => {
-                if (missing.length && !showMissing) { setShowMissing(true); return; }
-                void issue(template, false, true);
-              }}>Issue and compose</button>}
+                <button type="button" className={buttonClass} disabled={busy} onClick={() => openIssueFlow([template.code])}>Issue with new reference</button>}
             </>}
             <button type="button" className={buttonClass} onClick={() => downloadWord(pageHTML(render.html, company), `${template.code}-draft`)}>Word draft</button>
             <button type="button" className={buttonClass} onClick={() => {
               try { printDocument(pageHTML(render.html, company)); } catch (reason) { setError(errorText(reason)); }
             }}>Print draft</button>
-          </div> : canIssue && <button type="button" className={primaryClass} onClick={() => compose(template)}>Use email template</button>}
+          </div> : canIssue && <button type="button" className={primaryClass} disabled={busy}
+            onClick={() => openIssueFlow(mailDocumentCodes[template.code] ?? [], template.code)}>Issue document</button>}
         </div>
-        {showMissing && missing.length > 0 && <div role="status" className="rounded-lg bg-warning-50 p-3 text-sm text-warning-800 dark:bg-warning-950/30 dark:text-warning-300">
-          Complete the highlighted fields or confirm issuance with blanks.
-        </div>}
         <fieldset disabled={!canUpdate || busy} className="space-y-3">
           {template.params.map((param) => PARAM_DEFS[param] && <Field key={param} label={PARAM_DEFS[param].label}>
             <select className={inputClass} value={profile.params[param] || PARAM_DEFS[param].options[0][0]}
@@ -238,15 +267,15 @@ export default function RecordInventory({ workspace, record, customerNumber, can
               {PARAM_DEFS[param].options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </Field>)}
-          <details open={showMissing || undefined} className="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
-          <summary className="cursor-pointer text-sm font-medium">Document fields — edit here, saved to the record{missing.length ? ` · ${missing.length} blank` : ""}</summary>
+          <details open={fieldsExpanded} onToggle={(event) => setFieldsExpanded(event.currentTarget.open)} className="relative rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+            <summary className={`min-h-9 cursor-pointer text-sm font-medium ${canUpdate ? "pr-64" : ""}`}>Document fields — changes stay unsaved until you save or issue{editableBlankCount ? ` · ${editableBlankCount} blank` : ""}</summary>
+            {canUpdate && <div className="absolute right-3 top-3 flex items-center gap-2"><span className="w-28 text-right text-xs text-gray-500">{dirty ? "Unsaved changes" : "\u00a0"}</span>
+              <button type="button" className={primaryClass} disabled={busy || !dirty}
+                onClick={saveDocumentFields}>Save fields</button></div>}
             <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {documentFields.map((key) => {
-                const setting = SETTINGS_FIELD_MAP[key];
-                const field = CLIENT_FIELD_MAP[key];
-                const companyKey = key.match(/^company\.details\.(.+)$/)?.[1]?.replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase());
                 return <TextField label={labelFor(key.replaceAll(".", " "))} key={key}
-                  value={String(field ? profile.fields[field] ?? client[field] ?? template.defaults[key] ?? "" : setting ? profile.fields[key] ?? company[setting] ?? template.defaults[key] ?? "" : profile.params[key] ?? template.defaults[key] ?? (companyKey ? company[companyKey] : "") ?? "")}
+                  value={valueForDocumentField(key)}
                   onChange={(value) => updateToken(key, value)} />;
               })}
             </div>
@@ -256,45 +285,18 @@ export default function RecordInventory({ workspace, record, customerNumber, can
       </section>}
     </div>}
     {tab === "Register" && <section className={inventoryCard}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">Document register</h2>
-        <button type="button" className={buttonClass} disabled={!entry.documents.length} onClick={() => downloadCsv([
-          ["Reference", "Revision", "Document", "Issued", "Status", "Template version"],
-          ...entry.documents.map((doc) => [doc.reference, doc.revision, doc.name, doc.issued_at, doc.status, doc.template_version]),
-        ], "document-register")}>Export register</button>
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Uploaded files</h2><p className="text-xs text-gray-500">Store files of any type, up to 25 MB each.</p></div>
+        {canIssue && <label className={`${buttonClass} cursor-pointer`}>Upload file<input type="file" className="sr-only" disabled={busy} onChange={(event) => {
+          const input = event.currentTarget; const file = input.files?.[0]; input.value = ""; if (!file) return;
+          void perform(async () => { const saved = await uploadInventoryFile(workspace, record, file); setEntry((current) => current && { ...current, files: [saved, ...current.files] }); }, "File uploaded.");
+        }} /></label>}
       </div>
-      {!entry.documents.length ? <p className="text-sm text-gray-500">No documents issued.</p> : <div className="overflow-x-auto"><table className={tableClass}>
-        <thead><tr>{["Reference", "Document", "Issued", "Status", "Actions"].map((label) => <th key={label}>{label}</th>)}</tr></thead>
-        <tbody>{[...entry.documents].reverse().map((doc) => <tr key={doc.id}>
-          <td className="whitespace-nowrap">{doc.reference}{doc.versioned && <small className="block text-gray-500">Rev {doc.revision}</small>}</td>
-          <td>{doc.name}<small className="block text-gray-500">Template v{doc.template_version}</small></td>
-          <td>{new Date(doc.issued_at).toLocaleDateString()}</td>
-          <td>{canUpdate ? <select aria-label={`Status for ${doc.reference} revision ${doc.revision}`} className={inputClass}
-            value={doc.status} disabled={busy} onChange={(event) => {
-              const status = event.target.value;
-              void perform(async () => { const saved = await setDocumentStatus(workspace, record, doc.id, status);
-                setEntry({ ...entry, documents: entry.documents.map((item) => item.id === saved.id ? saved : item) });
-              }, "Document status updated.");
-            }}>{DOC_STATUSES.map((status) => <option key={status}>{status}</option>)}</select> : doc.status}</td>
-          <td><div className="flex flex-wrap gap-2">
-            <button type="button" className={buttonClass} onClick={() => void selectDocument(doc)}>Open</button>
-            <button type="button" className={buttonClass} onClick={() => void exportDocument(doc)}>Word</button>
-            {canIssue && doc.status !== "Void" && !config.templates.find((item) => item.code === doc.code)?.internal &&
-              <button type="button" className={buttonClass} onClick={() => compose(undefined, doc)}>Email</button>}
-          </div></td>
+      {!entry.files.length ? <p className="text-sm text-gray-500">No files uploaded.</p> : <div className="overflow-x-auto"><table className={tableClass}>
+        <thead><tr>{["File", "Type", "Size", "Uploaded", "Actions"].map((label) => <th key={label}>{label}</th>)}</tr></thead>
+        <tbody>{entry.files.map((file) => <tr key={file.id}><td className="font-medium">{file.name}</td><td>{file.content_type}</td><td>{(file.size / 1024).toFixed(1)} KB</td><td>{new Date(file.uploaded_at).toLocaleString()}</td>
+          <td><div className="flex gap-2"><button type="button" className={buttonClass} onClick={() => void perform(() => downloadInventoryFile(workspace, record, file))}>Download</button>{canUpdate && <button type="button" className={buttonClass} disabled={busy} onClick={() => void perform(async () => { await deleteInventoryFile(workspace, record, file.id); setEntry((current) => current && { ...current, files: current.files.filter((item) => item.id !== file.id) }); }, "File deleted.")}>Delete</button>}</div></td>
         </tr>)}</tbody>
       </table></div>}
-      {preview && <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-medium">{preview.title}</h3>
-          <div className="flex gap-2">
-            <button type="button" className={buttonClass} onClick={() => {
-              try { printDocument(preview.html); } catch (reason) { setError(errorText(reason)); }
-            }}>Print / PDF</button>
-            <button type="button" className={buttonClass} onClick={() => setPreview(undefined)}>Close preview</button>
-          </div>
-        </div>
-        <DocumentPreview html={preview.html} title={preview.title} />
-      </div>}
     </section>}
     {tab === "Mail" && <>
       <section className={inventoryCard}>
@@ -329,5 +331,21 @@ export default function RecordInventory({ workspace, record, customerNumber, can
           setMessage(mail.status === "Draft" ? "Draft saved." : mail.status === "Scheduled" ? "Email scheduled." : "Email queued for delivery.");
         }} />}
     </>}
+    {showPrefilledConfirm && <InventoryDialog title="Confirm prefilled field changes" onClose={() => { setShowPrefilledConfirm(false); setPendingSendFlow(undefined); }}>
+      <h2 className="text-lg font-semibold">Confirm prefilled field changes</h2>
+      <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">You changed values that were filled from this record or workspace. {pendingSendFlow ? "Save these overrides and continue to the send mail page?" : "Save these overrides for this record?"}</p>
+      <ul className="mt-3 max-h-40 list-inside list-disc overflow-y-auto text-sm">
+        {changedPrefilledFields.map((key) => <li key={key}>{labelFor(key.replaceAll(".", " "))}</li>)}
+      </ul>
+      <div className="mt-5 flex justify-end gap-2">
+        <button type="button" className={buttonClass} onClick={() => { setShowPrefilledConfirm(false); setPendingSendFlow(undefined); }}>Cancel</button>
+        <button type="button" className={primaryClass} disabled={busy} onClick={() => {
+          const next = pendingSendFlow;
+          setShowPrefilledConfirm(false);
+          setPendingSendFlow(undefined);
+          void perform(async () => { await saveDetails(); if (next) await continueToMail(next); }, next ? "" : "Document fields saved.");
+        }}>{pendingSendFlow ? "Save and continue" : "Confirm and save"}</button>
+      </div>
+    </InventoryDialog>}
   </div>;
 }

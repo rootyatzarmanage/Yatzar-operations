@@ -43,6 +43,7 @@ export function renderDoc(client: Client, template: Template, meta: { draft?: bo
   rate: Rate, company: Company, options?: { strip?: boolean }): {
   html: string;
   missing: string[];
+  values: Record<string, unknown>;
   invoice?: { milestone: string; total: number; fmt: (amount: number) => string };
 };
 export function pageHTML(body: string, company: Company): string;

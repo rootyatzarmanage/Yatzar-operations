@@ -1,4 +1,4 @@
-from yo.models.inventory import InventoryDocument, InventoryMail
+from yo.models.inventory import InventoryDocument, InventoryFile, InventoryMail
 from yo.models.base import Base, SoftDeleteMixin, TimestampMixin
 from yo.models.employee import Employee
 from yo.models.permission import Menu, Role, RolePermission

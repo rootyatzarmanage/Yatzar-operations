@@ -1,4 +1,5 @@
 import DOMPurify from "dompurify";
+import { Component, createRef } from "react";
 import { DOC_CSS } from "./documentEngine";
 
 export const safeDocument = (html: string) => DOMPurify.sanitize(html, {
@@ -8,9 +9,31 @@ const paper = (html: string) => `<!doctype html><html><head><meta charset="utf-8
 <style>${DOC_CSS}body{margin:24px;background:white} @page{size:A4;margin:16mm} @media print{body{margin:0}}</style>
 </head><body><div class="doc">${safeDocument(html)}</div></body></html>`;
 
-export function DocumentPreview({ html, title }: { html: string; title: string }) {
-  return <iframe title={title} className="h-[32rem] w-full rounded-lg border border-gray-200 bg-white dark:border-gray-700"
-    sandbox="" srcDoc={paper(html)} />;
+type DocumentPreviewProps = { html: string; title: string };
+
+export class DocumentPreview extends Component<DocumentPreviewProps, {}, number> {
+  private frame = createRef<HTMLIFrameElement>();
+  private scrollTop = 0;
+
+  getSnapshotBeforeUpdate(): number {
+    try { return this.frame.current?.contentWindow?.scrollY ?? 0; }
+    catch { return 0; }
+  }
+
+  componentDidUpdate(_previousProps: Readonly<DocumentPreviewProps>, _previousState: Readonly<{}>, scrollTop: number) {
+    this.scrollTop = scrollTop;
+  }
+
+  private restoreScroll = () => {
+    try { this.frame.current?.contentWindow?.scrollTo(0, this.scrollTop); }
+    catch { /* The isolated preview may not expose its scroll position. */ }
+  };
+
+  render() {
+    const { html, title } = this.props;
+    return <iframe ref={this.frame} title={title} className="h-[32rem] w-full rounded-lg border border-gray-200 bg-white dark:border-gray-700"
+      sandbox="allow-same-origin" srcDoc={paper(html)} onLoad={this.restoreScroll} />;
+  }
 }
 
 export function downloadFile(content: string, filename: string, type: string) {

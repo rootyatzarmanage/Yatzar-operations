@@ -887,11 +887,8 @@ function fillTokens(html, values, params, missing) {
     let changed = false;
     html = html.replace(/\{\{([A-Z0-9_]+)\}\}/g, (m, key) => {
       changed = true;
-      let val = values[key];
-      if (val === undefined || val === null) {
-        const p = params[key];
-        if (p !== undefined && String(p).trim() !== "") val = esc(p);
-      }
+      const p = params[key];
+      let val = p !== undefined && String(p).trim() !== "" ? esc(p) : values[key];
       if (val === undefined || val === null) {
         missing.add(key);
         return `\u0001${key}\u0002`;
@@ -928,7 +925,7 @@ function renderDoc(
   });
   if (opts.strip) html = html.replace(/<div class="note">[\s\S]*?<\/div>/g, "");
   html = html.replace(/<col width="(\d+(?:\.\d+)?)">/g, '<col width="$1%">');
-  return { html, missing: [...missing], calc: ctx.calc, invoice: meta.invoice };
+  return { html, missing: [...missing], calc: ctx.calc, invoice: meta.invoice, values: ctx.values };
 }
 function letterhead(ST = DEFAULT_SETTINGS) {
   return `<div class="lh"><div class="lh-name">${esc(ST.name)}</div><div class="lh-addr">${esc(ST.addr)} · ${esc(ST.phone)} · ${esc(ST.email)}</div></div>`;

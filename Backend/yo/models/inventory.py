@@ -28,6 +28,20 @@ class InventoryDocument(Base):
     issued_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
 
 
+class InventoryFile(Base):
+    __tablename__ = "inventory_files"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    contact_id: Mapped[UUID] = mapped_column(ForeignKey("contacts.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    storage_name: Mapped[str] = mapped_column(String(80), unique=True)
+    content_type: Mapped[str] = mapped_column(String(255))
+    size: Mapped[int] = mapped_column(Integer)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    uploaded_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+
+
 class InventoryMail(Base):
     __tablename__ = "inventory_mail"
 

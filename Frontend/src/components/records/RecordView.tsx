@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { linkedinHref } from "@/utils/linkedin";
 import TagBadge from "@/components/common/TagBadge";
-import RecordInventory, { type RecordInventoryProps, type RecordInventoryTab } from "@/components/inventory/RecordInventory";
+import RecordInventory, { type InventoryMailFlow, type RecordInventoryProps, type RecordInventoryTab } from "@/components/inventory/RecordInventory";
+import InventoryBulkMail from "@/components/inventory/InventoryBulkMail";
 
 export type ViewItem = { label: string; value: string; link?: boolean };
 export type ViewBlock = { title: string; subtitle?: string; items: ViewItem[] };
@@ -38,20 +39,43 @@ export default function RecordView({
   singular, plural, name, subtitle, badge, tagBadge, imageUrl, blocks, actions,
   onBack, onEdit, related = [], timeline = [], inventory,
 }: Props) {
-  const [tab, setTab] = useState<"overview" | "timeline" | RecordInventoryTab>("overview");
-  const [inventoryTab, setInventoryTab] = useState<RecordInventoryTab>();
   const inventoryTabs: RecordInventoryTab[] = inventory
     ? ["Documents", "Register", ...(inventory.stage === "customer" ? ["Pricing", "Progress"] as const : [])]
     : [];
+  const storageKey = inventory ? `record-view-tab:${inventory.workspace}:${inventory.record}` : undefined;
+  const readSavedTab = (): "overview" | "timeline" | RecordInventoryTab => {
+    if (!storageKey) return "overview";
+    try {
+      const saved = sessionStorage.getItem(storageKey);
+      if (saved === "overview" || saved === "timeline" || inventoryTabs.includes(saved as RecordInventoryTab)) return saved as "overview" | "timeline" | RecordInventoryTab;
+    } catch { /* Storage can be disabled by browser privacy settings. */ }
+    return "overview";
+  };
+  const [tab, setTab] = useState<"overview" | "timeline" | RecordInventoryTab>(readSavedTab);
+  const [inventoryTab, setInventoryTab] = useState<RecordInventoryTab>(() => {
+    const saved = readSavedTab();
+    return inventoryTabs.includes(saved as RecordInventoryTab) ? saved as RecordInventoryTab : "Documents";
+  });
+  useEffect(() => {
+    if (!storageKey) return;
+    try { sessionStorage.setItem(storageKey, tab); } catch { /* Storage can be disabled by browser privacy settings. */ }
+  }, [storageKey, tab]);
   const openInventoryTab = (item: RecordInventoryTab) => {
     setInventoryTab(item);
     setTab(item);
   };
   const [emailTab, setEmailTab] = useState<"Mails" | "Drafts" | "Scheduled">("Mails");
+  const [mailFlow, setMailFlow] = useState<InventoryMailFlow>();
+  const [mailNotice, setMailNotice] = useState("");
   const initials = initialsOf(name);
+
+  if (mailFlow && inventory) return <InventoryBulkMail workspace={inventory.workspace} targets={[mailFlow.target]}
+    initialSelectedIds={[mailFlow.target.id]} singleRecipient initialTemplateCode={mailFlow.templateCode} initialDocumentCodes={mailFlow.documentCodes}
+    onClose={() => setMailFlow(undefined)} onSaved={(notice) => { setMailFlow(undefined); setMailNotice(notice); }} />;
 
   return (
     <div className="w-full">
+      {mailNotice && <div role="status" className="mb-3 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/30 dark:text-green-300">{mailNotice}</div>}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <button type="button" onClick={onBack} className="inline-flex items-center gap-2 text-sm font-medium text-[#00a6f4] hover:underline">
           <span aria-hidden="true">←</span> Back to {plural}
@@ -78,8 +102,8 @@ export default function RecordView({
           onClick={() => openInventoryTab(item)} className="app-tab">{item}</button>)}
         <button type="button" role="tab" aria-selected={tab === "timeline"} onClick={() => setTab("timeline")} className="app-tab">Timeline</button>
       </div>
-      {inventory && inventoryTab && <div hidden={!inventoryTabs.some((item) => item === tab)}>
-        <RecordInventory key={`${inventory.workspace}:${inventory.record}`} {...inventory} tab={inventoryTab} setTab={openInventoryTab} />
+      {inventory && inventoryTab && <div hidden={!inventoryTabs.some((item) => item === tab) && tab !== "Mail"}>
+        <RecordInventory key={`${inventory.workspace}:${inventory.record}`} {...inventory} onOpenMail={setMailFlow} tab={inventoryTab} setTab={openInventoryTab} />
       </div>}
 
       {tab === "timeline" ? <section className={`${card} min-h-96 p-5 sm:p-6`}>

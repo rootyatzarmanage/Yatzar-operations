@@ -5,7 +5,8 @@ from html import escape
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, File, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 
 from yo.core.auth.dependencies import CurrentUser
@@ -14,7 +15,7 @@ from yo.core.exceptions import AppException, ConflictException
 from yo.core.mail_worker_notify import notify_mail_worker
 from yo.core.schemas.responses import SuccessResponse
 from yo.models.contact import Contact
-from yo.models.inventory import InventoryDocument, InventoryMail
+from yo.models.inventory import InventoryDocument, InventoryFile, InventoryMail
 from yo.models.workspace import Workspace
 from yo.schemas.requests.inventory import (
     DocumentStatusInput, InventoryBatchMailInput, InventoryColumnsInput, InventoryMailInput, InventoryProfileInput,
@@ -24,8 +25,11 @@ from yo.schemas.responses.inventory import DocumentResponse, InventoryMailRespon
 from yo.services.inventory import clean_html, unique_addresses, update_progress
 from yo.services.role import RoleService
 from yo.services.workspace import WorkspaceService
+from yo.core.storage import STORAGE_DIR
+from uuid import uuid4
 
 router = APIRouter(prefix="/inventory/{workspace_id}", tags=["Inventory"])
+MAX_RECORD_FILE_SIZE = 25 * 1024 * 1024
 DEFAULT_TEMPLATES = {
     item["code"]: {**item, "version": 1, "builtin": True, "subject": item.get("subject") or "",
                    "versioned": item.get("versioned", True), "fy": item.get("fy", False),
@@ -205,6 +209,9 @@ async def get_inventory_record(workspace_id: UUID, contact_id: UUID, session: Da
     mails = await session.scalars(select(InventoryMail).where(
         InventoryMail.contact_id == contact_id, InventoryMail.workspace_id == workspace_id,
     ).order_by(InventoryMail.created_at.desc()))
+    files = await session.scalars(select(InventoryFile).where(
+        InventoryFile.contact_id == contact_id, InventoryFile.workspace_id == workspace_id,
+    ).order_by(InventoryFile.uploaded_at.desc()))
     full_name = " ".join(value for value in (contact.first_name, contact.last_name) if value)
     fields = {
         "legalName": contact.company or full_name, "shortName": contact.company or contact.first_name or "",
@@ -221,8 +228,65 @@ async def get_inventory_record(workspace_id: UUID, contact_id: UUID, session: Da
     return SuccessResponse(data={
         "stage": contact.stage, "defaults": fields, "profile": contact.inventory_profile,
         "documents": [DocumentResponse.model_validate(doc) for doc in documents],
+        "files": [{"id": str(file.id), "name": file.name, "content_type": file.content_type, "size": file.size,
+                   "uploaded_at": file.uploaded_at} for file in files],
         "mails": [InventoryMailResponse.model_validate(mail) for mail in mails],
     })
+
+
+@router.post("/records/{contact_id}/files")
+async def upload_inventory_file(workspace_id: UUID, contact_id: UUID, session: DatabaseSession,
+                                current_user: CurrentUser, file: UploadFile = File(...)):
+    await inventory_workspace(session, current_user, workspace_id, "create")
+    await inventory_contact(session, current_user, workspace_id, contact_id, "update")
+    name = Path((file.filename or "upload").replace("\\", "/")).name[:255]
+    if not name or name in {".", ".."}:
+        raise AppException("Choose a valid file.", 400)
+    content = await file.read(MAX_RECORD_FILE_SIZE + 1)
+    if not content:
+        raise AppException("The file is empty.", 400)
+    if len(content) > MAX_RECORD_FILE_SIZE:
+        raise AppException("Files must be 25 MB or smaller.", 413)
+    storage_name = f"{uuid4().hex}.bin"
+    directory = STORAGE_DIR / "inventory-records" / str(workspace_id) / str(contact_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / storage_name).write_bytes(content)
+    row = InventoryFile(id=uuid4(), workspace_id=workspace_id, contact_id=contact_id, name=name,
+        storage_name=storage_name, content_type=file.content_type or "application/octet-stream", size=len(content), uploaded_by=current_user.id)
+    session.add(row)
+    await session.flush()
+    return SuccessResponse(data={"id": str(row.id), "name": row.name, "content_type": row.content_type,
+        "size": row.size, "uploaded_at": row.uploaded_at})
+
+
+@router.get("/records/{contact_id}/files/{file_id}")
+async def download_inventory_file(workspace_id: UUID, contact_id: UUID, file_id: UUID,
+                                  session: DatabaseSession, current_user: CurrentUser):
+    await inventory_workspace(session, current_user, workspace_id)
+    await inventory_contact(session, current_user, workspace_id, contact_id)
+    row = await session.scalar(select(InventoryFile).where(InventoryFile.id == file_id,
+        InventoryFile.workspace_id == workspace_id, InventoryFile.contact_id == contact_id))
+    if row is None:
+        raise AppException("Uploaded file not found.", 404)
+    path = STORAGE_DIR / "inventory-records" / str(workspace_id) / str(contact_id) / row.storage_name
+    if not path.is_file():
+        raise AppException("Uploaded file is missing from storage.", 404)
+    return FileResponse(path, media_type=row.content_type, filename=row.name)
+
+
+@router.delete("/records/{contact_id}/files/{file_id}")
+async def delete_inventory_file(workspace_id: UUID, contact_id: UUID, file_id: UUID,
+                                session: DatabaseSession, current_user: CurrentUser):
+    await inventory_workspace(session, current_user, workspace_id, "update")
+    await inventory_contact(session, current_user, workspace_id, contact_id, "update")
+    row = await session.scalar(select(InventoryFile).where(InventoryFile.id == file_id,
+        InventoryFile.workspace_id == workspace_id, InventoryFile.contact_id == contact_id).with_for_update())
+    if row is None:
+        raise AppException("Uploaded file not found.", 404)
+    path = STORAGE_DIR / "inventory-records" / str(workspace_id) / str(contact_id) / row.storage_name
+    path.unlink(missing_ok=True)
+    await session.delete(row)
+    return SuccessResponse(data=True)
 
 
 @router.put("/records/{contact_id}/profile")

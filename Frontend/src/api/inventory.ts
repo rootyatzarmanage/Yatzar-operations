@@ -1,4 +1,4 @@
-import { request } from "@/api/client";
+import { API_BASE, getAuthToken, request } from "@/api/client";
 
 export type ColumnType = "text" | "number" | "percent" | "yesno" | "date" | "status";
 export type InventoryColumn = { key: string; label: string; type: ColumnType };
@@ -86,6 +86,7 @@ export type IssuedDocument = {
   issued_at: string;
   meta: Record<string, string>;
 };
+export type InventoryFile = { id: string; name: string; content_type: string; size: number; uploaded_at: string };
 
 export type Sender = "workspace" | "user" | "manual";
 export type Mail = {
@@ -122,6 +123,7 @@ export type InventoryRecord = {
   defaults: Record<string, string>;
   profile: Profile | null;
   documents: IssuedDocument[];
+  files: InventoryFile[];
   mails: Mail[];
 };
 
@@ -145,6 +147,21 @@ export const saveInventorySettings = (workspace: string, company: Company, rate:
   request<{ company: Company; rate: Rate }>(`${inventoryPath(workspace)}/settings`, json("PUT", { company, rate }));
 export const getInventoryRecord = (workspace: string, record: string) =>
   request<InventoryRecord>(recordPath(workspace, record));
+export const uploadInventoryFile = (workspace: string, record: string, file: File) => {
+  const form = new FormData(); form.append("file", file);
+  return request<InventoryFile>(`${recordPath(workspace, record)}/files`, { method: "POST", body: form });
+};
+export const deleteInventoryFile = (workspace: string, record: string, file: string) =>
+  request<boolean>(`${recordPath(workspace, record)}/files/${file}`, { method: "DELETE" });
+export const downloadInventoryFile = async (workspace: string, record: string, file: InventoryFile) => {
+  const token = getAuthToken();
+  const response = await fetch(`${API_BASE}${recordPath(workspace, record)}/files/${file.id}`, {
+    credentials: "include", headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  });
+  if (!response.ok) throw new Error("Unable to download this file.");
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a"); link.href = url; link.download = file.name; link.click(); URL.revokeObjectURL(url);
+};
 export const saveInventoryProfile = (workspace: string, record: string, profile: Profile) =>
   request<Profile>(`${recordPath(workspace, record)}/profile`, json("PUT", profile));
 export const issueDocument = (workspace: string, record: string, id: string, template: Template,
