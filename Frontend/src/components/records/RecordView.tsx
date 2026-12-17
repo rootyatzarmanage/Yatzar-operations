@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { linkedinHref } from "@/utils/linkedin";
 import TagBadge from "@/components/common/TagBadge";
+import RecordInventory, { type RecordInventoryProps, type RecordInventoryTab } from "@/components/inventory/RecordInventory";
 
 export type ViewItem = { label: string; value: string; link?: boolean };
 export type ViewBlock = { title: string; subtitle?: string; items: ViewItem[] };
@@ -20,6 +21,7 @@ type Props = {
   onEdit?: () => void;
   related?: { title: string; items: { title: string; detail?: string; href?: string }[] }[];
   timeline?: { title: string; detail?: string; date?: string }[];
+  inventory?: RecordInventoryProps;
 };
 
 const card = "rounded-xl border border-[#d8edf8] bg-white shadow-[0_1px_3px_rgba(15,76,117,0.06)] dark:border-gray-800 dark:bg-gray-dark";
@@ -34,9 +36,17 @@ const websiteHref = (value: string) => {
 
 export default function RecordView({
   singular, plural, name, subtitle, badge, tagBadge, imageUrl, blocks, actions,
-  onBack, onEdit, related = [], timeline = [],
+  onBack, onEdit, related = [], timeline = [], inventory,
 }: Props) {
-  const [tab, setTab] = useState<"overview" | "timeline">("overview");
+  const [tab, setTab] = useState<"overview" | "timeline" | RecordInventoryTab>("overview");
+  const [inventoryTab, setInventoryTab] = useState<RecordInventoryTab>();
+  const inventoryTabs: RecordInventoryTab[] = inventory
+    ? ["Documents", "Register", ...(inventory.stage === "customer" ? ["Pricing", "Progress"] as const : [])]
+    : [];
+  const openInventoryTab = (item: RecordInventoryTab) => {
+    setInventoryTab(item);
+    setTab(item);
+  };
   const [emailTab, setEmailTab] = useState<"Mails" | "Drafts" | "Scheduled">("Mails");
   const initials = initialsOf(name);
 
@@ -62,14 +72,20 @@ export default function RecordView({
         {actions && <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">{actions}</div>}
       </section>
 
-      <div className="mb-3 flex border-b border-[#d8edf8] dark:border-gray-800" role="tablist" aria-label={`${singular} details`}>
-        {(["overview", "timeline"] as const).map((item) => <button key={item} type="button" role="tab" aria-selected={tab === item} onClick={() => setTab(item)} className={`relative px-4 py-2.5 text-sm font-medium transition ${tab === item ? "text-[#008ecf] after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-[#00a6f4] dark:text-[#57c5fb]" : "text-[#688397] hover:text-[#008ecf] dark:text-gray-300"}`}>{item === "overview" ? "Overview" : "Timeline"}</button>)}
+      <div className="mb-3 flex overflow-x-auto border-b border-[#d8edf8] dark:border-gray-800" role="tablist" aria-label={`${singular} details`}>
+        <button type="button" role="tab" aria-selected={tab === "overview"} onClick={() => setTab("overview")} className="app-tab">Overview</button>
+        {inventoryTabs.map((item) => <button key={item} type="button" role="tab" aria-selected={tab === item}
+          onClick={() => openInventoryTab(item)} className="app-tab">{item}</button>)}
+        <button type="button" role="tab" aria-selected={tab === "timeline"} onClick={() => setTab("timeline")} className="app-tab">Timeline</button>
       </div>
+      {inventory && inventoryTab && <div hidden={!inventoryTabs.some((item) => item === tab)}>
+        <RecordInventory key={`${inventory.workspace}:${inventory.record}`} {...inventory} tab={inventoryTab} setTab={openInventoryTab} />
+      </div>}
 
       {tab === "timeline" ? <section className={`${card} min-h-96 p-5 sm:p-6`}>
         <h3 className="border-b border-[#e5f2f9] pb-3 text-base font-semibold text-[#183b50] dark:border-gray-800 dark:text-white/90">Timeline History</h3>
         <div className="mt-5">{timeline.length ? <div className="relative space-y-6 pl-7 before:absolute before:bottom-1 before:left-[5px] before:top-1 before:w-0.5 before:bg-[#00a6f4]/35">{timeline.map((event, index) => <div key={`${event.title}-${index}`} className="relative"><span className="absolute -left-7 top-1 size-3 rounded-full border-2 border-white bg-[#00a6f4] ring-1 ring-[#00a6f4] dark:border-gray-900"/><p className="text-sm font-medium text-[#24485d] dark:text-white/90">{event.title}</p>{event.detail && <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{event.detail}</p>}{event.date && <p className="mt-1 text-xs text-gray-400">{new Date(event.date).toLocaleString()}</p>}</div>)}</div> : <p className="text-sm text-gray-500">No timeline activity found.</p>}</div>
-      </section> : <div className={`grid grid-cols-1 items-start gap-4 ${related.length ? "min-[600px]:grid-cols-12" : ""}`}>
+      </section> : tab === "overview" ? <div className={`grid grid-cols-1 items-start gap-4 ${related.length ? "min-[600px]:grid-cols-12" : ""}`}>
         <div className={`space-y-4 ${related.length ? "min-[600px]:col-span-7" : ""}`}>
           {blocks.map((block) => <section key={block.title} className={`${card} overflow-hidden`}>
             <div className="border-b border-[#e7f2f8] px-4 py-3 dark:border-gray-800"><h3 className="text-sm font-semibold text-[#183b50] dark:text-white/90">{block.title}</h3>{block.subtitle && <p className="mt-0.5 text-xs text-[#7892a3] dark:text-gray-400">{block.subtitle}</p>}</div>
@@ -99,7 +115,7 @@ export default function RecordView({
             </section>;
           })}
         </aside>}
-      </div>}
+      </div> : null}
     </div>
   );
 }

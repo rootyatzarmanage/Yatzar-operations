@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ScrollToTop } from "./components/common/ScrollToTop";
 import AppLayout from "./layout/AppLayout";
 import AppPermission from "./pages/AppPermission";
+import Inventory from "./pages/Inventory";
 import Contacts from "./pages/Contacts";
 import Customers from "./pages/Customers";
 import Leads from "./pages/Leads";
@@ -216,6 +217,8 @@ export default function App() {
               <Route path="customers" element={<MenuPermissionRoute menu="Customers"><Customers /></MenuPermissionRoute>} />
               <Route path="customers/:recordId" element={<MenuPermissionRoute menu="Customers"><Customers /></MenuPermissionRoute>} />
               <Route path="customers/:recordId/:recordAction" element={<MenuPermissionRoute menu="Customers"><Customers /></MenuPermissionRoute>} />
+              <Route path="inventory/products" element={<MenuPermissionRoute menu="Inventory" requireWorkspace><Inventory key="products" section="products" /></MenuPermissionRoute>} />
+              <Route path="inventory/templates" element={<MenuPermissionRoute menu="Inventory" requireWorkspace><Inventory key="templates" section="templates" /></MenuPermissionRoute>} />
               <Route path="task" element={<PermissionRoute menu="Tasks"><Task /></PermissionRoute>} />
               <Route path="meetings" element={<PermissionRoute menu="Meetings"><Meetings /></PermissionRoute>} />
               <Route path="calls" element={<PermissionRoute menu="Calls"><Calls /></PermissionRoute>} />

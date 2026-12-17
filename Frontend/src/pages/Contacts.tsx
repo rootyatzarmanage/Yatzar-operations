@@ -1,3 +1,4 @@
+import InventoryBulkMail from "@/components/inventory/InventoryBulkMail";
 import { listOptions } from "@/api/options";
 import { listTags, type Tag } from "@/api/tags";
 import {
@@ -294,6 +295,9 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const canDelete = hasPermission(user, "Contacts", "delete");
   const { t } = useTranslation();
   const { currentWorkspace } = useWorkspace();
+  const canSendInventoryMail = Boolean(currentWorkspace && canUpdate && hasPermission(user, "Inventory") && hasPermission(user, "Inventory", "create"));
+  const canSelectRows = canDelete || canUpdate || canSendInventoryMail;
+  const [showInventoryMail, setShowInventoryMail] = useState(false);
   const contactColumnsStorageKey = `yatzar:visible-columns:contacts:${currentWorkspace?.id ?? "all"}`;
   const { visibleColumns, saveVisibleColumns } = usePersistentVisibleColumns(contactColumnsStorageKey, contactColumnOptions);
   const isColumnVisible = (id: string) => visibleColumns.includes(id);
@@ -1319,7 +1323,13 @@ const handleBulkTag = async () => {
 
   const assignedTag = tags.find((tag) => tag.id === formValues.tagId);
 
-  return (
+  return showInventoryMail && canSendInventoryMail && currentWorkspace ? <InventoryBulkMail workspace={currentWorkspace.id}
+    targets={contacts.map((contact) => ({
+      id: contact.id, name: [contact.firstName, contact.lastName].filter(Boolean).join(" ") || contact.email || "Contact", email: contact.email, module: "contacts", fields: contact as unknown as Record<string, unknown>,
+    }))} initialSelectedIds={selectedIds} tagOptions={tags.map(({ id, name }) => ({ id, name }))}
+    onClose={() => setShowInventoryMail(false)} onSaved={(message) => {
+      setShowInventoryMail(false); setSelectedIds([]); setNotice(message);
+    }} /> : (
     <>
       {!embed && (
         <PageMeta
@@ -1464,31 +1474,32 @@ const handleBulkTag = async () => {
           </div>
         </div>
         
-{(canDelete || canUpdate) && selectedCount > 0 && (
+{canSelectRows && selectedCount > 0 && (
   <div className="flex flex-col gap-3 border-y border-gray-200 bg-blue-50/80 px-5 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800 dark:bg-white/5">
     <span className="text-sm text-gray-700 dark:text-gray-300">
       <strong>{selectedCount}</strong> selected
     </span>
 
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
+      {canSendInventoryMail && <button type="button" onClick={() => setShowInventoryMail(true)} className="h-10 rounded-lg border border-gray-200 bg-white px-4 text-sm font-medium dark:border-gray-700 dark:bg-gray-900">Send mail</button>}
       {canUpdate && <><div className="w-48"><SearchableTagPicker options={tags.filter((tag) => tag.status === 1).map((tag) => ({ id: tag.id, name: tag.name }))} value={bulkTagId ? [bulkTagId] : []} onChange={(ids) => setBulkTagId(ids[0] ?? "")} /></div><button type="button" disabled={isSaving || !bulkTagId} onClick={() => void handleBulkTag()} className="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white disabled:opacity-50">Assign tag</button></>}
-      {canDelete && <button
+      <button
         type="button"
         onClick={clearSelection}
         disabled={isSaving}
         className="h-10 rounded-lg border border-gray-200 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
       >
         Clear selection
-      </button>}
+      </button>
 
-      <button
+      {canDelete && <button
         type="button"
         onClick={requestBulkDelete}
         disabled={isSaving}
         className="h-10 rounded-lg bg-red-600 px-4 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
       >
         {isSaving ? "Deleting..." : `Delete ${selectedCount}`}
-      </button>
+      </button>}
     </div>
   </div>
 )}
@@ -1515,7 +1526,7 @@ const handleBulkTag = async () => {
           <table className="w-full min-w-[900px] text-start">
               <thead className="border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/2">
                 <tr>
-                  {(canDelete || canUpdate) && <th className="w-12 px-5 py-3">
+                  {canSelectRows && <th className="w-12 px-5 py-3">
                     <input
                       type="checkbox"
                       checked={allPageSelected}
@@ -1540,7 +1551,7 @@ const handleBulkTag = async () => {
                 {paginatedContacts.map(({ contact, workspaceIds }) => {
                   return (
                   <tr key={contact.id} className="transition hover:bg-gray-50 dark:hover:bg-white/2">
-                    {(canDelete || canUpdate) && <td className="px-5 py-4">
+                    {canSelectRows && <td className="px-5 py-4">
                       <input
                         type="checkbox"
                         checked={selectedIds.includes(contact.id)}
@@ -1822,6 +1833,11 @@ const handleBulkTag = async () => {
             ] },
           ]}
           related={contactRelated}
+          inventory={currentWorkspace && editingId && hasPermission(user, "Inventory") ? {
+            workspace: currentWorkspace.id, record: editingId, stage: "contact",
+            canUpdate: canUpdate && hasPermission(user, "Inventory", "update"),
+            canIssue: canUpdate && hasPermission(user, "Inventory", "create"),
+          } : undefined}
           timeline={contactTimeline}
         />
       )}

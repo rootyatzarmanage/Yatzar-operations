@@ -34,7 +34,7 @@ async def get_activity_notification_recipients(session: DatabaseSession, current
         ActivityNotificationRecipient.deleted_at.is_(None),
     ).order_by(ActivityNotificationRecipient.activity_type, ActivityNotificationRecipient.recipient_type, ActivityNotificationRecipient.email)))
     result = {}
-    for activity_type in ("calls", "meetings", "tasks"):
+    for activity_type in ("calls", "meetings", "tasks", "inventory"):
         activity_rows = [row for row in rows if row.activity_type == activity_type]
         result[activity_type] = ActivityRecipientListsResponse(
             to_emails=[row.email for row in activity_rows if row.recipient_type == "to"],
@@ -53,7 +53,8 @@ async def save_activity_notification_recipients(
     rows = list(await session.scalars(select(ActivityNotificationRecipient).with_for_update()))
     existing = {(row.activity_type, row.recipient_type, row.email): row for row in rows}
     requested = set()
-    for activity_type, recipient_lists in payload.model_dump().items():
+    recipient_groups = payload.model_dump(exclude_none=True)
+    for activity_type, recipient_lists in recipient_groups.items():
         for recipient_type, field in (("to", "to_emails"), ("cc", "cc_emails")):
             requested.update((activity_type, recipient_type, email) for email in recipient_lists[field])
     now = utcnow()
@@ -72,7 +73,7 @@ async def save_activity_notification_recipients(
             row.updated_at = now
             row.updated_by = current_user.id
     for key, row in existing.items():
-        if key not in requested and row.deleted_at is None:
+        if key[0] in recipient_groups and key not in requested and row.deleted_at is None:
             row.deleted_at = now
             row.deleted_by = current_user.id
             row.updated_at = now
@@ -303,7 +304,7 @@ async def save_email_notification_settings(
             row.summary_subject = payload.summary_subject
             row.summary_template = payload.summary_template
     for key, row in existing.items():
-        if key not in requested and row.deleted_at is None:
+        if key[0] in recipient_groups and key not in requested and row.deleted_at is None:
             row.deleted_at = now
             row.deleted_by = current_user.id
             row.updated_at = now

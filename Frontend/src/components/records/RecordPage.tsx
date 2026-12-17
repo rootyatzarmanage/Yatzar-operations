@@ -1,3 +1,4 @@
+import InventoryBulkMail from "@/components/inventory/InventoryBulkMail";
 import type { RecordValues, StoredRecord } from "@/storage/localStore";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
@@ -186,7 +187,9 @@ export default function RecordPage<T extends StoredRecord>({
   const canCreate = hasPermission(user, permissionMenu, "create");
   const canUpdate = hasPermission(user, permissionMenu, "update");
   const canDelete = hasPermission(user, permissionMenu, "delete");
-  const canSelectRows = canDelete || (canUpdate && Boolean(onBulkTag));
+  const canSendInventoryMail = Boolean(currentWorkspace && recordRoutes && canUpdate && hasPermission(user, "Inventory") && hasPermission(user, "Inventory", "create"));
+  const canSelectRows = canDelete || canSendInventoryMail || (canUpdate && Boolean(onBulkTag));
+  const [showInventoryMail, setShowInventoryMail] = useState(false);
   const allFields = useMemo(
     () => sections.flatMap((section) => section.fields),
     [sections],
@@ -885,7 +888,13 @@ export default function RecordPage<T extends StoredRecord>({
     if (canCreate) openAdd();
   }, [embed, canCreate]);
 
-  return (
+  return showInventoryMail && canSendInventoryMail && currentWorkspace ? <InventoryBulkMail workspace={currentWorkspace.id}
+    targets={records.map((record) => ({
+      id: record.id, name: recordName(record), email: String(record.email ?? ""), module: plural.toLowerCase(), fields: record as unknown as Record<string, unknown>,
+    }))} initialSelectedIds={selectedIds} tagOptions={bulkTagOptions}
+    onClose={() => setShowInventoryMail(false)} onSaved={(message) => {
+      setShowInventoryMail(false); setSelectedIds([]); setNotice(message);
+    }} /> : (
     <>
       {!embed && <PageMeta title={`${pageTitle} | Yatzar Operations`} description={`Yatzar Operations ${plural}`} />}
       {!embed && <PageBreadcrumb pageTitle={pageTitle} parent={parent} />}
@@ -1024,7 +1033,8 @@ export default function RecordPage<T extends StoredRecord>({
           {canSelectRows && selectedCount > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 bg-blue-50 px-5 py-3 text-sm dark:border-gray-800 dark:bg-white/5">
               <span><b>{selectedCount}</b> selected</span>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                {canSendInventoryMail && <button type="button" onClick={() => setShowInventoryMail(true)} className={toolBtn}>Send mail</button>}
                 {canUpdate && onBulkTag && bulkTagOptions && <><div className="w-48"><SearchableTagPicker options={bulkTagOptions.filter((tag) => tag.id)} value={bulkTagId ? [bulkTagId] : []} onChange={(ids) => setBulkTagId(ids[0] ?? "")} /></div><button type="button" disabled={!bulkTagId} onClick={() => void bulkAssignTag()} className="h-10 rounded-lg bg-brand-500 px-3 text-sm font-medium text-white disabled:opacity-50">Assign tag</button></>}
                 <button type="button" onClick={() => setSelectedIds([])} className={toolBtn}>Clear selection</button>
                 {canDelete && <button type="button" onClick={bulkDelete} className="inline-flex h-10 items-center rounded-lg bg-red-600 px-3 text-sm font-medium text-white hover:bg-red-500">Delete {selectedCount}</button>}
@@ -1178,6 +1188,13 @@ export default function RecordPage<T extends StoredRecord>({
           tagBadge={viewTagBadge?.(viewRecord)}
           blocks={viewBlocks(viewRecord)}
           related={relatedItems}
+          inventory={currentWorkspace && recordRoutes && hasPermission(user, "Inventory") ? {
+            workspace: currentWorkspace.id, record: viewRecord.id,
+            stage: permissionMenu === "Customers" ? "customer" : "lead",
+            customerNumber: typeof viewRecord.customerId === "string" ? viewRecord.customerId : undefined,
+            canUpdate: canUpdate && hasPermission(user, "Inventory", "update"),
+            canIssue: canUpdate && hasPermission(user, "Inventory", "create"),
+          } : undefined}
           timeline={timelineItems}
           actions={moveButtons(viewRecord)}
           onBack={() => {

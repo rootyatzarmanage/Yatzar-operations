@@ -10,7 +10,7 @@ from yo.core.database.base import Base, TimestampMixin
 class ActivityNotificationRecipient(Base, TimestampMixin):
     __tablename__ = "activity_notification_recipients"
     __table_args__ = (
-        CheckConstraint("activity_type IN ('calls', 'meetings', 'tasks')", name="ck_activity_notification_recipient_category"),
+        CheckConstraint("activity_type IN ('calls', 'meetings', 'tasks', 'inventory')", name="ck_activity_notification_recipient_category"),
         CheckConstraint("recipient_type IN ('to', 'cc')", name="ck_activity_notification_recipient_type"),
         Index(
             "uq_activity_notification_recipient_active",

@@ -66,6 +66,7 @@ class Contact(Base):
     other_building: Mapped[str | None] = mapped_column(String(255), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     email_opt_out: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    inventory_profile: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     purchased_products: Mapped[list[dict]] = mapped_column(JSONB, default=list, server_default="[]", nullable=False)
     stage: Mapped[str] = mapped_column(String(20),default="contact",nullable=False,index=True)
     created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True),ForeignKey("users.id"),nullable=True)

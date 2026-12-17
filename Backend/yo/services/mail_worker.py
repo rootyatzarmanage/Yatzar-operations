@@ -19,6 +19,8 @@ from yo.models.call import Call
 from yo.models.contact import Contact, ContactTag
 from yo.models.email_marketing import EmailMarketing, EmailMarketingRecipient
 from yo.models.mail_delivery import MailDelivery
+from yo.models.inventory import InventoryMail
+from yo.services.inventory import process_inventory_mail
 from yo.models.control_panel import (
     DEFAULT_ACTIVITY_EMAIL_TEMPLATE,
     DEFAULT_EMAIL_SUMMARY_SUBJECT,
@@ -590,6 +592,7 @@ async def _tick_work():
             logger.exception("Mail worker could not send campaign summary for %s", campaign_id)
     from yo.services.calendar_mail import sweep_calendar_mail  # local import avoids a circular import
     await sweep_calendar_mail()
+    await process_inventory_mail(now, settings.MAIL_MAX_PER_TICK)
 
 
 ADVISORY_LOCK_KEY = 735921864203
@@ -653,9 +656,12 @@ async def seconds_until_next_work(max_idle_seconds=None) -> float:
             CalendarEventGuest.cancel_sent.is_(False),
         )
         pending_calendar = await session.scalar(select(exists(pending_new.union(pending_cancel))))
+        active_inventory = await session.scalar(select(func.min(InventoryMail.scheduled_at)).where(
+            InventoryMail.status.in_(("Queued", "Scheduled")),
+        ))
         if active_campaign or active_delivery or pending_calendar:
             return settings.MAIL_POLL_SECONDS
-        moments = []
+        moments = [active_inventory]
         for model in (Task, Meeting, Call, CalendarEvent):
             moments.append(await session.scalar(select(func.min(model.next_reminder_at)).where(
                 model.deleted_at.is_(None), model.next_reminder_at.is_not(None),

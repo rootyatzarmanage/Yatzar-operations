@@ -1,0 +1,174 @@
+from typing import Literal
+from uuid import UUID
+
+from pydantic import AwareDatetime, BaseModel, EmailStr, Field, StringConstraints
+from typing_extensions import Annotated
+
+
+ColumnValue = Annotated[str, StringConstraints(max_length=2000)] | float | bool
+ColumnValues = dict[str, ColumnValue]
+DiscountRow = tuple[int, float] | tuple[int, float, ColumnValues]
+
+
+class InventoryColumn(BaseModel):
+    key: str = Field(pattern=r"^[a-zA-Z][a-zA-Z0-9_-]{0,55}$")
+    label: str = Field(min_length=1, max_length=80)
+    type: Literal["text", "number", "percent", "yesno", "date", "status"]
+
+
+class InventoryColumnsInput(BaseModel):
+    columns: list[InventoryColumn] = Field(max_length=40)
+
+
+class ProductInput(BaseModel):
+    id: UUID
+    name: str = Field(min_length=1, max_length=150)
+    model: str = Field(default="", max_length=150)
+    category: str = Field(default="", max_length=150)
+    description: str = Field(default="", max_length=3000)
+    q1: Literal["Y", "N"] = "N"
+    q2: Literal["Y", "N"] = "N"
+    skus: int = Field(default=1, ge=0, le=100000)
+    formats: int = Field(default=0, ge=0, le=1000)
+    active: bool = True
+    extra: ColumnValues = Field(default_factory=dict, max_length=40)
+
+
+class TemplateInput(BaseModel):
+    code: str = Field(pattern=r"^[A-Z0-9][A-Z0-9_]{0,23}$")
+    name: str = Field(min_length=1, max_length=150)
+    stage: Literal["Enquiry", "Proposal", "Order", "Delivery", "Go-live", "Account"]
+    kind: Literal["doc", "email"]
+    subject: str = Field(default="", max_length=500)
+    body: str = Field(min_length=1, max_length=120000)
+    versioned: bool = True
+    fy: bool = False
+    internal: bool = False
+    params: list[str] = Field(default_factory=list, max_length=40)
+    defaults: dict[str, str] = Field(default_factory=dict, max_length=100)
+    expected_version: int = Field(default=0, ge=0)
+
+
+class HostingPlan(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    max: int = Field(ge=1)
+    onb: float = Field(ge=0, allow_inf_nan=False)
+    host: float = Field(ge=0, allow_inf_nan=False)
+    per: float = Field(ge=0, allow_inf_nan=False)
+    extra: ColumnValues = Field(default_factory=dict, max_length=40)
+
+
+class OptionalItem(BaseModel):
+    k: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,40}$")
+    name: str = Field(min_length=1, max_length=100)
+    rate: float = Field(ge=0, allow_inf_nan=False)
+    unit: str = Field(max_length=100)
+    extra: ColumnValues = Field(default_factory=dict, max_length=40)
+
+
+class RateInput(BaseModel):
+    version: str = Field(min_length=1, max_length=40)
+    date: str = Field(max_length=20)
+    tiers: dict[Literal["Simple", "Standard", "Complex"], float] = Field(min_length=3, max_length=3)
+    inclSku: int = Field(ge=0)
+    sku: float = Field(ge=0)
+    fmtPct: float = Field(ge=0, le=1)
+    expressOn: bool = True
+    existingOn: bool = True
+    expressPct: float = Field(ge=0, le=1)
+    existing: float = Field(ge=0)
+    change: float = Field(ge=0)
+    gst: float = Field(ge=0, le=1)
+    batch: int = Field(ge=1)
+    validity: int = Field(ge=1)
+    payDays: int = Field(ge=1)
+    renewCap: float = Field(ge=0, le=1)
+    extra: ColumnValues = Field(default_factory=dict, max_length=40)
+    plans: list[HostingPlan] = Field(min_length=1, max_length=30)
+    vol: list[DiscountRow] = Field(max_length=30)
+    years: list[DiscountRow] = Field(min_length=1, max_length=30)
+    optional: list[OptionalItem] = Field(max_length=50)
+
+
+SettingValue = Annotated[str, StringConstraints(max_length=1000)] | bool
+
+
+class InventorySettingsInput(BaseModel):
+    company: dict[str, SettingValue] = Field(max_length=45)
+    rate: RateInput
+
+
+class PricingOptions(BaseModel):
+    plan: str = Field(min_length=1, max_length=100)
+    years: int = Field(ge=1, le=100)
+    express: bool
+    existing: int = Field(ge=0, le=100000)
+    optional: dict[str, Annotated[int, Field(ge=0, le=100000)]] = Field(max_length=50)
+
+
+class WorkflowStep(BaseModel):
+    done: bool = False
+    na: bool = False
+    date: str = Field(default="", pattern=r"^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})?$")
+    note: str = Field(default="", max_length=3000)
+
+
+class DeliveryBatches(BaseModel):
+    delivered: int = Field(ge=0, le=100000)
+    approved: int = Field(ge=0, le=100000)
+
+
+class InventoryProfileInput(BaseModel):
+    version: int = Field(ge=0)
+    fields: dict[str, str] = Field(max_length=50)
+    params: dict[str, str] = Field(max_length=100)
+    products: list[ProductInput] = Field(max_length=500)
+    options: PricingOptions
+    steps: dict[str, WorkflowStep] = Field(max_length=40)
+    batches: DeliveryBatches
+    outcome: str = Field(max_length=100)
+
+
+class IssueDocumentInput(BaseModel):
+    id: UUID
+    code: str = Field(pattern=r"^[A-Z0-9][A-Z0-9_]{0,23}$")
+    name: str = Field(min_length=1, max_length=150)
+    template_version: int = Field(ge=1)
+    versioned: bool = True
+    fy: bool = False
+    new_reference: bool = False
+    html: str = Field(min_length=1, max_length=500000)
+    meta: dict[str, str] = Field(default_factory=dict, max_length=5)
+
+
+DocumentStatus = Literal["Issued", "Sent", "Signed", "Accepted", "Paid", "Superseded", "Void"]
+
+
+class DocumentStatusInput(BaseModel):
+    status: DocumentStatus
+
+
+class InventoryMailInput(BaseModel):
+    id: UUID
+    mode: Literal["send", "schedule", "draft"]
+    sender: Literal["workspace", "user", "manual"]
+    template_code: str | None = Field(default=None, pattern=r"^[A-Z0-9][A-Z0-9_]{0,23}$")
+    manual_from: EmailStr | None = None
+    to_emails: list[EmailStr] = Field(default_factory=list, max_length=100)
+    cc_emails: list[EmailStr] = Field(default_factory=list, max_length=100)
+    bcc_emails: list[EmailStr] = Field(default_factory=list, max_length=100)
+    subject: str = Field(default="", max_length=500, pattern=r"^[^\r\n]*$")
+    html: str = Field(default="", max_length=200000)
+    attachment_ids: list[UUID] = Field(default_factory=list, max_length=12)
+    document_codes: list[Annotated[str, StringConstraints(pattern=r"^[A-Z0-9][A-Z0-9_]{0,23}$")]] = Field(default_factory=list, max_length=12)
+    scheduled_at: AwareDatetime | None = None
+
+
+class InventoryBatchMessage(BaseModel):
+    record_id: UUID
+    mail: InventoryMailInput
+    issue_documents: list[IssueDocumentInput] = Field(default_factory=list, max_length=12)
+
+
+class InventoryBatchMailInput(BaseModel):
+    messages: list[InventoryBatchMessage] = Field(min_length=1, max_length=100)

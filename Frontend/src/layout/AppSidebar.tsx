@@ -13,7 +13,7 @@ import {
 } from "../icons";
 import { CalendarDays, Volume1, Calendar1, Tag, Bell, Activity, ChartNoAxesColumn } from 'lucide-react'
 import { ChevronLeft, MessageSquare, User, UsersRound, UserRoundPlus, UserRoundCheck, Trash2, ClipboardList, CalendarClock, Phone, Megaphone, Mail, Image, } from "lucide-react"
-import { Settings2 } from "lucide-react"
+import { Package, Settings2 } from "lucide-react"
 import { cn } from "../utils";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { listNotifications, NOTIFICATIONS_UPDATED_EVENT } from "@/api/notifications";
@@ -53,6 +53,8 @@ function permissionMenuForPath(path: string): string | null {
     "/calendar": "Meetings",
     "/calls": "Calls",
     "/campaigns": "Campaigns",
+    "/inventory/products": "Inventory",
+    "/inventory/templates": "Inventory",
     "/email-marketing": "Email Marketing",
     "/email-marketing/images": "Email Marketing",
     "/event-webinar": "Event Webinar",
@@ -136,6 +138,14 @@ const workspaceNavItems: NavItem[] = [
       { name: "Task", path: "/task" },
       { name: "Meetings", path: "/meetings" },
       { name: "Calls", path: "/calls" },
+    ],
+  },
+  {
+    icon: <Package size={24} />,
+    name: "Inventory",
+    subItems: [
+      { name: "Templates", path: "/inventory/templates" },
+      { name: "Products", path: "/inventory/products" },
     ],
   },
   {

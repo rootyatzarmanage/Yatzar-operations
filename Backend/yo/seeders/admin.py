@@ -16,6 +16,7 @@ MENU_SEEDS = [
     ("Teams", "teams", "/teams"),
     ("App Permission", "appPermission", "/app-permission"),
     ("Workspace", "workspace", "/workspace"),
+    ("Inventory", "inventory", "/inventory/products"),
     ("Activity Logs", "activityLogs", "/activity-logs"),
     ("Analytics", "analytics", "/analytics"),
     ("Contacts", "contacts", "/contacts"),

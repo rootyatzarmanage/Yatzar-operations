@@ -228,7 +228,7 @@ function EmailListModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="email-list-title"
-        className="max-h-[90vh] w-full max-w-4xl overflow-hidden rounded-2xl bg-white shadow-theme-xl dark:bg-gray-dark"
+        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-theme-xl dark:bg-gray-dark"
       >
         <header className="flex items-center justify-between border-b border-gray-200 px-6 py-5 dark:border-gray-800">
           <div>
@@ -251,7 +251,7 @@ function EmailListModal({
           </button>
         </header>
 
-        <div className="max-h-[65vh] overflow-y-auto p-6">
+        <div className="min-h-0 flex-1 overflow-y-auto p-6">
           <div className="mb-4 flex gap-2 overflow-x-auto border-b border-gray-200 dark:border-gray-800" role="tablist" aria-label="Recipient tags">
             {tagGroups.map((tag) => (
               <button
@@ -448,7 +448,7 @@ function EmailListModal({
           )}
         </div>
 
-        <footer className="flex items-center justify-between border-t border-gray-200 px-6 py-4 dark:border-gray-800">
+        <footer className="flex shrink-0 items-center justify-between border-t border-gray-200 px-6 py-4 dark:border-gray-800">
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
