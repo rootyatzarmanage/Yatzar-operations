@@ -649,7 +649,9 @@ export default function Calls({ embed }: EmbedProps = {}) {
                     <td className="px-3 py-4 text-sm whitespace-nowrap text-gray-600 sm:px-5 dark:text-gray-300">{formatDateTime(call.startTime)}</td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{formatDuration(call.durationSeconds)}</td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.account || "—"}</td>
-                    <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.contactName || "—"}</td>
+                    <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.contactName && call.contactId
+                      ? <Link to={`/workspace/${currentWorkspace?.id}/contacts/${call.contactId}`} className="font-medium text-gray-600 hover:text-gray-900 hover:underline dark:text-gray-300 dark:hover:text-white">{call.contactName}</Link>
+                      : call.contactName || "—"}</td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.owner || callOwner}</td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.assignedTo || "—"}</td>
                     <td className="px-3 py-4 sm:px-5">

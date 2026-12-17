@@ -23,6 +23,7 @@ import { getEmailMarketingRecipients } from "@/api/emailMarketing";
 import { listCampaigns } from "@/api/campaigns";
 import AddressMapPicker from "@/components/records/AddressMapPicker";
 import { formatContactTimelineEvent, getContactTimeline } from "@/api/contacts";
+import { mailRecipientIds, mailRecipientSearch } from "@/utils/inventoryMailUrl";
 
 export type FieldDef = {
   key: string;
@@ -189,7 +190,6 @@ export default function RecordPage<T extends StoredRecord>({
   const canDelete = hasPermission(user, permissionMenu, "delete");
   const canSendInventoryMail = Boolean(currentWorkspace && recordRoutes && canUpdate && hasPermission(user, "Inventory") && hasPermission(user, "Inventory", "create"));
   const canSelectRows = canDelete || canSendInventoryMail || (canUpdate && Boolean(onBulkTag));
-  const [showInventoryMail, setShowInventoryMail] = useState(false);
   const allFields = useMemo(
     () => sections.flatMap((section) => section.fields),
     [sections],
@@ -207,7 +207,7 @@ export default function RecordPage<T extends StoredRecord>({
 
   const [records, setRecords] = useState<T[]>([]);
   const [pageError, setPageError] = useState("");
-  const [, setLoading] = useState(true);
+  const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -888,12 +888,16 @@ export default function RecordPage<T extends StoredRecord>({
     if (canCreate) openAdd();
   }, [embed, canCreate]);
 
-  return showInventoryMail && canSendInventoryMail && currentWorkspace ? <InventoryBulkMail workspace={currentWorkspace.id}
+  const mailIds = mailRecipientIds(location.search);
+  const closeMail = () => navigate({ pathname: location.pathname, search: mailRecipientSearch(location.search, []) }, { replace: true });
+  if (mailIds.length && canSendInventoryMail && currentWorkspace && loading) return <p className="p-6 text-sm text-gray-500" role="status">Loading recipients…</p>;
+  if (mailIds.length && canSendInventoryMail && currentWorkspace && mailIds.some((id) => !records.some((record) => record.id === id))) return <div className="space-y-3 p-6"><p role="alert">One or more selected records could not be loaded.</p><button type="button" className={toolBtn} onClick={closeMail}>Back to records</button></div>;
+  return mailIds.length && canSendInventoryMail && currentWorkspace ? <InventoryBulkMail workspace={currentWorkspace.id}
     targets={records.map((record) => ({
       id: record.id, name: recordName(record), email: String(record.email ?? ""), module: plural.toLowerCase(), fields: record as unknown as Record<string, unknown>,
-    }))} initialSelectedIds={selectedIds} tagOptions={bulkTagOptions}
-    onClose={() => setShowInventoryMail(false)} onSaved={(message) => {
-      setShowInventoryMail(false); setSelectedIds([]); setNotice(message);
+    }))} initialSelectedIds={mailIds} tagOptions={bulkTagOptions}
+    onClose={closeMail} onSaved={(message) => {
+      closeMail(); setSelectedIds([]); setNotice(message);
     }} /> : (
     <>
       {!embed && <PageMeta title={`${pageTitle} | Yatzar Operations`} description={`Yatzar Operations ${plural}`} />}
@@ -1034,7 +1038,7 @@ export default function RecordPage<T extends StoredRecord>({
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 bg-blue-50 px-5 py-3 text-sm dark:border-gray-800 dark:bg-white/5">
               <span><b>{selectedCount}</b> selected</span>
               <div className="flex flex-wrap gap-2">
-                {canSendInventoryMail && <button type="button" onClick={() => setShowInventoryMail(true)} className={toolBtn}>Send mail</button>}
+                {canSendInventoryMail && <Link to={{ pathname: location.pathname, search: mailRecipientSearch(location.search, selectedIds) }} className={toolBtn}>Send mail</Link>}
                 {canUpdate && onBulkTag && bulkTagOptions && <><div className="w-48"><SearchableTagPicker options={bulkTagOptions.filter((tag) => tag.id)} value={bulkTagId ? [bulkTagId] : []} onChange={(ids) => setBulkTagId(ids[0] ?? "")} /></div><button type="button" disabled={!bulkTagId} onClick={() => void bulkAssignTag()} className="h-10 rounded-lg bg-brand-500 px-3 text-sm font-medium text-white disabled:opacity-50">Assign tag</button></>}
                 <button type="button" onClick={() => setSelectedIds([])} className={toolBtn}>Clear selection</button>
                 {canDelete && <button type="button" onClick={bulkDelete} className="inline-flex h-10 items-center rounded-lg bg-red-600 px-3 text-sm font-medium text-white hover:bg-red-500">Delete {selectedCount}</button>}

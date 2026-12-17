@@ -63,7 +63,10 @@ async def inventory_contact(session, user, workspace_id, contact_id, action="vie
 
 
 def effective_templates(settings):
-    return {**DEFAULT_TEMPLATES, **settings.get("templates", {})}
+    hidden = set(settings.get("hidden_template_codes", []))
+    custom = settings.get("templates", {})
+    templates = {code: value for code, value in DEFAULT_TEMPLATES.items() if code not in hidden and code not in custom}
+    return {**templates, **custom}
 
 
 @router.get("")
@@ -183,6 +186,7 @@ async def put_template(workspace_id: UUID, code: str, payload: TemplateInput, se
     if previous:
         history = [*history, {key: value for key, value in previous.items() if key != "history"}][-20:]
     values.update(version=version + 1, builtin=code in DEFAULT_TEMPLATES, history=history)
+    config["hidden_template_codes"] = [item for item in config.get("hidden_template_codes", []) if item != code]
     templates[code] = values
     workspace.inventory_settings = config
     return SuccessResponse(data=values)
@@ -191,10 +195,10 @@ async def put_template(workspace_id: UUID, code: str, payload: TemplateInput, se
 @router.delete("/templates/{code}")
 async def remove_template(workspace_id: UUID, code: str, session: DatabaseSession, current_user: CurrentUser):
     workspace = await inventory_workspace(session, current_user, workspace_id, "delete", lock=True)
-    if code in DEFAULT_TEMPLATES:
-        raise AppException("Restore the built-in content by saving it as a new version.", 409)
     config = deepcopy(workspace.inventory_settings or {})
     config.get("templates", {}).pop(code, None)
+    if code in DEFAULT_TEMPLATES:
+        config["hidden_template_codes"] = list({*config.get("hidden_template_codes", []), code})
     workspace.inventory_settings = config
     return SuccessResponse(data=True)
 

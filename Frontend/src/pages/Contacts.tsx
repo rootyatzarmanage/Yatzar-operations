@@ -1,4 +1,5 @@
 import InventoryBulkMail from "@/components/inventory/InventoryBulkMail";
+import { mailRecipientIds, mailRecipientSearch } from "@/utils/inventoryMailUrl";
 import { listOptions } from "@/api/options";
 import { listTags, type Tag } from "@/api/tags";
 import {
@@ -297,7 +298,7 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const { currentWorkspace } = useWorkspace();
   const canSendInventoryMail = Boolean(currentWorkspace && canUpdate && hasPermission(user, "Inventory") && hasPermission(user, "Inventory", "create"));
   const canSelectRows = canDelete || canUpdate || canSendInventoryMail;
-  const [showInventoryMail, setShowInventoryMail] = useState(false);
+  const [contactsLoading, setContactsLoading] = useState(true);
   const contactColumnsStorageKey = `yatzar:visible-columns:contacts:${currentWorkspace?.id ?? "all"}`;
   const { visibleColumns, saveVisibleColumns } = usePersistentVisibleColumns(contactColumnsStorageKey, contactColumnOptions);
   const isColumnVisible = (id: string) => visibleColumns.includes(id);
@@ -415,6 +416,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
     let active = true;
     setShowQuickForm(false);
     setContacts([]);
+    setContactsLoading(true);
     void listContacts()
       .then((items) => {
         if (!active) return;
@@ -432,7 +434,8 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
             error instanceof Error ? error.message : "Unable to load contacts.",
           );
         }
-      });
+      })
+      .finally(() => { if (active) setContactsLoading(false); });
     return () => {
       active = false;
     };
@@ -1323,12 +1326,16 @@ const handleBulkTag = async () => {
 
   const assignedTag = tags.find((tag) => tag.id === formValues.tagId);
 
-  return showInventoryMail && canSendInventoryMail && currentWorkspace ? <InventoryBulkMail workspace={currentWorkspace.id}
+  const mailIds = mailRecipientIds(location.search);
+  const closeMail = () => navigate({ pathname: location.pathname, search: mailRecipientSearch(location.search, []) }, { replace: true });
+  if (mailIds.length && canSendInventoryMail && currentWorkspace && contactsLoading) return <p className="p-6 text-sm text-gray-500" role="status">Loading recipients…</p>;
+  if (mailIds.length && canSendInventoryMail && currentWorkspace && mailIds.some((id) => !contacts.some((contact) => contact.id === id))) return <div className="space-y-3 p-6"><p role="alert">One or more selected contacts could not be loaded.</p><button type="button" className="h-10 rounded-lg border border-gray-200 bg-white px-4 text-sm font-medium" onClick={closeMail}>Back to contacts</button></div>;
+  return mailIds.length && canSendInventoryMail && currentWorkspace ? <InventoryBulkMail workspace={currentWorkspace.id}
     targets={contacts.map((contact) => ({
       id: contact.id, name: [contact.firstName, contact.lastName].filter(Boolean).join(" ") || contact.email || "Contact", email: contact.email, module: "contacts", fields: contact as unknown as Record<string, unknown>,
-    }))} initialSelectedIds={selectedIds} tagOptions={tags.map(({ id, name }) => ({ id, name }))}
-    onClose={() => setShowInventoryMail(false)} onSaved={(message) => {
-      setShowInventoryMail(false); setSelectedIds([]); setNotice(message);
+    }))} initialSelectedIds={mailIds} tagOptions={tags.map(({ id, name }) => ({ id, name }))}
+    onClose={closeMail} onSaved={(message) => {
+      closeMail(); setSelectedIds([]); setNotice(message);
     }} /> : (
     <>
       {!embed && (
@@ -1481,7 +1488,7 @@ const handleBulkTag = async () => {
     </span>
 
     <div className="flex flex-wrap items-center gap-2">
-      {canSendInventoryMail && <button type="button" onClick={() => setShowInventoryMail(true)} className="h-10 rounded-lg border border-gray-200 bg-white px-4 text-sm font-medium dark:border-gray-700 dark:bg-gray-900">Send mail</button>}
+      {canSendInventoryMail && <Link to={{ pathname: location.pathname, search: mailRecipientSearch(location.search, selectedIds) }} className="inline-flex h-10 items-center rounded-lg border border-gray-200 bg-white px-4 text-sm font-medium dark:border-gray-700 dark:bg-gray-900">Send mail</Link>}
       {canUpdate && <><div className="w-48"><SearchableTagPicker options={tags.filter((tag) => tag.status === 1).map((tag) => ({ id: tag.id, name: tag.name }))} value={bulkTagId ? [bulkTagId] : []} onChange={(ids) => setBulkTagId(ids[0] ?? "")} /></div><button type="button" disabled={isSaving || !bulkTagId} onClick={() => void handleBulkTag()} className="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white disabled:opacity-50">Assign tag</button></>}
       <button
         type="button"

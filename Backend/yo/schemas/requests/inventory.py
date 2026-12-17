@@ -35,7 +35,7 @@ class ProductInput(BaseModel):
 
 
 class TemplateInput(BaseModel):
-    code: str = Field(pattern=r"^[A-Z0-9][A-Z0-9_]{0,23}$")
+    code: str = Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{0,23}$")
     name: str = Field(min_length=1, max_length=150)
     stage: Literal["Enquiry", "Proposal", "Order", "Delivery", "Go-live", "Account"]
     kind: Literal["doc", "email"]
@@ -131,7 +131,7 @@ class InventoryProfileInput(BaseModel):
 
 class IssueDocumentInput(BaseModel):
     id: UUID
-    code: str = Field(pattern=r"^[A-Z0-9][A-Z0-9_]{0,23}$")
+    code: str = Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{0,23}$")
     name: str = Field(min_length=1, max_length=150)
     template_version: int = Field(ge=1)
     versioned: bool = True
@@ -152,7 +152,7 @@ class InventoryMailInput(BaseModel):
     id: UUID
     mode: Literal["send", "schedule", "draft"]
     sender: Literal["workspace", "user", "manual"]
-    template_code: str | None = Field(default=None, pattern=r"^[A-Z0-9][A-Z0-9_]{0,23}$")
+    template_code: str | None = Field(default=None, pattern=r"^[A-Z0-9][A-Z0-9_-]{0,23}$")
     manual_from: EmailStr | None = None
     to_emails: list[EmailStr] = Field(default_factory=list, max_length=100)
     cc_emails: list[EmailStr] = Field(default_factory=list, max_length=100)
@@ -160,7 +160,7 @@ class InventoryMailInput(BaseModel):
     subject: str = Field(default="", max_length=500, pattern=r"^[^\r\n]*$")
     html: str = Field(default="", max_length=200000)
     attachment_ids: list[UUID] = Field(default_factory=list, max_length=12)
-    document_codes: list[Annotated[str, StringConstraints(pattern=r"^[A-Z0-9][A-Z0-9_]{0,23}$")]] = Field(default_factory=list, max_length=12)
+    document_codes: list[Annotated[str, StringConstraints(pattern=r"^[A-Z0-9][A-Z0-9_-]{0,23}$")]] = Field(default_factory=list, max_length=12)
     scheduled_at: AwareDatetime | None = None
 
 
