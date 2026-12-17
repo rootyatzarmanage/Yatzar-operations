@@ -23,7 +23,10 @@ from yo.api.v1.endpoints.meeting_provider import router as meeting_provider_rout
 from yo.api.v1.endpoints.utility import router as utility_router
 from yo.api.v1.endpoints.attendance import router as attendance_router
 
+from yo.api.v1.endpoints.inventory import router as inventory_router
+
 api_v1_router = APIRouter()
+api_v1_router.include_router(inventory_router)
 api_v1_router.include_router(employee_router)
 api_v1_router.include_router(role_router)
 api_v1_router.include_router(support_router)

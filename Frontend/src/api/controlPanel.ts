@@ -8,7 +8,7 @@ export type EmailNotificationSettings = {
 };
 
 export type RecipientLists = { to_emails: string[]; cc_emails: string[] };
-export type ActivityNotificationRecipients = { calls: RecipientLists; meetings: RecipientLists; tasks: RecipientLists };
+export type ActivityNotificationRecipients = { calls: RecipientLists; meetings: RecipientLists; tasks: RecipientLists; inventory: RecipientLists };
 export function getActivityNotificationRecipients() {
   return request<ActivityNotificationRecipients>("/control-panel/activity-notification-recipients");
 }

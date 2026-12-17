@@ -74,6 +74,7 @@ _MENU_BY_PREFIX = {
     "event-webinars": "Event Webinar",
     "campaigns": "Email Marketing",
     "email-marketing": "Email Marketing",
+    "inventory": "Inventory",
     "mail": "Email Marketing",
     "support": "Control Panel",
     "control-panel": "Control Panel",
@@ -247,6 +248,11 @@ def _changed_values(state: Any, is_new: bool, is_deleted: bool = False) -> dict[
     changes: dict[str, dict[str, Any]] = {}
     entity = state.object
     for field in _changed_fields(state, is_new, is_deleted):
+        if field in {"inventory_settings", "inventory_profile"} or (
+            getattr(entity, "__tablename__", "") in {"inventory_documents", "inventory_mail"}
+            and field in {"html", "to_emails", "cc_emails", "bcc_emails", "from_address"}
+        ):
+            continue
         current_value = getattr(entity, field, None)
         if is_new:
             changes[field] = {"old": None, "new": _json_safe(current_value)}
@@ -325,6 +331,7 @@ async def add_fallback_audit(async_session: Any) -> None:
         field for field in request.payload
         if field.lower() not in _AUDIT_METADATA_FIELDS
         and not any(sensitive in field.lower() for sensitive in _SENSITIVE_FIELD_NAMES)
+        and (request.menu_name != "Inventory" or field not in {"html", "to_emails", "cc_emails", "bcc_emails", "manual_from", "messages"})
     ]
     payload_changes = {
         field: {"new": _json_safe(request.payload[field])}

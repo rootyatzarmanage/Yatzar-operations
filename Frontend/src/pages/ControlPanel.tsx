@@ -41,6 +41,7 @@ export default function ControlPanel() {
   const [ccEmails, setCcEmails] = useState<string[]>([]);
   const [activityRecipients, setActivityRecipients] = useState<ActivityNotificationRecipients>({
     calls: { to_emails: [], cc_emails: [] }, meetings: { to_emails: [], cc_emails: [] }, tasks: { to_emails: [], cc_emails: [] },
+    inventory: { to_emails: [], cc_emails: [] },
   });
   const [summarySubject, setSummarySubject] = useState("Email delivery summary: {campaign_name}");
   const [summaryTemplate, setSummaryTemplate] = useState(
@@ -99,6 +100,18 @@ export default function ControlPanel() {
             <section className="space-y-5 rounded-xl border border-gray-200 p-5 dark:border-gray-800">
               <div><h3 className="text-base font-semibold text-gray-800 dark:text-white/90">Email marketing summary notification recipients</h3><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Recipients for email campaign delivery summaries.</p></div>
               <div className="grid gap-5 xl:grid-cols-2"><AddressGroup title="To" description="Required recipients for campaign summaries." value={toEmails} onChange={setToEmails} /><AddressGroup title="Cc" description="Optional copied recipients for campaign summaries." value={ccEmails} onChange={setCcEmails} /></div>
+            </section>
+            <section className="space-y-5 rounded-xl border border-gray-200 p-5 dark:border-gray-800">
+              <div>
+                <h3 className="text-base font-semibold text-gray-800 dark:text-white/90">Inventory email notification recipients</h3>
+                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Receive delivery summaries and copies of inventory emails. Recipients already on the original email receive the summary only.</p>
+              </div>
+              <div className="grid gap-5 xl:grid-cols-2">
+                <AddressGroup title="To" description="Primary inventory notification recipients." value={activityRecipients.inventory.to_emails}
+                  onChange={(to_emails) => setActivityRecipients((value) => ({ ...value, inventory: { ...value.inventory, to_emails } }))} />
+                <AddressGroup title="Cc" description="Copied inventory notification recipients." value={activityRecipients.inventory.cc_emails}
+                  onChange={(cc_emails) => setActivityRecipients((value) => ({ ...value, inventory: { ...value.inventory, cc_emails } }))} />
+              </div>
             </section>
             {([ ["calls", "Calls reminder summary notification recipients"], ["meetings", "Meetings reminder summary notification recipients"], ["tasks", "Task reminder email notification recipients"] ] as const).map(([kind, title]) => <section key={kind} className="space-y-5 rounded-xl border border-gray-200 p-5 dark:border-gray-800">
               <div><h3 className="text-base font-semibold text-gray-800 dark:text-white/90">{title}</h3><p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{kind === "tasks" ? "These addresses receive task reminder email delivery reports. In-app task popups go to the task owner and assignee." : `Recipients for ${kind} reminder delivery summaries.`}</p></div>
