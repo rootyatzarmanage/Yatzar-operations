@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  deleteInventoryFile, downloadInventoryFile, getInventory, getInventoryMail, getInventoryRecord, saveInventoryProfile, subscribeToTemplateUpdates, uploadInventoryFile,
-  type Company, type InventoryRecord, type IssuedDocument, type Profile, type Template,
+  deleteInventoryFile, downloadInventoryFile, findTemplateVersion, getDocument, getInventory, getInventoryMail, getInventoryRecord, issueDocument, saveInventoryProfile, subscribeToTemplateUpdates, uploadInventoryFile,
+  type Company, type InventoryRecord, type IssuedDocument, type Mail, type Profile, type Template,
 } from "@/api/inventory";
 import { DEFAULT_RATE, DEFAULT_SETTINGS, CLIENT_FIELD_MAP, SETTINGS_FIELD_MAP, PARAM_DEFS, STAGES, calc, documentFieldKeys, pageHTML, renderDoc } from "./documentEngine";
 import { DocumentPreview, downloadWord, printDocument, safeDocument } from "./DocumentPreview";
-import { Field, InventoryMessage, TextField, buttonClass, inputClass, inventoryCard, primaryClass, tableClass } from "./InventoryFields";
+import { Field, InventoryMessage, TextField, TemplateTypeSelect, buttonClass, inputClass, inventoryCard, primaryClass, tableClass } from "./InventoryFields";
 import { makeClient, RecordPricing, RecordProgress } from "./RecordPricing";
 import InventoryComposer, { draftFromMail, type MailDraft } from "./InventoryComposer";
 import InventoryDialog from "./InventoryDialog";
@@ -14,10 +14,13 @@ export type RecordInventoryTab = "Documents" | "Register" | "Pricing" | "Progres
 export type RecordInventoryProps = {
   workspace: string; record: string; stage: string; customerNumber?: string; canUpdate: boolean; canIssue: boolean;
   onOpenMail?: (flow: InventoryMailFlow) => void;
+  onMailsChange?: (record: string, mails: Mail[], documents: IssuedDocument[]) => void;
 };
 export type InventoryMailFlow = {
   templateCode?: string;
   documentCodes: string[];
+  issuedDocument?: IssuedDocument;
+  templateVersion?: { code: string; version: number };
   target: { id: string; name: string; email: string; module: string; fields: Record<string, unknown> };
 };
 const blankProfile = (plan: string, years: number): Profile => ({
@@ -26,26 +29,47 @@ const blankProfile = (plan: string, years: number): Profile => ({
 });
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Unable to complete the inventory action.";
 const labelFor = (key: string) => key.toLowerCase().replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase());
-const mailDocumentCodes: Record<string, string[]> = { E01: ["NDA", "IRQ"], E02: ["QUO", "PSC"], E03: ["BDN"], E04: ["INV"], E05: ["INV", "CCA"] };
-export default function RecordInventory({ workspace, record, stage, customerNumber, canUpdate, canIssue, onOpenMail, tab, setTab }: RecordInventoryProps & {
+export default function RecordInventory({ workspace, record, stage, customerNumber, canUpdate, canIssue, onOpenMail, onMailsChange, tab, setTab }: RecordInventoryProps & {
   tab: RecordInventoryTab; setTab: (tab: RecordInventoryTab) => void;
 }) {
   const [config, setConfig] = useState<Awaited<ReturnType<typeof getInventory>>>();
   const [entry, setEntry] = useState<InventoryRecord>();
   const [profile, setProfile] = useState<Profile>();
   const [savedProfile, setSavedProfile] = useState<Profile>();
+  const [templateKind, setTemplateKind] = useState<Template["kind"]>("doc");
   const [code, setCode] = useState("");
+  const [versionSelection, setVersionSelection] = useState<{ code: string; value: string }>();
+  const [issuedPreview, setIssuedPreview] = useState<{ id: string; html?: string; error?: string }>();
   const [fieldsExpanded, setFieldsExpanded] = useState(true);
-  const [showPrefilledConfirm, setShowPrefilledConfirm] = useState(false);
-  const [pendingSendFlow, setPendingSendFlow] = useState<{ templateCode?: string; documentCodes: string[] }>();
+  const [pendingFieldAction, setPendingFieldAction] = useState<{ run: () => void; prompt: string; label: string }>();
   const [composer, setComposer] = useState<MailDraft>();
   const [mailFilter, setMailFilter] = useState("All");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const dirty = profile !== savedProfile;
-  const template = config?.templates.find((item) => item.code === code);
+  const availableTemplates = config?.templates.filter((item) => item.kind === templateKind) ?? [];
+  const currentTemplate = availableTemplates.find((item) => item.code === code) ?? availableTemplates[0];
+  const versionValue = versionSelection?.code === currentTemplate?.code ? versionSelection?.value : undefined;
+  const template = currentTemplate && (versionValue?.startsWith("template:")
+    ? findTemplateVersion(currentTemplate, Number(versionValue.slice("template:".length))) ?? currentTemplate
+    : currentTemplate);
   const templateFields = useMemo(() => template ? documentFieldKeys(template) : [], [template]);
+  const historicalTemplates = currentTemplate?.history?.filter((item) => item.kind === currentTemplate.kind).slice().reverse() ?? [];
+  const issuedVersions = entry?.documents.filter((doc) => doc.code === currentTemplate?.code && doc.status !== "Void").slice().reverse() ?? [];
+  const selectedVersion = issuedVersions.find((doc) => doc.id === versionValue);
+  const selectedVersionId = selectedVersion?.id;
+  useEffect(() => {
+    if (!selectedVersionId) return;
+    let active = true;
+    setIssuedPreview({ id: selectedVersionId });
+    void getDocument(workspace, record, selectedVersionId).then(({ html }) => {
+      if (active) setIssuedPreview({ id: selectedVersionId, html });
+    }).catch((reason: unknown) => {
+      if (active) setIssuedPreview({ id: selectedVersionId, error: errorText(reason) });
+    });
+    return () => { active = false; };
+  }, [workspace, record, selectedVersionId]);
 
   useEffect(() => {
     let current = true;
@@ -83,14 +107,22 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
   }, [workspace]);
 
   useEffect(() => {
-    if (tab !== "Mail" || !entry?.mails.some((mail) => ["Queued", "Sending", "Scheduled"].includes(mail.status) || ["Pending", "Sending"].includes(mail.summary_status))) return;
+    if (entry) onMailsChange?.(record, entry.mails, entry.documents);
+  }, [record, entry?.mails, entry?.documents, onMailsChange]);
+
+  useEffect(() => {
+    if ((!onMailsChange && tab !== "Mail") || !entry?.mails.some((mail) => ["Queued", "Sending", "Scheduled"].includes(mail.status) || ["Pending", "Sending"].includes(mail.summary_status))) return;
+    let current = true;
     const timer = window.setInterval(() => {
       void getInventoryRecord(workspace, record).then((latest) => {
-        setEntry((current) => current && { ...current, mails: latest.mails, documents: latest.documents });
+        if (current) setEntry((existing) => existing && { ...existing, mails: latest.mails, documents: latest.documents });
       }).catch(() => {});
     }, 6000);
-    return () => window.clearInterval(timer);
-  }, [workspace, record, tab, entry?.mails]);
+    return () => {
+      current = false;
+      window.clearInterval(timer);
+    };
+  }, [workspace, record, tab, entry?.mails, onMailsChange]);
 
   const perform = async (action: () => Promise<void>, success = "") => {
     if (busy) return;
@@ -127,7 +159,7 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
     for (const [key, setting] of Object.entries(SETTINGS_FIELD_MAP)) {
       if (profile.fields[key] !== undefined) settings[setting] = profile.fields[key];
     }
-    return renderDoc({ ...values, params }, item, { draft: !pending, pending }, rate, settings, { strip: pending });
+    return renderDoc({ ...values, params }, item, { draft: !pending, pending }, rate, settings, { strip: pending && !item.internal });
   };
   const render = template ? getRender(template) : undefined;
   const documentFields = template ? Array.from(new Set([
@@ -165,28 +197,49 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
     const original = valueForDocumentField(key, savedProfile ?? profile).trim();
     return original !== "" && original !== valueForDocumentField(key).trim();
   });
-  const saveDocumentFields = () => {
-    if (changedPrefilledFields.length) setShowPrefilledConfirm(true);
-    else void perform(saveDetails, "Document fields saved.");
+  const confirmFieldAction = (run: () => void, prompt: string, label: string) => {
+    if (changedPrefilledFields.length) setPendingFieldAction({ run, prompt, label });
+    else run();
   };
-  const openIssueFlow = (documentCodes: string[], templateCode?: string) => {
-    const next = { documentCodes, templateCode };
-    if (changedPrefilledFields.length) {
-      setPendingSendFlow(next);
-      setShowPrefilledConfirm(true);
-      return;
-    }
-    void perform(async () => {
+  const saveDocumentFields = () => confirmFieldAction(
+    () => void perform(saveDetails, "Document fields saved."),
+    "Save these overrides for this record?", "Confirm and save",
+  );
+  const openMail = (documentCodes: string[], templateCode?: string, issuedDocument?: IssuedDocument, chosenTemplate?: Template) => {
+    const targetName = String(client.contactName || client.firstName || "Contact");
+    const module = stage === "lead" ? "leads" : stage === "customer" ? "customers" : "contacts";
+    onOpenMail?.({ documentCodes, templateCode, issuedDocument,
+      templateVersion: chosenTemplate ? { code: chosenTemplate.code, version: chosenTemplate.version } : undefined, target: {
+      id: record, name: targetName, email: String(client.contactEmail ?? ""), module,
+      fields: { name: targetName, email: String(client.contactEmail ?? ""), firstName: client.firstName, lastName: client.lastName, company: client.legalName, phone: client.contactPhone },
+    } });
+  };
+  const openIssueFlow = (documentCodes: string[], templateCode?: string, chosenTemplate?: Template) => confirmFieldAction(
+    () => void perform(async () => { await saveDetails(); openMail(documentCodes, templateCode, undefined, chosenTemplate); }),
+    "Save these overrides and continue to the send mail page?", "Save and continue",
+  );
+  const issueForRecord = (item: Template, newReference: boolean) => confirmFieldAction(
+    () => void perform(async () => {
+      const snapshot = getRender(item, true);
+      if (snapshot.missing.length) throw new Error(`Complete the document fields before issuing: ${snapshot.missing.join(", ")}.`);
       await saveDetails();
-      const targetName = String(client.contactName || client.firstName || "Contact");
-      const module = stage === "lead" ? "leads" : stage === "customer" ? "customers" : "contacts";
-      onOpenMail?.({ ...next, target: {
-        id: record, name: targetName, email: String(client.contactEmail ?? ""), module,
-        fields: { name: targetName, email: String(client.contactEmail ?? ""), firstName: client.firstName, lastName: client.lastName, company: client.legalName, phone: client.contactPhone },
-      } });
-    });
-  };
+      const { invoice } = snapshot;
+      const issued = await issueDocument(workspace, record, crypto.randomUUID(), item, pageHTML(snapshot.html, company),
+        invoice ? { milestone: invoice.milestone, totalText: invoice.fmt(invoice.total) } : {}, newReference);
+      setVersionSelection({ code: item.code, value: issued.id });
+      const latest = await getInventoryRecord(workspace, record);
+      setEntry(latest);
+      if (latest.profile) {
+        setProfile(latest.profile);
+        setSavedProfile(latest.profile);
+      }
+      if (!item.internal && issued.can_attach) openMail([], undefined, issued);
+    }, newReference ? "Document issued with a new reference." : "Document issued."),
+    "Save these overrides and issue this document?", "Save and issue",
+  );
   const openTemplate = (next: string) => {
+    const item = config.templates.find((entry) => entry.code === next);
+    if (item) setTemplateKind(item.kind);
     setCode(next);
     setTab("Documents");
   };
@@ -203,10 +256,6 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
       subject = explicit ? new DOMParser().parseFromString(safeDocument(explicit), "text/html").body.textContent ?? "" :
         /^subject:/i.test(text) ? text.replace(/^subject:\s*/i, "") : item.name;
       body = loaded.body.innerHTML;
-      for (const related of mailDocumentCodes[item.code] ?? []) {
-        const doc = [...entry.documents].reverse().find((value) => value.code === related && !["Void", "Superseded"].includes(value.status));
-        if (doc) selected.add(doc.id);
-      }
     }
     setComposer({
       id: crypto.randomUUID(), templateCode: item?.kind === "email" ? item.code : undefined, sender: "workspace", from: "", to: String(client.contactEmail ?? ""), cc: "",
@@ -224,14 +273,7 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
       { ...current, params: { ...current.params, [key]: value } };
     });
   };
-  const continueToMail = async (next: { templateCode?: string; documentCodes: string[] }) => {
-    const targetName = String(client.contactName || client.firstName || "Contact");
-    const module = stage === "lead" ? "leads" : stage === "customer" ? "customers" : "contacts";
-    onOpenMail?.({ ...next, target: {
-      id: record, name: targetName, email: String(client.contactEmail ?? ""), module,
-      fields: { name: targetName, email: String(client.contactEmail ?? ""), firstName: client.firstName, lastName: client.lastName, company: client.legalName, phone: client.contactPhone },
-    } });
-  };
+  const visibleIssuedPreview = issuedPreview?.id === selectedVersion?.id ? issuedPreview : undefined;
   return <div className="space-y-4 text-gray-800 dark:text-gray-200" aria-busy={busy}>
     <InventoryMessage error={error} message={message} />
     {canUpdate && (tab === "Pricing" || tab === "Progress") && <div className="flex flex-wrap items-center justify-end gap-3">
@@ -245,11 +287,13 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
       openDocument={openTemplate} batchTotal={calc(client, rate, company).batches} />}
     {tab === "Documents" && <div className="grid items-start gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
       <aside className={`${inventoryCard} max-h-[75vh] overflow-y-auto`}>
+        <TemplateTypeSelect value={templateKind} onChange={setTemplateKind} />
+        {!availableTemplates.length && <p className="text-sm text-gray-500">No templates of this type.</p>}
         {STAGES.map((stage) => {
-          const templates = config.templates.filter((item) => item.stage === stage);
+          const templates = availableTemplates.filter((item) => item.stage === stage);
           return templates.length > 0 && <div key={stage}>
             <h2 className="mb-1 text-xs font-semibold uppercase text-gray-500">{stage}</h2>
-            {templates.map((item) => <button type="button" key={item.code} aria-pressed={code === item.code}
+            {templates.map((item) => <button type="button" key={item.code} aria-pressed={template?.code === item.code}
               className="block w-full rounded-lg p-2 text-left text-sm hover:bg-brand-50 aria-pressed:bg-brand-50 aria-pressed:text-brand-700 dark:hover:bg-white/5 dark:aria-pressed:bg-brand-500/15 dark:aria-pressed:text-brand-300"
               onClick={() => openTemplate(item.code)}>{item.name}</button>)}
           </div>;
@@ -257,22 +301,47 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
       </aside>
       {template && render && <section className={inventoryCard}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 className="font-semibold">{template.name}</h2><p className="text-xs text-gray-500">Template v{template.version}</p></div>
+          <div><h2 className="font-semibold">{template.name}</h2><p className="text-xs text-gray-500">{template.reference_code ?? template.code} · Version {template.version}</p></div>
           {template.kind === "doc" ? <div className="flex flex-wrap gap-2">
-            {canIssue && <>
-              <button type="button" className={primaryClass} disabled={busy} onClick={() => {
-                openIssueFlow([template.code]);
-              }}>Issue document</button>
-              {template.versioned && entry.documents.some((doc) => doc.code === code && doc.status !== "Void") &&
-                <button type="button" className={buttonClass} disabled={busy} onClick={() => openIssueFlow([template.code])}>Issue with new reference</button>}
+            {canIssue && (selectedVersion
+              ? !template.internal && selectedVersion.can_attach && <button type="button" className={primaryClass} disabled={busy}
+                onClick={() => openMail([], undefined, selectedVersion)}>Send selected version</button>
+              : <button type="button" className={primaryClass} disabled={busy} onClick={() => {
+                if (template.internal || versionValue === "new-reference" || template.version !== currentTemplate?.version) {
+                  issueForRecord(template, versionValue === "new-reference");
+                } else openIssueFlow([template.code]);
+              }}>Issue document</button>)}
+            {!selectedVersion && <>
+              <button type="button" className={buttonClass} onClick={() => downloadWord(pageHTML(render.html, company), `${template.code}-draft`)}>Word draft</button>
+              <button type="button" className={buttonClass} onClick={() => {
+                try { printDocument(pageHTML(render.html, company)); } catch (reason) { setError(errorText(reason)); }
+              }}>Print draft</button>
             </>}
-            <button type="button" className={buttonClass} onClick={() => downloadWord(pageHTML(render.html, company), `${template.code}-draft`)}>Word draft</button>
-            <button type="button" className={buttonClass} onClick={() => {
-              try { printDocument(pageHTML(render.html, company)); } catch (reason) { setError(errorText(reason)); }
-            }}>Print draft</button>
           </div> : canIssue && <button type="button" className={primaryClass} disabled={busy}
-            onClick={() => openIssueFlow(mailDocumentCodes[template.code] ?? [], template.code)}>Issue document</button>}
+            onClick={() => openIssueFlow([], template.code, template)}>Compose email</button>}
         </div>
+        {currentTemplate && <div className="max-w-md"><Field label={template.kind === "doc" ? "Document version" : "Template version"}>
+          <select className={inputClass}
+            value={selectedVersion?.id ?? (versionValue === "new-reference" ? "new-reference" : `template:${template.version}`)}
+            onChange={(event) => setVersionSelection({ code: currentTemplate.code, value: event.target.value })}>
+            <optgroup label="Template versions">
+              <option value={`template:${currentTemplate.version}`}>Version {currentTemplate.version} · Current</option>
+              {historicalTemplates.map((item) => <option key={item.version} value={`template:${item.version}`}>Version {item.version}</option>)}
+              {template.kind === "doc" && canIssue && currentTemplate.versioned && issuedVersions.length > 0 &&
+                <option value="new-reference">Version {currentTemplate.version} · New reference</option>}
+            </optgroup>
+            {issuedVersions.length > 0 && <optgroup label="Issued revisions">
+              {issuedVersions.map((doc) => <option key={doc.id} value={doc.id}>
+                {doc.reference}{doc.versioned ? ` · Rev ${doc.revision}` : ""} · {doc.status}
+              </option>)}
+            </optgroup>}
+          </select>
+        </Field></div>}
+        {selectedVersion ? <>
+          <InventoryMessage error={visibleIssuedPreview?.error ?? ""} />
+          {visibleIssuedPreview?.html !== undefined ? <DocumentPreview html={visibleIssuedPreview.html} title={`${template.name} issued preview`} />
+            : !visibleIssuedPreview?.error && <p role="status" className="text-sm text-gray-500">Loading document version…</p>}
+        </> : <>
         <fieldset disabled={!canUpdate || busy} className="space-y-3">
           {template.params.map((param) => PARAM_DEFS[param] && <Field key={param} label={PARAM_DEFS[param].label}>
             <select className={inputClass} value={profile.params[param] || PARAM_DEFS[param].options[0][0]}
@@ -295,6 +364,7 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
           </details>
         </fieldset>
         <DocumentPreview html={pageHTML(render.html, company)} title={`${template.name} preview`} />
+        </>}
       </section>}
     </div>}
     {tab === "Register" && <section className={inventoryCard}>
@@ -344,20 +414,18 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
           setMessage(mail.status === "Draft" ? "Draft saved." : mail.status === "Scheduled" ? "Email scheduled." : "Email queued for delivery.");
         }} />}
     </>}
-    {showPrefilledConfirm && <InventoryDialog title="Confirm prefilled field changes" onClose={() => { setShowPrefilledConfirm(false); setPendingSendFlow(undefined); }}>
+    {pendingFieldAction && <InventoryDialog title="Confirm prefilled field changes" onClose={() => setPendingFieldAction(undefined)}>
       <h2 className="text-lg font-semibold">Confirm prefilled field changes</h2>
-      <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">You changed values that were filled from this record or workspace. {pendingSendFlow ? "Save these overrides and continue to the send mail page?" : "Save these overrides for this record?"}</p>
+      <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">You changed values that were filled from this record or workspace. {pendingFieldAction.prompt}</p>
       <ul className="mt-3 max-h-40 list-inside list-disc overflow-y-auto text-sm">
         {changedPrefilledFields.map((key) => <li key={key}>{labelFor(key.replaceAll(".", " "))}</li>)}
       </ul>
       <div className="mt-5 flex justify-end gap-2">
-        <button type="button" className={buttonClass} onClick={() => { setShowPrefilledConfirm(false); setPendingSendFlow(undefined); }}>Cancel</button>
+        <button type="button" className={buttonClass} onClick={() => setPendingFieldAction(undefined)}>Cancel</button>
         <button type="button" className={primaryClass} disabled={busy} onClick={() => {
-          const next = pendingSendFlow;
-          setShowPrefilledConfirm(false);
-          setPendingSendFlow(undefined);
-          void perform(async () => { await saveDetails(); if (next) await continueToMail(next); }, next ? "" : "Document fields saved.");
-        }}>{pendingSendFlow ? "Save and continue" : "Confirm and save"}</button>
+          setPendingFieldAction(undefined);
+          pendingFieldAction.run();
+        }}>{pendingFieldAction.label}</button>
       </div>
     </InventoryDialog>}
   </div>;

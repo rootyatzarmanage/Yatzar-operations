@@ -33,7 +33,11 @@ export default function InventoryComposer({ initial, documents, workspace, recor
   initial: MailDraft; documents: IssuedDocument[]; workspace: string; record: string;
   workspaceFrom: string | null; userFrom: string; onClose: () => void; onSaved: (mail: Mail) => void;
 }) {
-  const [draft, setDraft] = useState(initial);
+  const [draft, setDraft] = useState(() => initial.locked ? initial : {
+    ...initial, attachments: initial.attachments.filter((id) => documents.some((doc) => doc.id === id && doc.can_attach)),
+  });
+  const removedUnavailableAttachments = !initial.locked && initial.attachments.some((id) =>
+    !documents.some((doc) => doc.id === id && doc.can_attach));
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(false);
   const [scheduling, setScheduling] = useState(false);
@@ -71,6 +75,7 @@ export default function InventoryComposer({ initial, documents, workspace, recor
       </div>
     </div>
     <InventoryMessage error={error} />
+    {removedUnavailableAttachments && <p className="text-sm text-gray-600 dark:text-gray-400">Unavailable attachments were removed from this draft.</p>}
     <fieldset disabled={draft.locked || busy} className="grid gap-3 md:grid-cols-2">
       {!draft.locked && <Field label="From address"><select className={inputClass} value={draft.sender}
         onChange={(event) => patch({ sender: event.target.value as Sender })}>
@@ -90,10 +95,10 @@ export default function InventoryComposer({ initial, documents, workspace, recor
       <SummernoteEditor value={draft.html} onChange={(html) => patch({ html })} />}
     <fieldset disabled={draft.locked || busy} className="space-y-2">
       <legend className="mb-2 text-sm font-medium">Issued document attachments (PDF)</legend>
-      {documents.filter((doc) => draft.locked ? draft.attachments.includes(doc.id) : doc.status !== "Void").map((doc) => <Flag key={doc.id}
+      {documents.filter((doc) => draft.locked ? draft.attachments.includes(doc.id) : doc.can_attach).map((doc) => <Flag key={doc.id}
         label={`${doc.name} · ${doc.reference}${doc.versioned ? ` · Rev ${doc.revision}` : ""}`} checked={draft.attachments.includes(doc.id)}
         onChange={(checked) => patch({ attachments: checked ? [...draft.attachments, doc.id] : draft.attachments.filter((id) => id !== doc.id) })} />)}
-      {!draft.locked && !documents.some((doc) => doc.status !== "Void") && <p className="text-sm text-gray-500">Issue a document to attach it.</p>}
+      {!draft.locked && !documents.some((doc) => doc.can_attach) && <p className="text-sm text-gray-500">No issued documents are available to attach.</p>}
     </fieldset>
     {!draft.locked && <>
       {scheduling && <div className="max-w-sm"><TextField label="Send on" type="datetime-local" value={draft.scheduledAt} onChange={(scheduledAt) => patch({ scheduledAt })} /></div>}

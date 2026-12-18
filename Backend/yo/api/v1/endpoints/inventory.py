@@ -1,13 +1,15 @@
-import json
+import re
 from copy import deepcopy
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, File, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
 
 from yo.core.auth.dependencies import CurrentUser
 from yo.core.database import DatabaseSession
@@ -22,7 +24,9 @@ from yo.schemas.requests.inventory import (
     InventorySettingsInput, IssueDocumentInput, ProductInput, TemplateInput,
 )
 from yo.schemas.responses.inventory import DocumentResponse, InventoryMailResponse
-from yo.services.inventory import clean_html, unique_addresses, update_progress
+from yo.services.inventory import (
+    DEFAULT_TEMPLATES, clean_html, document_can_be_attached, make_pdf, unique_addresses, update_progress,
+)
 from yo.services.role import RoleService
 from yo.services.workspace import WorkspaceService
 from yo.core.storage import STORAGE_DIR
@@ -30,20 +34,17 @@ from uuid import uuid4
 
 router = APIRouter(prefix="/inventory/{workspace_id}", tags=["Inventory"])
 MAX_RECORD_FILE_SIZE = 25 * 1024 * 1024
-DEFAULT_TEMPLATES = {
-    item["code"]: {**item, "version": 1, "builtin": True, "subject": item.get("subject") or "",
-                   "versioned": item.get("versioned", True), "fy": item.get("fy", False),
-                   "internal": item.get("internal", False), "params": item.get("params", []), "defaults": {}}
-    for item in json.loads((Path(__file__).parents[3] / "services" / "inventory_templates.json").read_text(encoding="utf-8"))
-}
 STAGE_MENUS = {"contact": "contacts", "lead": "leads", "customer": "customers"}
+TEMPLATE_PREFIXES = {"Enquiry": "ENQ", "Proposal": "PRO", "Order": "ORD", "Delivery": "DEL", "Go-live": "GOL", "Account": "ACC"}
+STANDARD_TEMPLATE_CODE = re.compile(r"[A-Z]+-\d{4}-\d{4,}")
+LEGACY_TEMPLATE_YEAR = 2026
 
 
-async def inventory_workspace(session, user, workspace_id, action="view", *, lock=False):
+async def inventory_workspace(session, user, workspace_id, action="view", *, lock=False, menu="inventory"):
     roles = RoleService(session)
-    await roles.check_permission(user, "inventory", "view")
+    await roles.check_permission(user, menu, "view")
     if action != "view":
-        await roles.check_permission(user, "inventory", action)
+        await roles.check_permission(user, menu, action)
     await WorkspaceService(session).ensure_access(user.id, workspace_id)
     query = select(Workspace).where(Workspace.id == workspace_id)
     if lock:
@@ -62,6 +63,34 @@ async def inventory_contact(session, user, workspace_id, contact_id, action="vie
     return contact
 
 
+def template_reference_codes(settings):
+    # Keep the registry keys used by existing documents and mail. Reserve the
+    # codes of hidden built-ins so hiding and restoring them preserves numbering.
+    templates = {**DEFAULT_TEMPLATES, **settings.get("templates", {})}
+    codes = {key: key for key in templates if STANDARD_TEMPLATE_CODE.fullmatch(key)}
+    used = set(codes.values())
+    for key, stored in sorted(settings.get("template_reference_codes", {}).items()):
+        if key not in codes and STANDARD_TEMPLATE_CODE.fullmatch(stored) and stored not in used:
+            codes[key] = stored
+            used.add(stored)
+    for key in sorted(templates):
+        stored = templates[key].get("reference_code")
+        if key not in codes and stored and STANDARD_TEMPLATE_CODE.fullmatch(stored) and stored not in used:
+            codes[key] = stored
+            used.add(stored)
+    for key in [*DEFAULT_TEMPLATES, *sorted(set(templates) - set(DEFAULT_TEMPLATES))]:
+        if key in codes:
+            continue
+        stage = DEFAULT_TEMPLATES.get(key, templates[key])["stage"]
+        prefix = f"{TEMPLATE_PREFIXES.get(stage, 'DOC')}-{LEGACY_TEMPLATE_YEAR}-"
+        number = 1
+        while f"{prefix}{number:04d}" in used:
+            number += 1
+        codes[key] = f"{prefix}{number:04d}"
+        used.add(codes[key])
+    return codes
+
+
 def effective_templates(settings):
     hidden = set(settings.get("hidden_template_codes", []))
     custom = settings.get("templates", {})
@@ -69,14 +98,25 @@ def effective_templates(settings):
     return {**templates, **custom}
 
 
+def saved_template_version(template, version):
+    if not template:
+        return None
+    if template["version"] == version:
+        return template
+    return next((item for item in template.get("history", []) if item["version"] == version), None)
+
+
 @router.get("")
-async def get_inventory(workspace_id: UUID, session: DatabaseSession, current_user: CurrentUser):
-    workspace = await inventory_workspace(session, current_user, workspace_id)
+async def get_inventory(workspace_id: UUID, session: DatabaseSession, current_user: CurrentUser,
+                        section: Literal["templates", "products"] | None = None):
+    workspace = await inventory_workspace(session, current_user, workspace_id, menu=section or "inventory")
     config = workspace.inventory_settings or {}
+    codes = template_reference_codes(config)
     return SuccessResponse(data={
-        "products": list(config.get("products", {}).values()),
+        "products": [] if section == "templates" else list(config.get("products", {}).values()),
         "columns": config.get("columns", {}),
-        "templates": list(effective_templates(config).values()),
+        "templates": [] if section == "products" else [{**template, "reference_code": codes[key]} for key, template in effective_templates(config).items()],
+        "reserved_template_codes": sorted(codes.values()),
         "company": config.get("company", {}),
         "rate": config.get("rate"),
         "workspace_from": workspace.mail_from_address,
@@ -86,13 +126,13 @@ async def get_inventory(workspace_id: UUID, session: DatabaseSession, current_us
 
 @router.put("/products/{product_id}")
 async def put_product(workspace_id: UUID, product_id: UUID, payload: ProductInput, session: DatabaseSession, current_user: CurrentUser):
-    workspace = await inventory_workspace(session, current_user, workspace_id, lock=True)
+    workspace = await inventory_workspace(session, current_user, workspace_id, lock=True, menu="products")
     if product_id != payload.id or not payload.name.strip():
         raise AppException("Enter a valid product name and ID.", 422)
     config = deepcopy(workspace.inventory_settings or {})
     products = config.setdefault("products", {})
     key = str(product_id)
-    await RoleService(session).check_permission(current_user, "inventory", "update" if key in products else "create")
+    await RoleService(session).check_permission(current_user, "products", "update" if key in products else "create")
     products[key] = payload.model_dump(mode="json")
     workspace.inventory_settings = config
     return SuccessResponse(data=products[key])
@@ -100,7 +140,7 @@ async def put_product(workspace_id: UUID, product_id: UUID, payload: ProductInpu
 
 @router.delete("/products/{product_id}")
 async def remove_product(workspace_id: UUID, product_id: UUID, session: DatabaseSession, current_user: CurrentUser):
-    workspace = await inventory_workspace(session, current_user, workspace_id, "delete", lock=True)
+    workspace = await inventory_workspace(session, current_user, workspace_id, "delete", lock=True, menu="products")
     config = deepcopy(workspace.inventory_settings or {})
     config.get("products", {}).pop(str(product_id), None)
     workspace.inventory_settings = config
@@ -109,7 +149,7 @@ async def remove_product(workspace_id: UUID, product_id: UUID, session: Database
 
 @router.put("/settings")
 async def put_settings(workspace_id: UUID, payload: InventorySettingsInput, session: DatabaseSession, current_user: CurrentUser):
-    workspace = await inventory_workspace(session, current_user, workspace_id, "update", lock=True)
+    workspace = await inventory_workspace(session, current_user, workspace_id, "update", lock=True, menu="products")
     rate = payload.rate
     if (len({plan.name for plan in rate.plans}) != len(rate.plans)
         or len({item.k for item in rate.optional}) != len(rate.optional)
@@ -148,7 +188,7 @@ REQUIRED_COLUMNS = {"products": "name", "plans": "name", "years": "years", "vol"
 
 @router.put("/columns/{group}")
 async def put_inventory_columns(workspace_id: UUID, group: str, payload: InventoryColumnsInput, session: DatabaseSession, current_user: CurrentUser):
-    workspace = await inventory_workspace(session, current_user, workspace_id, "update", lock=True)
+    workspace = await inventory_workspace(session, current_user, workspace_id, "update", lock=True, menu="products")
     fields = COLUMN_FIELDS.get(group)
     if fields is None:
         raise AppException("Unknown inventory table.", 404)
@@ -168,13 +208,16 @@ async def put_inventory_columns(workspace_id: UUID, group: str, payload: Invento
 
 @router.put("/templates/{code}")
 async def put_template(workspace_id: UUID, code: str, payload: TemplateInput, session: DatabaseSession, current_user: CurrentUser):
-    workspace = await inventory_workspace(session, current_user, workspace_id, lock=True)
+    workspace = await inventory_workspace(session, current_user, workspace_id, lock=True, menu="templates")
     if code != payload.code or not payload.name.strip():
         raise AppException("Enter a template name and valid code.", 422)
     config = deepcopy(workspace.inventory_settings or {})
     templates = config.setdefault("templates", {})
     previous = effective_templates(config).get(code)
-    await RoleService(session).check_permission(current_user, "inventory", "update" if previous else "create")
+    codes = template_reference_codes(config)
+    if code not in codes and code in codes.values():
+        raise ConflictException("That template code is already assigned. Reload before creating a template.")
+    await RoleService(session).check_permission(current_user, "templates", "update" if previous else "create")
     version = previous["version"] if previous else 0
     if payload.expected_version != version:
         raise ConflictException("The template changed. Reload it before saving a new version.")
@@ -186,16 +229,21 @@ async def put_template(workspace_id: UUID, code: str, payload: TemplateInput, se
     if previous:
         history = [*history, {key: value for key, value in previous.items() if key != "history"}][-20:]
     values.update(version=version + 1, builtin=code in DEFAULT_TEMPLATES, history=history)
+    if code in codes:
+        values["reference_code"] = codes[code]
     config["hidden_template_codes"] = [item for item in config.get("hidden_template_codes", []) if item != code]
     templates[code] = values
+    config["template_reference_codes"] = codes
+    values["reference_code"] = template_reference_codes(config)[code]
     workspace.inventory_settings = config
     return SuccessResponse(data=values)
 
 
 @router.delete("/templates/{code}")
 async def remove_template(workspace_id: UUID, code: str, session: DatabaseSession, current_user: CurrentUser):
-    workspace = await inventory_workspace(session, current_user, workspace_id, "delete", lock=True)
+    workspace = await inventory_workspace(session, current_user, workspace_id, "delete", lock=True, menu="templates")
     config = deepcopy(workspace.inventory_settings or {})
+    config["template_reference_codes"] = template_reference_codes(config)
     config.get("templates", {}).pop(code, None)
     if code in DEFAULT_TEMPLATES:
         config["hidden_template_codes"] = list({*config.get("hidden_template_codes", []), code})
@@ -205,7 +253,7 @@ async def remove_template(workspace_id: UUID, code: str, session: DatabaseSessio
 
 @router.get("/records/{contact_id}")
 async def get_inventory_record(workspace_id: UUID, contact_id: UUID, session: DatabaseSession, current_user: CurrentUser):
-    await inventory_workspace(session, current_user, workspace_id)
+    workspace = await inventory_workspace(session, current_user, workspace_id)
     contact = await inventory_contact(session, current_user, workspace_id, contact_id)
     documents = await session.scalars(select(InventoryDocument).where(
         InventoryDocument.contact_id == contact_id, InventoryDocument.workspace_id == workspace_id,
@@ -231,7 +279,7 @@ async def get_inventory_record(workspace_id: UUID, contact_id: UUID, session: Da
         fields.update(region="IN", stateCode="")
     return SuccessResponse(data={
         "stage": contact.stage, "defaults": fields, "profile": contact.inventory_profile,
-        "documents": [DocumentResponse.model_validate(doc) for doc in documents],
+        "documents": [document_response(doc, workspace.inventory_settings or {}) for doc in documents],
         "files": [{"id": str(file.id), "name": file.name, "content_type": file.content_type, "size": file.size,
                    "uploaded_at": file.uploaded_at} for file in files],
         "mails": [InventoryMailResponse.model_validate(mail) for mail in mails],
@@ -315,11 +363,12 @@ async def issue_inventory_document(workspace_id: UUID, contact_id: UUID, payload
     if match:
         if match.contact_id != contact_id or match.workspace_id != workspace_id:
             raise ConflictException("Document request ID is already in use.")
-        return SuccessResponse(data=DocumentResponse.model_validate(match))
+        return SuccessResponse(data=document_response(match, workspace.inventory_settings or {}))
     config = deepcopy(workspace.inventory_settings or {})
-    template = effective_templates(config).get(payload.code)
-    if not template or template["kind"] != "doc" or template["version"] != payload.template_version:
-        raise ConflictException("Reload the document template before issuing.")
+    current_template = effective_templates(config).get(payload.code)
+    template = saved_template_version(current_template, payload.template_version)
+    if not template or not current_template or current_template["kind"] != "doc" or template["kind"] != "doc":
+        raise ConflictException("This document template version is no longer available.")
     now = datetime.now(timezone.utc)
     reference = None
     revision = 1
@@ -353,12 +402,19 @@ async def issue_inventory_document(workspace_id: UUID, contact_id: UUID, payload
         id=payload.id, workspace_id=workspace_id, contact_id=contact_id,
         code=payload.code, name=template["name"], reference=reference, revision=revision,
         template_version=template["version"], versioned=template["versioned"], html=html,
-        meta=payload.meta, issued_at=now, issued_by=current_user.id,
+        meta={**payload.meta, "internal": bool(current_template.get("internal") or template.get("internal"))},
+        issued_at=now, issued_by=current_user.id,
     )
     session.add(document)
     await session.flush()
     update_progress(contact, payload.code, payload.meta, now.date().isoformat())
-    return SuccessResponse(data=DocumentResponse.model_validate(document))
+    return SuccessResponse(data=document_response(document, workspace.inventory_settings or {}))
+
+
+def document_response(document, settings):
+    return DocumentResponse.model_validate(document).model_copy(
+        update={"can_attach": document_can_be_attached(document, settings)}
+    )
 
 
 async def inventory_document(session, workspace_id, contact_id, document_id, *, lock=False):
@@ -380,13 +436,22 @@ async def get_inventory_document(workspace_id: UUID, contact_id: UUID, document_
     return SuccessResponse(data={"html": document.html})
 
 
+@router.get("/records/{contact_id}/documents/{document_id}/pdf")
+async def preview_inventory_pdf(workspace_id: UUID, contact_id: UUID, document_id: UUID, session: DatabaseSession, current_user: CurrentUser):
+    await inventory_workspace(session, current_user, workspace_id)
+    await inventory_contact(session, current_user, workspace_id, contact_id)
+    document = await inventory_document(session, workspace_id, contact_id, document_id)
+    pdf = await run_in_threadpool(make_pdf, document.html)
+    return Response(pdf, media_type="application/pdf", headers={"Cache-Control": "private, no-store"})
+
+
 @router.patch("/records/{contact_id}/documents/{document_id}")
 async def update_document_status(workspace_id: UUID, contact_id: UUID, document_id: UUID, payload: DocumentStatusInput, session: DatabaseSession, current_user: CurrentUser):
-    await inventory_workspace(session, current_user, workspace_id, "update")
+    workspace = await inventory_workspace(session, current_user, workspace_id, "update")
     await inventory_contact(session, current_user, workspace_id, contact_id, "update")
     document = await inventory_document(session, workspace_id, contact_id, document_id, lock=True)
     document.status = payload.status
-    return SuccessResponse(data=DocumentResponse.model_validate(document))
+    return SuccessResponse(data=document_response(document, workspace.inventory_settings or {}))
 
 
 @router.get("/records/{contact_id}/mail/{mail_id}")
@@ -422,12 +487,14 @@ async def submit_inventory_mail(workspace_id: UUID, contact_id: UUID, payload: I
         raise AppException("Choose a future send time.", 422)
     attachment_ids = list(dict.fromkeys(payload.attachment_ids))
     if attachment_ids:
-        matching = list(await session.scalars(select(InventoryDocument.id).where(
+        matching = list(await session.scalars(select(InventoryDocument).where(
             InventoryDocument.id.in_(attachment_ids), InventoryDocument.contact_id == contact_id,
             InventoryDocument.workspace_id == workspace_id, InventoryDocument.status != "Void",
         )))
-        if set(matching) != set(attachment_ids):
+        if {document.id for document in matching} != set(attachment_ids):
             raise AppException("Select available documents from this record.", 422)
+        if any(not document_can_be_attached(document, workspace.inventory_settings or {}) for document in matching):
+            raise AppException("Internal documents and documents with unknown sharing status cannot be attached.", 422)
     if row is None:
         row = InventoryMail(id=payload.id, workspace_id=workspace_id, contact_id=contact_id, created_by=current_user.id)
         session.add(row)
@@ -475,8 +542,9 @@ async def submit_inventory_batch(workspace_id: UUID, payload: InventoryBatchMail
             subject = mail.subject
             html = mail.html
             for document in message.issue_documents:
-                template = effective_templates(workspace.inventory_settings or {}).get(document.code)
-                if template is None or template.get("internal"):
+                current_template = effective_templates(workspace.inventory_settings or {}).get(document.code)
+                template = saved_template_version(current_template, document.template_version)
+                if not current_template or not template or current_template.get("internal") or template.get("internal"):
                     raise AppException("Select an external document template.", 422)
                 item = await issue_inventory_document(workspace_id, message.record_id, document, session, current_user)
                 documents.append(item.data.id)

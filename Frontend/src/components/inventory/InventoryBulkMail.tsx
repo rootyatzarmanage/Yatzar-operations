@@ -1,16 +1,43 @@
 import { ArrowLeft, CheckCircle2, ChevronRight, Clock, Eye, FileText, Mail, Paperclip, Pencil, Plus, Search, Send, Tag, X } from "lucide-react";
-import { Component, type ErrorInfo, type ReactNode, useEffect, useRef, useState } from "react";
+import { Component, type Dispatch, type ErrorInfo, type ReactNode, type SetStateAction, useEffect, useRef, useState } from "react";
 import SummernoteEditor from "@/components/activities/SummernoteEditor";
-import { getInventory, getInventoryRecord, saveInventoryBatch, saveInventoryProfile, saveInventorySettings, type InventoryBatchMessage, type InventoryRecord, type Profile, type Sender, type Template } from "@/api/inventory";
+import { findTemplateVersion, getInventory, getInventoryRecord, saveInventoryBatch, saveInventoryProfile, saveInventorySettings, type InventoryBatchMessage, type InventoryRecord, type IssuedDocument, type Profile, type Sender, type Template } from "@/api/inventory";
 import { DocumentPreview, safeDocument } from "./DocumentPreview";
-import { CLIENT_FIELD_MAP, DEFAULT_RATE, DEFAULT_SETTINGS, SETTINGS_FIELD_MAP, renderDoc, pageHTML } from "./documentEngine";
+import { CLIENT_FIELD_MAP, DEFAULT_RATE, DEFAULT_SETTINGS, SETTINGS_FIELD_MAP, documentFieldKeys, renderDoc, pageHTML } from "./documentEngine";
 import { Field, InventoryMessage, TextField, buttonClass, inputClass, primaryClass } from "./InventoryFields";
 import { makeClient } from "./RecordPricing";
 import { listContactStage } from "@/api/contacts";
+import { hasPermission, useAuth } from "@/context/AuthContext";
 
 type Target = { id: string; name: string; email: string; module?: string; fields?: Record<string, unknown> };
 type TagOption = { id: string; name: string };
 const split = (text: string) => text.split(/[,;\s]+/).filter(Boolean);
+type CopyRecipient = { id: string; address: string };
+
+function addCopyRecipient(setRows: Dispatch<SetStateAction<CopyRecipient[]>>) {
+  const row = { id: crypto.randomUUID(), address: "" };
+  setRows((current) => [...current, row]);
+}
+
+function CopyRecipients({ label, rows, setRows }: {
+  label: "Cc" | "Bcc"; rows: CopyRecipient[]; setRows: Dispatch<SetStateAction<CopyRecipient[]>>;
+}) {
+  return <fieldset className="min-w-0 space-y-2">
+    <legend className="mb-1 text-sm font-medium">{label}</legend>
+    {rows.map((row, index) => <div key={row.id} className="flex items-center gap-2">
+      <input aria-label={`${label} address ${index + 1}`} className={`${inputClass} flex-1`}
+        type="email" multiple placeholder="Email address" value={row.address} onChange={(event) => {
+          const address = event.target.value;
+          setRows((current) => current.map((entry) => entry.id === row.id ? { ...entry, address } : entry));
+        }} />
+      <button type="button" aria-label={`Remove ${label} address ${index + 1}`} title={`Remove ${label} address ${index + 1}`}
+        className={buttonClass + " hover:bg-error-50 hover:text-error-600 dark:hover:bg-error-500/15 dark:hover:text-error-400"}
+        onClick={() => setRows((current) => current.filter((entry) => entry.id !== row.id))}><X size={16}/></button>
+    </div>)}
+    <button type="button" className="inline-flex min-h-8 items-center gap-1 text-sm font-medium text-brand-500 hover:underline"
+      onClick={() => addCopyRecipient(setRows)}><Plus size={15}/>Add {label}</button>
+  </fieldset>;
+}
 const emptyBody = "<p>Dear {{CONTACT_NAME}},</p><p><br></p><p>Kind regards,<br>{{SIGNATORY}}<br>{{YATZAR_NAME}}</p>";
 const defaultBodyFor = (module: string) => emptyBody
   .replaceAll("{{CONTACT_NAME}}", `{${module}.name}`)
@@ -29,7 +56,7 @@ const panel = "min-w-0 space-y-4 p-4 sm:p-5";
 
 type BulkMailProps = {
   workspace: string; targets: Target[]; initialSelectedIds: string[]; tagOptions?: TagOption[]; singleRecipient?: boolean;
-  initialTemplateCode?: string; initialDocumentCodes?: string[]; onClose: () => void; onSaved: (message: string) => void;
+  initialTemplateCode?: string; initialDocumentCodes?: string[]; initialIssuedDocument?: IssuedDocument; initialTemplateVersion?: { code: string; version: number }; onClose: () => void; onSaved: (message: string) => void;
 };
 
 class InventoryBulkMailBoundary extends Component<{ children: ReactNode; onClose: () => void }, { failed: boolean; message: string }> {
@@ -59,7 +86,9 @@ export default function InventoryBulkMail(props: BulkMailProps) {
   </InventoryBulkMailBoundary>;
 }
 
-function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initialSelectedIds, tagOptions = [], singleRecipient = false, initialTemplateCode, initialDocumentCodes = [], onClose, onSaved }: BulkMailProps) {
+function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initialSelectedIds, tagOptions = [], singleRecipient = false, initialTemplateCode, initialDocumentCodes = [], initialIssuedDocument, initialTemplateVersion, onClose, onSaved }: BulkMailProps) {
+  const { user } = useAuth();
+  const canEditCompany = hasPermission(user, "Products", "update");
   const [tagTargets, setTagTargets] = useState<Target[]>([]);
   const targets = [...suppliedTargets, ...tagTargets.filter((target) => !suppliedTargets.some((entry) => entry.id === target.id))];
   const [config, setConfig] = useState<Awaited<ReturnType<typeof getInventory>>>();
@@ -77,22 +106,26 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
   const [preview, setPreview] = useState(false);
   const [previewId, setPreviewId] = useState(targets[0]?.id);
   const [template, setTemplate] = useState("");
+  const [emailVersion, setEmailVersion] = useState<number>();
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState(() => defaultBodyFor(targets[0]?.module ?? "contacts"));
+  const [issuedAttachment, setIssuedAttachment] = useState(initialIssuedDocument);
   const [attachments, setAttachments] = useState(() => [...new Set(initialDocumentCodes)]);
+  const [openAttachmentPreviews, setOpenAttachmentPreviews] = useState<string[]>([]);
   const insertedLines = useRef(new Map<string, string>());
   const removeAttachment = (code: string) => {
     setAttachments(current => current.filter(value => value !== code));
+    setOpenAttachmentPreviews(current => current.filter(value => value !== code));
     const line = insertedLines.current.get(code);
     if (line) setBody(current => current.replace(line, ""));
     insertedLines.current.delete(code);
   };
   const [sender, setSender] = useState<Sender>("workspace");
   const [from, setFrom] = useState("");
-  const [cc, setCc] = useState("");
-  const [bcc, setBcc] = useState("");
-  const [showCc, setShowCc] = useState(false);
-  const [showBcc, setShowBcc] = useState(false);
+  const [ccRows, setCcRows] = useState<CopyRecipient[]>([]);
+  const [bccRows, setBccRows] = useState<CopyRecipient[]>([]);
+  const cc = ccRows.flatMap((row) => split(row.address));
+  const bcc = bccRows.flatMap((row) => split(row.address));
   const [schedule, setSchedule] = useState(false);
   const [when, setWhen] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -159,6 +192,9 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
     ...["contacts", "leads", "customers"].flatMap((module) => ["name", "first_name", "last_name", "company", "email", "phone", "address", "city", "tag", "lead_source", "lead_status", "owner", "customer_id", ...(module === "customers" ? ["gstin", "pan", "tax_id", "country", "website", "industry"] : [])].map((field) => ({ token: `{${module}.${field}}`, label: `${module === "customers" ? "Customer" : module} · ${field.replaceAll("_", " ")}` }))),
     ...Object.keys(company).filter((key) => typeof company[key] !== "boolean").map((key) => ({ token: `{company.details.${key}}`, label: String(key).replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase()) })),
   ];
+  const currentEmailTemplate = config?.templates.find((item) => item.code === template && item.kind === "email");
+  const emailTemplate = currentEmailTemplate && (emailVersion === undefined
+    ? currentEmailTemplate : findTemplateVersion(currentEmailTemplate, emailVersion));
   const docOptions = config?.templates.filter((item) => item.kind === "doc" && !item.internal) ?? [];
   const selected = targets.filter((target) => chosen.includes(target.id));
   const active = selected.find((target) => target.id === previewId) ?? selected[0] ?? targets[0];
@@ -177,11 +213,12 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
     const targetFields = fieldsFor(target);
     for (const [key, value] of Object.entries(targetFields)) {
       const clientKey = CLIENT_FIELD_MAP[key];
-      if (clientKey && value !== "") client[clientKey] = value;
+      if (clientKey) client[clientKey] = value;
     }
     const renderCompany = { ...company };
     for (const [key, token] of Object.entries(companyTokens)) {
-      const value = targetFields[token] ?? profile.params[token] ?? profile.params["company.details." + key];
+      const value = targetFields[`company.details.${key}`] ?? targetFields[`company.${key}`]
+        ?? targetFields[token] ?? profile.params[token] ?? profile.params[`company.details.${key}`];
       if (value !== undefined) renderCompany[key] = value;
     }
     for (const [token, key] of Object.entries(SETTINGS_FIELD_MAP)) {
@@ -189,25 +226,24 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
     }
     for (const [key, value] of Object.entries(targetFields)) {
       const setting = SETTINGS_FIELD_MAP[key];
-      if (setting && value !== "") renderCompany[setting] = value;
+      if (setting) renderCompany[setting] = value;
     }
-    const templateDefaults = config?.templates.find(entry => entry.code === template)?.defaults ?? {};
+    const templateDefaults = emailTemplate?.defaults ?? {};
     const tpl = "code" in item ? item as Template : { ...item, code: "MAIL", kind: "email", name: "", stage: "", version: 1, versioned: false, builtin: false, internal: false, fy: false, subject: "", defaults: templateDefaults, params: [] } satisfies Template;
+    const params = { ...tpl.defaults, ...client.params, ...targetFields };
     let result: ReturnType<typeof renderDoc>;
     try {
-      const recipientParams = Object.fromEntries(Object.entries(targetFields).map(([key, value]) => [key.replace(/^\{+|\}+$/g, ""), value]));
-      result = renderDoc({ ...client, contactEmail: to[target.id], params: { ...tpl.defaults, ...client.params, ...recipientParams } },
+      result = renderDoc({ ...client, contactEmail: to[target.id], params },
         tpl, { draft: !pending, pending }, rate, renderCompany, { strip: true });
-    } catch (reason) {
-      return { html: safeDocument(item.body ?? ""), missing: [], calc: undefined, invoice: undefined, values: {}, company: renderCompany };
+    } catch {
+      return { html: safeDocument(item.body ?? ""), missing: [], calc: undefined, invoice: undefined, values: {}, fieldText: undefined, company: renderCompany, renderFailed: true };
     }
     const crmValues: Record<string, unknown> = { ...target.fields, name: target.name, email: to[target.id] };
     const valueFor = (token: string) => {
       const valueKey = token.replace(/^\{/, "").replace(/\}$/, "");
       const override = fieldValue(target, valueKey);
       if (override !== undefined) return override;
-      const templateDefault = config?.templates.find((item) => item.code === template)?.defaults?.[valueKey];
-      if (templateDefault) return templateDefault;
+      if (params[valueKey] !== undefined) return params[valueKey];
       if (valueKey.startsWith("company.details.")) return renderCompany[valueKey.slice("company.details.".length)] ?? "";
       if (valueKey.startsWith("company.")) return renderCompany[valueKey.slice(8)] ?? "";
       const [, field] = valueKey.split(".");
@@ -219,18 +255,27 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
       const value = String(valueFor(token) ?? "").trim();
       return value ? value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!) : `<span class="ph">${token}</span>`;
     });
-    return { ...result, html: resolved, company: renderCompany };
+    const fieldText = (key: string) => {
+      if (key.includes(".")) return String(valueFor(key) ?? "");
+      if (params[key] !== undefined) return params[key];
+      const value = result.values[key];
+      return value == null ? "" : readText(String(value));
+    };
+    return {
+      ...result, html: resolved, company: renderCompany, fieldText, renderFailed: false,
+      missing: result.missing.filter((key) => !key.includes(".") || !fieldText(key).trim()),
+    };
     } catch {
-      return { html: safeDocument(item.body ?? ""), missing: [], calc: undefined, invoice: undefined, values: {}, company };
+      return { html: safeDocument(item.body ?? ""), missing: [], calc: undefined, invoice: undefined, values: {}, fieldText: undefined, company, renderFailed: true };
     }
   };
-  const loadTemplate = (code: string) => {
+  const loadTemplate = (code: string, version?: number) => {
     insertedLines.current.clear();
     setTemplate(code);
-    setFields({});
-    setSavedFields({});
+    setEmailVersion(version);
     setNotice("");
-    const item = config?.templates.find((entry) => entry.code === code);
+    const current = config?.templates.find((entry) => entry.code === code && entry.kind === "email");
+    const item = current && (version === undefined ? current : findTemplateVersion(current, version));
     if (!item) { setSubject(""); setBody(defaultBodyFor(targets[0]?.module ?? "contacts")); return; }
     const doc = new DOMParser().parseFromString(safeDocument(item.body ?? ""), "text/html");
     const first = doc.body.firstElementChild;
@@ -247,8 +292,8 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
   useEffect(() => {
     if (!config || !initialTemplateCode || initialTemplateApplied.current) return;
     initialTemplateApplied.current = true;
-    loadTemplate(initialTemplateCode);
-  }, [config, initialTemplateCode]);
+    loadTemplate(initialTemplateCode, initialTemplateVersion?.code === initialTemplateCode ? initialTemplateVersion?.version : undefined);
+  }, [config, initialTemplateCode, initialTemplateVersion]);
   const rendered = active && config ? render(active, { body }) : undefined;
   // Reuse a document snapshot for the field list, completion count and preview in this render.
   const snapshots = new Map<string, ReturnType<typeof render>>();
@@ -258,71 +303,55 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
     return snapshots.get(key)!;
   };
   const fieldTargets = selected.length ? selected : active ? [active] : [];
-  const missing = Array.from(new Set([...Object.keys(fields).map(key => key.split("::").pop()!), ...fieldTargets.flatMap((target) => config ? [
-    ...render(target, { body }).missing, ...render(target, { body: subject }).missing,
-    ...attachments.flatMap((code) => {
-      const item = docOptions.find(option => option.code === code);
-      return item ? snapshotFor(target, item).missing : [];
-    }),
-  ] : [])]));
-  const mergeToken = (token: string, target: Target) => {
-    const record = records[target.id];
-    const normalized = token.replace(/^\{+|\}+$/g, "");
-    const param = record?.profile?.params?.[normalized];
-    if (param !== undefined) return param;
-    const companyKey = normalized.match(/^company\.(?:details\.)?(\w+)$/)?.[1];
-    if (companyKey) {
-      const alias = companyTokens[companyKey];
-      return String(fieldValue(target, normalized) ?? fieldValue(target, alias) ?? record?.profile?.params?.[alias]
-        ?? record?.profile?.params?.["company.details." + companyKey] ?? company[companyKey] ?? "");
-    }
-    const setting = Object.keys(companyTokens).find(key => companyTokens[key] === normalized);
-    if (setting) return String(record?.profile?.params?.["company.details." + setting] ?? company[setting] ?? "");
-    const legacyClient: Record<string, string> = { CONTACT_NAME: "name", CONTACT_EMAIL: "email", CONTACT_PHONE: "phone", CLIENT_LEGAL_NAME: "company", CLIENT_SHORT_NAME: "company", CLIENT_ADDRESS: "address", CUSTOMER_NO: "customer_id" };
-    const [, rawField = ""] = normalized.split(".");
-    const field = rawField || legacyClient[normalized] || "";
-    if (!field) return String(record?.profile?.params?.[normalized] ?? record?.defaults?.[normalized] ?? config?.templates.find((item) => item.code === template)?.defaults?.[normalized] ?? "");
-    const aliases: Record<string, string> = { lead_source: "leadSource", lead_status: "leadStatus", customer_id: "customerId", owner: "leadOwner", address: "addressLine1", first_name: "firstName", last_name: "lastName" };
-    const key = aliases[field] ?? field.replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase());
-    const legacyKey = normalized === "CLIENT_LEGAL_NAME" || normalized === "CLIENT_SHORT_NAME" ? "legalName" : normalized === "CLIENT_ADDRESS" ? "addr1" : "";
-    return String(fieldValue(target, token) ?? fieldValue(target, normalized) ?? (field === "name" ? target.name : field === "email" ? to[target.id] : target.fields?.[key] ?? target.fields?.[field]) ?? record?.profile?.fields?.[legacyKey || key] ?? "");
-  };
-  const customMissing = [...new Set([...body.matchAll(/\{(?:contacts|leads|customers)\.[a-z_]+\}|\{company\.(?:details\.)?[a-zA-Z0-9_]+\}/g), ...subject.matchAll(/\{(?:contacts|leads|customers)\.[a-z_]+\}|\{company\.(?:details\.)?[a-zA-Z0-9_]+\}/g)].map(([token]) => token))]
-    .filter((token) => selected.some((target) => !mergeToken(token, target).trim()));
-  const canonicalField = (key: string) => key.replace(/^\{+|\}+$/g, "");
-  const messageTokens = [...(subject + " " + body).matchAll(/\{\{([A-Z0-9_]+)\}\}/g)].map(match => match[1]);
-  const emptyCompanyTokens = messageTokens.filter(key => Object.values(companyTokens).includes(key)
-    && selected.some(target => !mergeToken(key, target).trim()));
-  const detailFields = [...new Set([...missing, ...customMissing, ...emptyCompanyTokens].map(canonicalField))];
+  const message = { kind: "email", body, subject } as const;
+  const emailFieldKeys = documentFieldKeys(message);
   const attachmentFields = attachments.flatMap((code) => {
     const item = docOptions.find((option) => option.code === code);
-    if (!item || !active) return [];
-    const documentTokens = [...(item.body ?? "").matchAll(/\{\{([A-Z0-9_]+)\}\}/g)].map((match) => match[1]);
-    const editable = fieldTargets.flatMap((target) => {
-      const targetProfile = records[target.id]?.profile;
-      const snapshot = snapshotFor(target, item);
-      const missingForTarget = snapshot.missing as string[];
-      return documentTokens.filter((key) => {
-        const value = (snapshot.values as Record<string, unknown> | undefined)?.[key];
-        const scalarValue = typeof value !== "string" || !/<\/?[a-z][^>]*>/i.test(value);
-        return scalarValue && (CLIENT_FIELD_MAP[key] || SETTINGS_FIELD_MAP[key] || key in (targetProfile?.params ?? {}) || key in (item.defaults ?? {}) || missingForTarget.includes(key) || value != null);
-      });
-    });
-    return [{ code, item, fields: [...new Set(editable)] }];
+    if (!item) return [];
+    const keys = documentFieldKeys(item);
+    if (fieldTargets.some((target) => snapshotFor(target, item).invoice?.milestone === "CUSTOM")) {
+      keys.push(...["INV_CUSTOM_AMOUNT", "INV_CUSTOM_DESC"].filter((key) => !keys.includes(key)));
+    }
+    return [{ item, keys }];
   });
-  const documentFieldValue = (target: Target, item: Template, key: string) => {
-    if (fieldValue(target, key) !== undefined) return fieldValue(target, key)!;
-    const profile = records[target.id]?.profile;
-    const clientKey = CLIENT_FIELD_MAP[key];
-    const setting = SETTINGS_FIELD_MAP[key];
-    const clientValue = clientKey === "custNo" ? target.id : profile?.fields?.[clientKey] ?? records[target.id]?.defaults?.[clientKey];
-    return String(clientKey ? clientValue ?? item.defaults?.[key] ?? "" : setting ? profile?.fields?.[key] ?? company[setting] ?? item.defaults?.[key] ?? "" : profile?.params?.[key] ?? item.defaults?.[key] ?? (snapshotFor(target, item).values as Record<string, unknown> | undefined)?.[key] ?? "");
+  const isWorkspaceField = (key: string) => key.startsWith("company.") || Boolean(SETTINGS_FIELD_MAP[key]);
+  const changeField = (target: Target, key: string, value: string, documentCode?: string) => {
+    setFields((current) => ({ ...current, [isWorkspaceField(key) ? key : fieldKey(target, key)]: value }));
+    if (preview && documentCode) {
+      setOpenAttachmentPreviews((current) => current.includes(documentCode) ? current : [...current, documentCode]);
+    }
   };
-  const attachedDocumentFieldKeys = new Set(attachmentFields.flatMap((group) => group.fields));
-  const remainingDetailFields = detailFields.filter(key => {
-    const alias = companyTokens[key.replace(/^company\.(details\.)?/, "")];
-    return !attachedDocumentFieldKeys.has(key) && !attachedDocumentFieldKeys.has(alias);
-  });
+  const templateFieldsPanel = (name: string, keys: string[], valueFor: (target: Target, key: string) => string, documentCode?: string) => {
+    const sharedTarget = fieldTargets[0];
+    const workspaceKeys = keys.filter(isWorkspaceField);
+    const recipientKeys = keys.filter((key) => !isWorkspaceField(key));
+    const document = documentCode ? docOptions.find((item) => item.code === documentCode) : undefined;
+    const blankCount = document
+      ? fieldTargets.reduce((count, target) => count + snapshotFor(target, document).missing.length, 0)
+      : (sharedTarget ? workspaceKeys.filter((key) => !valueFor(sharedTarget, key).trim()).length : 0)
+        + fieldTargets.reduce((count, target) => count + recipientKeys.filter((key) => !valueFor(target, key).trim()).length, 0);
+    const input = (target: Target, key: string) => <TextField key={key} label={fieldLabel(key)}
+      disabled={isWorkspaceField(key) && !canEditCompany}
+      value={valueFor(target, key)} onChange={(value) => changeField(target, key, value, documentCode)} />;
+    return <details key={documentCode ?? template} className="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+      <summary className="cursor-pointer text-sm font-medium">
+        {name}
+        <span className="mt-1 flex items-center gap-1 pl-4 text-xs font-normal">
+          {blankCount ? <span className="text-warning-600 dark:text-warning-400">{blankCount} blank</span> :
+            <span className="inline-flex items-center gap-1 text-success-600 dark:text-success-400"><CheckCircle2 size={13}/>Complete</span>}
+        </span>
+      </summary>
+      {sharedTarget && workspaceKeys.map((key) => input(sharedTarget, key))}
+      {!!recipientKeys.length && fieldTargets.map((target) => <div key={target.id} className="space-y-2">
+        {!singleRecipient && <p className="text-sm font-medium">{target.name}</p>}
+        {recipientKeys.map((key) => input(target, key))}
+      </div>)}
+      {!keys.length && <p className="text-xs text-gray-500">No merge fields.</p>}
+    </details>;
+  };
+  const emailSnapshots = new Map(fieldTargets.map((target) => [target.id, render(target, { body: subject + " " + body })]));
+  const valueForTemplate = (snapshot: ReturnType<typeof render> | undefined, target: Target, key: string) =>
+    fieldValue(target, key) ?? snapshot?.fieldText?.(key) ?? "";
   const idFor = (key: string) => {
     if (!requestIds.current.has(key)) requestIds.current.set(key, crypto.randomUUID());
     return requestIds.current.get(key)!;
@@ -380,6 +409,7 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
     setBusy(true);
     setError("");
     try {
+      if (template && !emailTemplate) throw new Error("The selected email template version is no longer available.");
       const fromAddress = sender === "workspace" ? config.workspace_from : sender === "user" ? config.user_from : from.trim();
       const seen = new Set<string>();
       const recipients = selected.filter((target) => {
@@ -402,6 +432,7 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
           if (!item) continue;
           const snapshot = snapshotFor(target, item);
           if (mode === "draft") continue;
+          if (snapshot.renderFailed) throw new Error(`Could not render ${item.name} for ${target.name}. Review its template before sending.`);
           if (snapshot.missing.length) throw new Error(`${item.name} for ${target.name} needs ${snapshot.missing.join(", ")}. Complete its document fields before sending.`);
           issue_documents.push({
             id: idFor(`${target.id}:${code}`), code, name: item.name, template_version: item.version,
@@ -410,9 +441,9 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
         }
         return { record_id: target.id, issue_documents, mail: {
           id: idFor(target.id), mode, sender, manual_from: sender === "manual" ? from.trim() || null : null,
-          template_code: template || null, to_emails: split(to[target.id] ?? ""), cc_emails: split(cc), bcc_emails: split(bcc),
+          template_code: template || null, to_emails: split(to[target.id] ?? ""), cc_emails: cc, bcc_emails: bcc,
           subject: readText(render(target, { body: subject }).html), html: render(target, { body }).html,
-          attachment_ids: [], document_codes: attachments, scheduled_at: mode === "schedule" ? new Date(when).toISOString() : null,
+          attachment_ids: issuedAttachment && target.id === initialSelectedIds[0] ? [issuedAttachment.id] : [], document_codes: attachments, scheduled_at: mode === "schedule" ? new Date(when).toISOString() : null,
         } };
       });
       const result = await saveInventoryBatch(workspace, messages);
@@ -456,16 +487,24 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
       : fieldGroup === "Pricing" ? pricingFieldTokens.map((token) => ({ token: `{{${token}}}`, label: token.replaceAll("_", " ") }))
         : fieldGroup === "Order options" ? orderFieldTokens.map((token) => ({ token: `{{${token}}}`, label: token.replaceAll("_", " ") })) : [];
   const templateChoices = (config?.templates ?? []).filter((item) => !templateStage || item.stage === templateStage)
-    .filter((item) => picker === "email" ? item.kind === "email" : picker === "documents" ? item.kind === "doc" && !item.internal : true)
+    .filter((item) => picker === "email" ? item.kind === "email" : picker === "documents" ? item.kind === "doc" && !item.internal : item.kind === "email" || !item.internal)
     .filter((item) => `${item.name} ${item.stage}`.toLowerCase().includes(fieldSearch.toLowerCase()));
 
   const attachmentPanel = <section className="border-t border-gray-200 pt-4 dark:border-gray-800">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="flex items-center gap-2 text-sm font-semibold"><Paperclip size={16}/>Attachments ({attachments.length})</h2>
+      <h2 className="flex items-center gap-2 text-sm font-semibold"><Paperclip size={16}/>Attachments ({attachments.length + Number(Boolean(issuedAttachment))})</h2>
       <button type="button" className={primaryClass + " hover:!bg-[#008ecf]"}
         onClick={() => { setFieldSearch(""); setTemplateStage(""); setPicker("documents"); }}><Plus size={16}/>Add document</button>
     </div>
-    <p className="mt-2 text-xs text-gray-500">{attachments.length ? "PDFs will be issued when you send." : "No documents attached."}</p>
+    <p className="mt-2 text-xs text-gray-500">{attachments.length ? "Draft documents will be issued when you send." : issuedAttachment ? "This email includes the selected issued version." : "No documents attached."}</p>
+    {issuedAttachment && <div className="mt-3 flex items-center justify-between gap-2 border-t border-gray-100 pt-3 text-sm dark:border-gray-800">
+      <div className="flex min-w-0 items-center gap-2">
+        <FileText size={17} className="shrink-0 text-brand-500" />
+        <span className="break-words">{issuedAttachment.name} · {issuedAttachment.reference}{issuedAttachment.versioned ? ` · Rev ${issuedAttachment.revision}` : ""}</span>
+      </div>
+      <button type="button" className="rounded-lg p-2 text-gray-500 hover:bg-error-50 hover:text-error-600 dark:hover:bg-error-500/15 dark:hover:text-error-400"
+        aria-label="Remove issued document" onClick={() => setIssuedAttachment(undefined)}><X size={16}/></button>
+    </div>}
     {attachments.map(code => {
       const item = docOptions.find(option => option.code === code);
       const name = item?.name ?? code;
@@ -475,11 +514,16 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
         <span className="min-w-0 break-words">{name}</span>
       </span>;
       return <div key={code} className="relative mt-3 border-t border-gray-100 pt-3 dark:border-gray-800">
-        {snapshot && active ? <details>
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 pr-11 hover:text-[#008ecf]">
+        {snapshot && active ? <details open={openAttachmentPreviews.includes(code)}>
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 pr-11 hover:text-[#008ecf]"
+            onClick={(event) => {
+              event.preventDefault();
+              setOpenAttachmentPreviews((current) => current.includes(code) ? current.filter((item) => item !== code) : [...current, code]);
+            }}>
             {label}<span className="flex shrink-0 items-center gap-1 text-xs text-brand-500 dark:text-[#42bdff]"><Eye size={15}/>PDF preview</span>
           </summary>
-          <div className="mt-3"><DocumentPreview title={name + " attachment for " + active.name} html={pageHTML(snapshot.html, snapshot.company)}/></div>
+          <div className="mt-3"><DocumentPreview title={name + " attachment for " + active.name}
+            html={pageHTML(snapshot.html.replace("INVENTORY_DOCUMENT_REFERENCE", "Draft · Reference assigned on issue"), snapshot.company)}/></div>
         </details> : <div className="pr-11">{label}</div>}
         <button type="button" className="absolute right-0 top-3 rounded-lg p-2 text-gray-500 hover:bg-error-50 hover:text-error-600 dark:hover:bg-error-500/15 dark:hover:text-error-400"
           aria-label={"Remove " + name} onClick={() => removeAttachment(code)}><X size={16}/></button>
@@ -487,7 +531,7 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
     })}
   </section>;
 
-  const showFields = attachmentFields.length > 0 || remainingDetailFields.length > 0;
+  const showFields = attachmentFields.length > 0 || emailFieldKeys.length > 0 || Boolean(emailTemplate);
   const showSidebar = !singleRecipient || showFields;
   const recipientPanel = <aside className="min-w-0 divide-y divide-gray-200 border-t border-gray-200 lg:border-t-0 lg:border-l dark:divide-gray-800 dark:border-gray-800">
     {!singleRecipient && <section className="space-y-3 p-4 sm:p-5">
@@ -518,49 +562,23 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
         <button type="button" className={primaryClass} onClick={() => { setActiveTagId(selectedTags[0]?.id ?? "selected"); setRecipientSearch(""); setRecipientPage(1); setRecipientListOpen(true); }}>Click to view</button>
       </div>
     </section>}
-    {showFields && <section className="p-4 sm:p-5">
+    {showFields && <section className="p-4 sm:p-5 lg:sticky lg:top-20">
       <h2 className="text-sm font-semibold">Message and document fields</h2>
-      {(remainingDetailFields.some(key => key.startsWith("company.")) || attachmentFields.some(group => group.fields.some(key => SETTINGS_FIELD_MAP[key]))) &&
-        <p className="mt-1 text-xs text-gray-500">Company settings are shared across the workspace.</p>}
       <div role="region" aria-label="Message and document fields" tabIndex={0}
-        className="mt-3 max-h-[min(40dvh,21rem)] space-y-3 overflow-y-auto overscroll-contain px-1 pb-1 [scrollbar-gutter:stable] focus-visible:outline-brand-500">
-        {attachmentFields.map(({ code, item, fields: documentKeys }) => {
-          const sharedTarget = (active ?? targets[0])!;
-          const workspaceKeys = documentKeys.filter((key) => SETTINGS_FIELD_MAP[key]);
-          const recipientKeys = documentKeys.filter((key) => !SETTINGS_FIELD_MAP[key]);
-          const blankCount = documentKeys.reduce((count, key) => count + (workspaceKeys.includes(key)
-            ? (fieldValue(sharedTarget, key) ?? documentFieldValue(sharedTarget, item, key)).trim() ? 0 : 1
-            : selected.reduce((sum, target) => sum + (documentFieldValue(target, item, key).trim() ? 0 : 1), 0)), 0);
-          return <details key={code} className="space-y-3 border-t border-gray-100 pt-3 dark:border-gray-800">
-            <summary className="cursor-pointer text-sm font-medium">
-              {item.name}
-              <span className="mt-1 flex items-center gap-1 pl-4 text-xs font-normal">
-                {blankCount ? <span className="text-warning-600 dark:text-warning-400">{blankCount} to complete</span> :
-                  <span className="inline-flex items-center gap-1 text-success-600 dark:text-success-400"><CheckCircle2 size={13}/>Complete</span>}
-              </span>
-            </summary>
-            {workspaceKeys.map((key) => <TextField key={key} label={fieldLabel(key)} value={documentFieldValue(sharedTarget, item, key)}
-              onChange={(value) => setFields((current) => ({ ...current, [key]: value }))} />)}
-            {selected.map((target) => <div key={target.id} className="space-y-2">
-              {!singleRecipient && <p className="text-sm font-medium">{target.name}</p>}
-              {recipientKeys.map((key) => <TextField key={key} label={fieldLabel(key)} value={documentFieldValue(target, item, key)}
-                onChange={(value) => setFields((current) => ({ ...current, [fieldKey(target, key)]: value }))} />)}
-            </div>)}
-            {!documentKeys.length && <p className="text-xs text-gray-500">This template has no editable fields.</p>}
-          </details>;
-        })}
-        {remainingDetailFields.filter((key) => key.startsWith("company.")).map((key) => <TextField key={key} label={mergeFields.find((field) => field.token === `{${key}}`)?.label ?? fieldLabel(key)}
-          value={fields[key] ?? (active ? mergeToken(key, active) : "")} onChange={(value) => setFields((current) => ({ ...current, [key]: value }))} />)}
-        {selected.map((target) => {
-          const targetKeys = remainingDetailFields.filter((key) => !key.startsWith("company."));
-          return targetKeys.length ? <div key={target.id} className="space-y-2 border-t border-gray-100 pt-3 dark:border-gray-800">
-            {!singleRecipient && <p className="text-sm font-medium">{target.name}</p>}
-            {targetKeys.map((key) => <TextField key={key} label={mergeFields.find((field) => field.token === `{${key}}`)?.label ?? fieldLabel(key)}
-              value={fieldValue(target, key) ?? mergeToken(key, target)} onChange={(value) => setFields((current) => ({ ...current, [fieldKey(target, key)]: value }))} />)}
-          </div> : null;
-        })}
+        className="mt-3 max-h-[min(55dvh,30rem)] space-y-4 overflow-y-auto overscroll-contain px-1 pb-1 [scrollbar-gutter:stable] focus-visible:outline-brand-500">
+        {!!attachmentFields.length && <section className="space-y-2">
+          <h3 className="text-sm font-semibold">Documents</h3>
+          {attachmentFields.map(({ item, keys }) => templateFieldsPanel(item.name, keys,
+            (target, key) => valueForTemplate(snapshotFor(target, item), target, key), item.code))}
+        </section>}
+        {(emailTemplate || emailFieldKeys.length > 0) && <section className="space-y-2">
+          <h3 className="text-sm font-semibold">Email</h3>
+          {templateFieldsPanel(emailTemplate?.name ?? "Blank message", emailFieldKeys,
+            (target, key) => valueForTemplate(emailSnapshots.get(target.id), target, key))}
+        </section>}
       </div>
-      {hasUnsavedDetails && <button type="button" className={primaryClass + " mt-3 w-full hover:!bg-[#008ecf]"} disabled={busy} onClick={() => void saveDetails()}>Save details</button>}
+      <button type="button" className={primaryClass + " mt-3 w-full hover:!bg-[#008ecf]"}
+        disabled={busy || !hasUnsavedDetails} onClick={() => void saveDetails()}>Save details</button>
     </section>}
   </aside>;
 
@@ -593,8 +611,8 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
                 <div className="min-w-0 break-words text-sm">
                   <p>{sender === "manual" ? from : sender === "user" ? config.user_from : config.workspace_from || "Choose a sender"}</p>
                   <p className="text-gray-500">To {to[active.id] || active.name}</p>
-                  {cc && <p className="text-gray-500">Cc {cc}</p>}
-                  {bcc && <p className="text-gray-500">Bcc {bcc}</p>}
+                  {!!cc.length && <p className="text-gray-500">Cc {cc.join(", ")}</p>}
+                  {!!bcc.length && <p className="text-gray-500">Bcc {bcc.join(", ")}</p>}
                 </div>
               </div>
               <div className="[&_iframe]:h-80"><DocumentPreview title="Email preview" html={rendered.html} /></div>
@@ -608,7 +626,7 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
                 <option value="manual">Enter manually</option>
               </select></Field>
               <Field label="Email template"><button type="button" className={`${buttonClass} w-full truncate text-left`} onClick={() => { setFieldSearch(""); setTemplateStage(""); setPicker("email"); }}>
-                {config.templates.find((entry) => entry.code === template)?.name ?? "Blank message · Choose template"}
+                {emailTemplate ? `${emailTemplate.name}${emailVersion === undefined ? "" : ` · Version ${emailTemplate.version}`}` : "Blank message · Choose template"}
               </button></Field>
             </div>
             {sender === "manual" && <TextField label="Manual From address" value={from} onChange={setFrom} type="email" />}
@@ -616,11 +634,11 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
               {singleRecipient && active && <div className="min-w-0 flex-1">
                 <TextField label="To" type="email" value={to[active.id] ?? ""} onChange={value => setTo(current => ({ ...current, [active.id]: value }))}/>
               </div>}
-              {!showCc && <button type="button" className="py-2 text-sm font-medium text-brand-500 hover:underline" onClick={() => setShowCc(true)}>Cc</button>}
-              {!showBcc && <button type="button" className="py-2 text-sm font-medium text-brand-500 hover:underline" onClick={() => setShowBcc(true)}>Bcc</button>}
+              {!ccRows.length && <button type="button" className="py-2 text-sm font-medium text-brand-500 hover:underline" onClick={() => addCopyRecipient(setCcRows)}>Cc</button>}
+              {!bccRows.length && <button type="button" className="py-2 text-sm font-medium text-brand-500 hover:underline" onClick={() => addCopyRecipient(setBccRows)}>Bcc</button>}
             </div>
-            {showCc && <TextField label="Cc" value={cc} onChange={setCc}/>}
-            {showBcc && <TextField label="Bcc" value={bcc} onChange={setBcc}/>}
+            {!!ccRows.length && <CopyRecipients label="Cc" rows={ccRows} setRows={setCcRows} />}
+            {!!bccRows.length && <CopyRecipients label="Bcc" rows={bccRows} setRows={setBccRows} />}
             <TextField label="Subject" value={subject} onChange={setSubject} />
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2 text-sm font-medium">

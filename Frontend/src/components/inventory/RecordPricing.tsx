@@ -6,7 +6,7 @@ import { ColumnInput, columnValue, columnsFor, displayColumn } from "./Inventory
 import { downloadCsv } from "./DocumentPreview";
 
 export function makeClient(profile: Profile, defaults: Record<string, string>, docs: {
-  code: string; reference: string; revision: number; status: string; issued_at: string; versioned: boolean; meta: Record<string, string>;
+  code: string; reference: string; revision: number; status: string; issued_at: string; versioned: boolean; meta: Record<string, string | boolean>;
 }[], customerId: string): Record<string, unknown> & {
   products: Product[]; opt: Profile["options"]; steps: Profile["steps"]; batches: Profile["batches"]; params: Profile["params"];
 } {

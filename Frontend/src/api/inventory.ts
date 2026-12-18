@@ -23,6 +23,7 @@ export type Product = {
 
 export type Template = {
   code: string;
+  reference_code?: string;
   name: string;
   stage: string;
   kind: "doc" | "email";
@@ -37,6 +38,15 @@ export type Template = {
   defaults: Record<string, string>;
   history?: Template[];
 };
+
+export function findTemplateVersion(template: Template, version: number): Template | undefined {
+  if (template.version === version) return template;
+  const earlier = template.history?.find((item) => item.version === version && item.kind === template.kind);
+  return earlier ? {
+    ...earlier, code: template.code, reference_code: template.reference_code,
+    internal: template.internal || earlier.internal,
+  } : undefined;
+}
 
 export type Company = Record<string, string | boolean>;
 export type Rate = {
@@ -82,9 +92,10 @@ export type IssuedDocument = {
   revision: number;
   template_version: number;
   versioned: boolean;
+  can_attach: boolean;
   status: string;
   issued_at: string;
-  meta: Record<string, string>;
+  meta: Record<string, string | boolean>;
 };
 export type InventoryFile = { id: string; name: string; content_type: string; size: number; uploaded_at: string };
 
@@ -112,6 +123,7 @@ type Inventory = {
   products: Product[];
   columns?: InventoryColumns;
   templates: Template[];
+  reserved_template_codes?: string[];
   company: Company;
   rate: Rate | null;
   workspace_from: string | null;
@@ -131,7 +143,8 @@ const inventoryPath = (workspace: string) => `/inventory/${workspace}`;
 const recordPath = (workspace: string, record: string) => `${inventoryPath(workspace)}/records/${record}`;
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
-export const getInventory = (workspace: string) => request<Inventory>(inventoryPath(workspace), { cache: "no-cache" });
+export const getInventory = (workspace: string, section?: "templates" | "products") =>
+  request<Inventory>(inventoryPath(workspace) + (section ? `?section=${section}` : ""), { cache: "no-cache" });
 export const saveProduct = (workspace: string, product: Product) =>
   request<Product>(`${inventoryPath(workspace)}/products/${product.id}`, json("PUT", product));
 export const deleteProduct = (workspace: string, id: string) =>
@@ -192,6 +205,14 @@ export const issueDocument = (workspace: string, record: string, id: string, tem
   }));
 export const getDocument = (workspace: string, record: string, id: string) =>
   request<{ html: string }>(`${recordPath(workspace, record)}/documents/${id}`);
+export const getInventoryDocumentPdf = async (workspace: string, record: string, id: string, signal?: AbortSignal) => {
+  const token = getAuthToken();
+  const response = await fetch(`${API_BASE}${recordPath(workspace, record)}/documents/${id}/pdf`, {
+    credentials: "include", headers: token ? { Authorization: `Bearer ${token}` } : undefined, signal,
+  });
+  if (!response.ok) throw new Error("Unable to load the PDF.");
+  return response.blob();
+};
 export const setDocumentStatus = (workspace: string, record: string, id: string, status: string) =>
   request<IssuedDocument>(`${recordPath(workspace, record)}/documents/${id}`, json("PATCH", { status }));
 export const getInventoryMail = (workspace: string, record: string, id: string) =>

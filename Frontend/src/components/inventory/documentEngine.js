@@ -826,7 +826,7 @@ function buildCtx(c, tpl, meta, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
     INVOICE_TITLE: "Tax Invoice",
   };
   const blocks = {
-    DOC_REF_LINE: `<p class="ref">${ref} &nbsp;·&nbsp; ${fmtDate(date)} &nbsp;·&nbsp; Template ${esc(tpl.code)} v${esc(tpl.version || "1.0")}</p>`,
+    DOC_REF_LINE: `<p class="ref">${ref} &nbsp;·&nbsp; ${fmtDate(date)} &nbsp;·&nbsp; Template ${esc(tpl.reference_code ?? tpl.code)} v${esc(tpl.version || "1.0")}</p>`,
     YATZAR_PARTY: `<b>${esc(ST.name)}</b>, a company incorporated under the Companies Act, 2013, CIN ${esc(ST.cin)}, having its registered office at ${esc(ST.addr)}, India, represented by its ${esc(ST.signTitle)}, ${esc(ST.signatory)} ("<b>Yatzar</b>", which expression includes its successors and permitted assigns)`,
     CLIENT_PARTY: party("Client"),
     CLIENT_PARTY_MP: party("Manufacturer Partner"),
@@ -885,7 +885,7 @@ function documentFieldKeys(template) {
     steps: {},
     params: {},
   }, { ...template, body: source }, { draft: true }, DEFAULT_RATE, { lut: true }).blocks);
-  const tokens = (html) => html.matchAll(/\{\{([A-Z0-9_]+)\}\}|\{(company\.details\.[a-zA-Z0-9_]+|(?:contacts|leads|customers)\.[a-z_]+)\}/g);
+  const tokens = (html) => html.matchAll(/\{\{([A-Z0-9_]+)\}\}|\{(company\.(?:details\.)?[a-zA-Z0-9_]+|(?:contacts|leads|customers)\.[a-z_]+)\}/g);
   const fields = new Set();
   const visited = new Set();
   const add = (key) => {
@@ -960,14 +960,19 @@ function renderDoc(
   return { html, missing: [...missing], calc: ctx.calc, invoice: meta.invoice, values: ctx.values };
 }
 function letterhead(ST = DEFAULT_SETTINGS) {
-  return `<div class="lh"><div class="lh-name">${esc(ST.name)}</div><div class="lh-addr">${esc(ST.addr)} · ${esc(ST.phone)} · ${esc(ST.email)}</div></div>`;
+  const contact = [ST.addr, ST.phone, ST.email].map((value) => String(value ?? "").trim()).filter(Boolean).join(" · ");
+  return `<div class="lh"><div class="lh-name">${esc(ST.name)}</div>${contact ? `<div class="lh-addr">${esc(contact)}</div>` : ""}</div>`;
 }
 function footerLine(ST = DEFAULT_SETTINGS) {
-  return `${ST.name} · CIN ${ST.cin} · GSTIN ${ST.gstin} · ${ST.web}`;
+  const cin = String(ST.cin ?? "").trim();
+  const gstin = String(ST.gstin ?? "").trim();
+  return [ST.name, cin && `CIN ${cin}`, gstin && `GSTIN ${gstin}`, ST.web]
+    .map((value) => String(value ?? "").trim()).filter(Boolean).join(" · ");
 }
 function pageHTML(body, ST = DEFAULT_SETTINGS) {
   body = body.replace(/<col width="(\d+(?:\.\d+)?)">/g, '<col width="$1%">');
-  return `<div class="doc">${letterhead(ST)}${body}<div class="ft">${esc(footerLine(ST))}</div></div>`;
+  const footer = footerLine(ST);
+  return `<div class="doc">${letterhead(ST)}${body}${footer ? `<div class="ft">${esc(footer)}</div>` : ""}</div>`;
 }
 
 // ---------- computed tables

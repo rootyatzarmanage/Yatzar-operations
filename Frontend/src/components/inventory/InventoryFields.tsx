@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { Template } from "@/api/inventory";
 
 export const inventoryCard = "space-y-4 rounded-xl border border-gray-200 bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark";
 export const inputClass = "w-full min-w-0 rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm text-gray-800 outline-none focus:border-brand-500 dark:border-gray-700 dark:text-gray-200";
@@ -10,6 +11,15 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   return <label className="block min-w-0 space-y-1.5 text-sm font-medium text-gray-700 dark:text-gray-300">
     <span>{label}</span>{children}
   </label>;
+}
+
+export function TemplateTypeSelect({ value, onChange }: { value: Template["kind"]; onChange: (kind: Template["kind"]) => void }) {
+  return <Field label="Template type">
+    <select className={inputClass} value={value} onChange={(event) => onChange(event.target.value === "email" ? "email" : "doc")}>
+      <option value="doc">Documents</option>
+      <option value="email">Email</option>
+    </select>
+  </Field>;
 }
 
 export function TextField({ label, value, onChange, type = "text", disabled }: {

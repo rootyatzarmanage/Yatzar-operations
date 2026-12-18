@@ -217,8 +217,8 @@ export default function App() {
               <Route path="customers" element={<MenuPermissionRoute menu="Customers"><Customers /></MenuPermissionRoute>} />
               <Route path="customers/:recordId" element={<MenuPermissionRoute menu="Customers"><Customers /></MenuPermissionRoute>} />
               <Route path="customers/:recordId/:recordAction" element={<MenuPermissionRoute menu="Customers"><Customers /></MenuPermissionRoute>} />
-              <Route path="inventory/products" element={<MenuPermissionRoute menu="Inventory" requireWorkspace><Inventory key="products" section="products" /></MenuPermissionRoute>} />
-              <Route path="inventory/templates" element={<MenuPermissionRoute menu="Inventory" requireWorkspace><Inventory key="templates" section="templates" /></MenuPermissionRoute>} />
+              <Route path="inventory/products" element={<MenuPermissionRoute menu="Products" requireWorkspace><Inventory key="products" section="products" /></MenuPermissionRoute>} />
+              <Route path="inventory/templates" element={<MenuPermissionRoute menu="Templates" requireWorkspace><Inventory key="templates" section="templates" /></MenuPermissionRoute>} />
               <Route path="task" element={<PermissionRoute menu="Tasks"><Task /></PermissionRoute>} />
               <Route path="meetings" element={<PermissionRoute menu="Meetings"><Meetings /></PermissionRoute>} />
               <Route path="calls" element={<PermissionRoute menu="Calls"><Calls /></PermissionRoute>} />

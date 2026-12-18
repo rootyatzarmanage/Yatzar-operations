@@ -8,7 +8,7 @@ import { DEFAULT_RATE, DEFAULT_SETTINGS, STAGES, TOKEN_HELP, documentFieldKeys }
 import InventoryDialog from "@/components/inventory/InventoryDialog";
 import { ColumnInput, ManageColumns, columnValue, columnsFor, displayColumn } from "@/components/inventory/InventoryColumns";
 import { CompanySettings, OrderOptions } from "@/components/inventory/OrderOptions";
-import { Field, Flag, InventoryMessage, TextField, buttonClass, inputClass, inventoryCard, primaryClass, tableClass } from "@/components/inventory/InventoryFields";
+import { Field, Flag, InventoryMessage, TextField, TemplateTypeSelect, buttonClass, inputClass, inventoryCard, primaryClass, tableClass } from "@/components/inventory/InventoryFields";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { FileCode2, FilePlus2, Search, Trash2, Upload } from "lucide-react";
@@ -23,9 +23,9 @@ const newTemplate = (): Template => ({
 const tier = (product: Product) => product.q1 === "Y" ? "Complex" : product.q2 === "Y" ? "Standard" : "Simple";
 const messageOf = (reason: unknown) => reason instanceof Error ? reason.message : "Inventory could not be updated.";
 const TEMPLATE_PREFIX: Record<string, string> = { Enquiry: "ENQ", Proposal: "PRO", Order: "ORD", Delivery: "DEL", "Go-live": "GOL", Account: "ACC" };
-const nextTemplateCode = (templates: Template[], stage: string, year = new Date().getFullYear()) => {
+const nextTemplateCode = (templates: Template[], stage: string, reserved: string[] = [], year = new Date().getFullYear()) => {
   const prefix = `${TEMPLATE_PREFIX[stage] ?? "DOC"}-${year}-`;
-  const used = new Set(templates.map((item) => item.code));
+  const used = new Set([...reserved, ...templates.map((item) => item.reference_code ?? item.code)]);
   let number = 1;
   while (used.has(prefix + String(number).padStart(4, "0"))) number += 1;
   return prefix + String(number).padStart(4, "0");
@@ -34,11 +34,13 @@ export default function Inventory({ section }: { section: "products" | "template
   const { currentWorkspace } = useWorkspace();
   const { user } = useAuth();
   const workspace = currentWorkspace?.id ?? "";
-  const canCreate = hasPermission(user, "Inventory", "create");
-  const canEdit = hasPermission(user, "Inventory", "update");
-  const canDelete = hasPermission(user, "Inventory", "delete");
+  const permissionMenu = section === "products" ? "Products" : "Templates";
+  const canCreate = hasPermission(user, permissionMenu, "create");
+  const canEdit = hasPermission(user, permissionMenu, "update");
+  const canDelete = hasPermission(user, permissionMenu, "delete");
   const [data, setData] = useState<Awaited<ReturnType<typeof getInventory>>>();
   const [product, setProduct] = useState<Product | null>(null);
+  const [templateKind, setTemplateKind] = useState<Template["kind"]>("doc");
   const [template, setTemplate] = useState<Template | null>(null);
   const templateFields = useMemo(() => template ? documentFieldKeys(template) : [], [template]);
   const [newTemplateDraft, setNewTemplateDraft] = useState<Template>();
@@ -59,14 +61,14 @@ export default function Inventory({ section }: { section: "products" | "template
 
   useEffect(() => {
     let current = true;
-    getInventory(workspace).then((next) => {
+    getInventory(workspace, section).then((next) => {
       if (!current) return;
       setData(next);
       setRate(next.rate ?? DEFAULT_RATE);
       setCompany({ ...DEFAULT_SETTINGS, email: next.workspace_from ?? "", ...next.company });
     }).catch((reason: unknown) => { if (current) setError(messageOf(reason)); });
     return () => { current = false; };
-  }, [workspace]);
+  }, [section, workspace]);
 
   const save = async (work: () => Promise<void>, success: string) => {
     if (busy) return;
@@ -86,7 +88,7 @@ export default function Inventory({ section }: { section: "products" | "template
     setData((current) => current && { ...current, columns: { ...current.columns, [group]: saved } });
   };
   const beginTemplate = (draft: Template) => {
-    setNewTemplateDraft({ ...draft, code: nextTemplateCode(data?.templates ?? [], draft.stage) });
+    setNewTemplateDraft({ ...draft, code: nextTemplateCode(data?.templates ?? [], draft.stage, data?.reserved_template_codes) });
     setCreateError("");
     setUploadedHtmlName("");
   };
@@ -102,13 +104,14 @@ export default function Inventory({ section }: { section: "products" | "template
       setCreateError("Enter a template name.");
       return;
     }
-    if (data.templates.some((item) => item.code === code)) { setCreateError("That template code is already used."); return; }
+    if ((data.reserved_template_codes?.includes(code) || data.templates.some((item) => (item.reference_code ?? item.code) === code))) { setCreateError("That template code is already used."); return; }
     setBusy(true);
     setCreateError("");
     try {
       const saved = await saveTemplate(workspace, { ...newTemplateDraft, code, name: newTemplateDraft.name.trim() });
       setData({ ...data, templates: [...data.templates, saved] });
       setQuery("");
+      setTemplateKind(saved.kind);
       setTemplate(saved);
       setPreview(false);
       setSource(false);
@@ -118,7 +121,7 @@ export default function Inventory({ section }: { section: "products" | "template
     finally { setBusy(false); }
   };
   const productList = (data?.products ?? []).filter((item) => [item.name, item.model, item.category].some((value) => value.toLowerCase().includes(query.toLowerCase())));
-  const templateList = (data?.templates ?? []).filter((item) => `${item.name} ${item.code}`.toLowerCase().includes(query.toLowerCase()));
+  const templateList = (data?.templates ?? []).filter((item) => item.kind === templateKind && `${item.name} ${item.reference_code ?? item.code}`.toLowerCase().includes(query.toLowerCase()));
   const templateEditable = template && (template.version ? canEdit : canCreate);
   const productEditable = product && (data?.products.some((item) => item.id === product.id) ? canEdit : canCreate);
   const mergeOptions = [
@@ -138,7 +141,7 @@ export default function Inventory({ section }: { section: "products" | "template
           <InventoryMessage error={createError} />
           <TextField label="Name" value={newTemplateDraft.name} onChange={(name) => setNewTemplateDraft({ ...newTemplateDraft, name })} />
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Stage"><select className={inputClass} value={newTemplateDraft.stage} onChange={(event) => setNewTemplateDraft({ ...newTemplateDraft, stage: event.target.value, code: nextTemplateCode(data?.templates ?? [], event.target.value) })}>
+            <Field label="Stage"><select className={inputClass} value={newTemplateDraft.stage} onChange={(event) => setNewTemplateDraft({ ...newTemplateDraft, stage: event.target.value, code: nextTemplateCode(data?.templates ?? [], event.target.value, data?.reserved_template_codes) })}>
               {STAGES.map((stage) => <option key={stage}>{stage}</option>)}
             </select></Field>
             <Field label="Type"><select className={inputClass} value={newTemplateDraft.kind}
@@ -239,20 +242,22 @@ export default function Inventory({ section }: { section: "products" | "template
       {data && section === "templates" && <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-200 bg-white px-5 py-4 dark:border-gray-800 dark:bg-gray-dark">
           <div><h2 className="text-lg font-semibold">Document and email templates</h2><p className="mt-1 text-sm text-gray-500">Create, edit, and preview the templates used across this workspace.</p></div>
-          {canCreate && <button type="button" className={primaryClass} onClick={() => beginTemplate(newTemplate())}><FilePlus2 size={16}/>New template</button>}
+          {canCreate && <button type="button" className={primaryClass} onClick={() => beginTemplate({ ...newTemplate(), kind: templateKind })}><FilePlus2 size={16}/>New template</button>}
         </div>
         <div className="grid items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
         <aside className={inventoryCard}>
+          <TemplateTypeSelect value={templateKind} onChange={(kind) => { setTemplateKind(kind); setTemplate(null); setPreview(false); }} />
           <div className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 dark:border-gray-700">
             <Search size={16} className="shrink-0 text-gray-400"/><input aria-label="Search templates" placeholder="Search templates" className="w-full min-w-0 bg-transparent py-2 text-sm outline-none" value={query} onChange={(event) => setQuery(event.target.value)} />
           </div>
           <div className="max-h-72 space-y-4 overflow-y-auto pr-1 lg:max-h-[70vh]">
+            {!templateList.length && <p className="text-sm text-gray-500">No matching templates.</p>}
             {STAGES.map((stage) => {
               const items = templateList.filter((item) => item.stage === stage);
               return items.length > 0 && <div key={stage}>
                 <h2 className="mb-1 px-2 text-xs font-semibold uppercase tracking-wide text-gray-500">{stage}</h2>
                 {items.map((item) => <button type="button" key={item.code} onClick={() => { setTemplate(item); setPreview(false); }}
-                  aria-pressed={template?.code === item.code} className="flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left text-sm hover:bg-brand-50 aria-pressed:bg-brand-50 aria-pressed:text-brand-700 dark:hover:bg-white/5 dark:aria-pressed:bg-brand-500/15 dark:aria-pressed:text-brand-300"><FileCode2 size={16} className="mt-0.5 shrink-0"/><span className="min-w-0"><span className="block break-words font-medium">{item.name}</span><span className="text-xs text-gray-500">{item.code}</span></span></button>)}
+                  aria-pressed={template?.code === item.code} className="flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left text-sm hover:bg-brand-50 aria-pressed:bg-brand-50 aria-pressed:text-brand-700 dark:hover:bg-white/5 dark:aria-pressed:bg-brand-500/15 dark:aria-pressed:text-brand-300"><FileCode2 size={16} className="mt-0.5 shrink-0"/><span className="min-w-0"><span className="block break-words font-medium">{item.name}</span><span className="text-xs text-gray-500">{item.reference_code ?? item.code}</span></span></button>)}
               </div>;
             })}
           </div>
@@ -260,11 +265,11 @@ export default function Inventory({ section }: { section: "products" | "template
         {!template ? <p className={inventoryCard}>Select a document or email template.</p> : <section className={inventoryCard}>
           <header className="flex flex-wrap items-start justify-between gap-2">
             <div><h2 className="text-lg font-semibold">{template.name || "New template"}</h2>
-              <p className="mt-1 text-xs text-gray-500">{template.stage} · {template.kind === "doc" ? "Document" : "Email"} · {template.code}{template.version > 0 ? ` · Version ${template.version}` : ""}</p></div>
+              <p className="mt-1 text-xs text-gray-500">{template.stage} · {template.kind === "doc" ? "Document" : "Email"} · {template.reference_code ?? template.code}{template.version > 0 ? ` · Version ${template.version}` : ""}</p></div>
             <div className="flex flex-wrap gap-2">
               <button type="button" className={buttonClass} onClick={() => setPreview(!preview)}>{preview ? "Editor" : "Preview"}</button>
               {canCreate && template.version > 0 && <button type="button" className={buttonClass} onClick={() => beginTemplate({
-                ...template, code: "", name: `${template.name} copy`, version: 0, builtin: false, history: undefined,
+                ...template, code: "", reference_code: undefined, name: `${template.name} copy`, version: 0, builtin: false, history: undefined,
               })}>Duplicate</button>}
               {canDelete && template.version > 0 && <button type="button" className={`${buttonClass} text-error-600 hover:border-error-200 hover:bg-error-50 dark:text-error-400`}
                 onClick={() => setConfirm({ label: template.name, run: async () => {
@@ -277,7 +282,7 @@ export default function Inventory({ section }: { section: "products" | "template
           {preview || !templateEditable ? <DocumentPreview html={template.body} title="Template preview" /> : <>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <TextField label="Name" value={template.name} onChange={(name) => updateTemplate({ name })} />
-              <Field label="Code"><input className={`${inputClass} bg-gray-50 font-mono dark:bg-gray-800`} value={template.code} readOnly /></Field>
+              <Field label="Code"><input className={`${inputClass} bg-gray-50 font-mono dark:bg-gray-800`} value={template.reference_code ?? template.code} readOnly /></Field>
               <Field label="Stage"><select className={inputClass} value={template.stage} onChange={(event) => updateTemplate({ stage: event.target.value })}>
               {STAGES.map((stage) => <option key={stage}>{stage}</option>)}
               </select></Field>
@@ -331,6 +336,7 @@ export default function Inventory({ section }: { section: "products" | "template
               onClick={() => void save(async () => {
                 const saved = await saveTemplate(workspace, template);
                 setData({ ...data, templates: [...data.templates.filter((item) => item.code !== saved.code), saved] });
+                setTemplateKind(saved.kind);
                 setTemplate(saved);
               }, "Template version saved.")}>Save {template.version ? "new version" : "template"}</button>
             {!!template.history?.length && <Field label="Load an earlier version">
