@@ -20,6 +20,7 @@ export const CLIENT_FIELD_MAP: Record<string, string>;
 export const SETTINGS_FIELD_MAP: Record<string, string>;
 export const PARAM_DEFS: Record<string, { label: string; options: [string, string][] }>;
 export const TOKEN_HELP: [string, string][];
+export function documentFieldKeys(template: Template): string[];
 export function calc(client: Client, rate: Rate, company: Company): {
   n: number;
   skus: number;

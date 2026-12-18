@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { deleteProduct, deleteTemplate, getInventory, saveInventoryColumns, saveInventorySettings, saveProduct, saveTemplate, type ColumnGroup, type InventoryColumn, type Product, type Template } from "@/api/inventory";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import SummernoteEditor from "@/components/activities/SummernoteEditor";
 import { DocumentPreview, safeDocument } from "@/components/inventory/DocumentPreview";
-import { DEFAULT_RATE, DEFAULT_SETTINGS, STAGES, TOKEN_HELP } from "@/components/inventory/documentEngine";
+import { DEFAULT_RATE, DEFAULT_SETTINGS, STAGES, TOKEN_HELP, documentFieldKeys } from "@/components/inventory/documentEngine";
 import InventoryDialog from "@/components/inventory/InventoryDialog";
 import { ColumnInput, ManageColumns, columnValue, columnsFor, displayColumn } from "@/components/inventory/InventoryColumns";
 import { CompanySettings, OrderOptions } from "@/components/inventory/OrderOptions";
@@ -30,12 +30,6 @@ const nextTemplateCode = (templates: Template[], stage: string, year = new Date(
   while (used.has(prefix + String(number).padStart(4, "0"))) number += 1;
   return prefix + String(number).padStart(4, "0");
 };
-const legacyTemplateCode = (template: Template, year: number) => {
-  const prefix = TEMPLATE_PREFIX[template.stage];
-  if (!prefix || !/^[A-Z0-9]{2,4}$/.test(template.code)) return template.code;
-  return nextTemplateCode([], template.stage, year).replace(/\d{4}$/, template.code);
-};
-
 export default function Inventory({ section }: { section: "products" | "templates" }) {
   const { currentWorkspace } = useWorkspace();
   const { user } = useAuth();
@@ -46,6 +40,7 @@ export default function Inventory({ section }: { section: "products" | "template
   const [data, setData] = useState<Awaited<ReturnType<typeof getInventory>>>();
   const [product, setProduct] = useState<Product | null>(null);
   const [template, setTemplate] = useState<Template | null>(null);
+  const templateFields = useMemo(() => template ? documentFieldKeys(template) : [], [template]);
   const [newTemplateDraft, setNewTemplateDraft] = useState<Template>();
   const [uploadedHtmlName, setUploadedHtmlName] = useState("");
   const [createError, setCreateError] = useState("");
@@ -324,8 +319,7 @@ export default function Inventory({ section }: { section: "products" | "template
               <summary className="cursor-pointer text-sm font-medium">Merge fields and defaults</summary>
               {TOKEN_HELP.map(([group, tokens]) => <p key={group} className="break-words text-xs text-gray-500"><b>{group}</b> {tokens}</p>)}
               <div className="grid gap-3 sm:grid-cols-2">
-              {Array.from(new Set([...template.body.matchAll(/\{\{([A-Z0-9_]+)\}\}|\{(company\.details\.[a-zA-Z0-9_]+|(?:contacts|leads|customers)\.[a-z_]+)\}/g)].map((match) => match[1] ?? match[2])))
-                .filter((key) => !["DOC_REF_LINE", "SIG_BLOCK", "WITNESS_BLOCK"].includes(key)).map((key) =>
+              {templateFields.map((key) =>
                     <TextField key={key} label={key} value={template.defaults[key] ?? ""} onChange={(value) => updateTemplate({
                       defaults: { ...template.defaults, [key]: value },
                     })} />)}

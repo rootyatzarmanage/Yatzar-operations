@@ -727,7 +727,6 @@ function buildCtx(c, tpl, meta, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
       : `Ref ${meta.ref}${tpl.versioned === false ? "" : ` · Rev ${meta.rev}`}`;
   const goLive = c.steps.golive?.done && c.steps.golive.date;
   const v = {
-    DOC_REF_LINE: `<p class="ref">${ref} &nbsp;·&nbsp; ${fmtDate(date)} &nbsp;·&nbsp; Template ${esc(tpl.code)} v${esc(tpl.version || "1.0")}</p>`,
     DATE: fmtDate(date),
     VALID_UNTIL: fmtDate(addDays(date, R.validity)),
     YATZAR_NAME: esc(ST.name),
@@ -746,9 +745,6 @@ function buildCtx(c, tpl, meta, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
     LUT_VALID_TO: ST.lutValidTo ? fmtDate(ST.lutValidTo) : undefined,
     SWIFT: cv(ST.swift),
     YATZAR_PROJECT_LEAD: cv(ST.projectLead),
-    YATZAR_PARTY: `<b>${esc(ST.name)}</b>, a company incorporated under the Companies Act, 2013, CIN ${esc(ST.cin)}, having its registered office at ${esc(ST.addr)}, India, represented by its ${esc(ST.signTitle)}, ${esc(ST.signatory)} ("<b>Yatzar</b>", which expression includes its successors and permitted assigns)`,
-    CLIENT_PARTY: party("Client"),
-    CLIENT_PARTY_MP: party("Manufacturer Partner"),
     CLIENT_LEGAL_NAME: cv(c.legalName),
     CLIENT_SHORT_NAME: cv(c.shortName) || cv(c.legalName),
     CLIENT_CIN: cv(c.cin),
@@ -759,9 +755,6 @@ function buildCtx(c, tpl, meta, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
     CLIENT_COUNTRY: INDIA ? "India" : cv(c.country),
     CLIENT_REGION_LABEL: esc(regionLabel(c)),
     CUSTOMER_NO: esc(c.custNo),
-    CLIENT_TAX_LINE: INDIA
-      ? `GSTIN ${raw(c.gstin, "CLIENT_GSTIN")}${c.pan ? ` · PAN ${esc(c.pan)}` : ""}${c.sez ? " · SEZ unit" : ""}`
-      : `${c.taxId ? `Tax / registration no. ${esc(c.taxId)} · ` : ""}${raw(c.country, "CLIENT_COUNTRY")}`,
     CONTACT_NAME: cv(c.contactName),
     CONTACT_TITLE: cv(c.contactTitle),
     CONTACT_EMAIL: cv(c.contactEmail),
@@ -830,6 +823,16 @@ function buildCtx(c, tpl, meta, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
       : t.mode === "CGST+SGST"
         ? `GST is charged at ${pct(R.gst)} (CGST ${pct(R.gst / 2)} + SGST ${pct(R.gst / 2)}).`
         : `IGST is charged at ${pct(R.gst)}.`,
+    INVOICE_TITLE: "Tax Invoice",
+  };
+  const blocks = {
+    DOC_REF_LINE: `<p class="ref">${ref} &nbsp;·&nbsp; ${fmtDate(date)} &nbsp;·&nbsp; Template ${esc(tpl.code)} v${esc(tpl.version || "1.0")}</p>`,
+    YATZAR_PARTY: `<b>${esc(ST.name)}</b>, a company incorporated under the Companies Act, 2013, CIN ${esc(ST.cin)}, having its registered office at ${esc(ST.addr)}, India, represented by its ${esc(ST.signTitle)}, ${esc(ST.signatory)} ("<b>Yatzar</b>", which expression includes its successors and permitted assigns)`,
+    CLIENT_PARTY: party("Client"),
+    CLIENT_PARTY_MP: party("Manufacturer Partner"),
+    CLIENT_TAX_LINE: INDIA
+      ? `GSTIN ${raw(c.gstin, "CLIENT_GSTIN")}${c.pan ? ` · PAN ${esc(c.pan)}` : ""}${c.sez ? " · SEZ unit" : ""}`
+      : `${c.taxId ? `Tax / registration no. ${esc(c.taxId)} · ` : ""}${raw(c.country, "CLIENT_COUNTRY")}`,
     TAX_NOTE: t.zero
       ? `<p class="muted"><b>${INDIA ? "Supply to SEZ unit" : "Supply meant for export"} under Letter of Undertaking without payment of integrated tax.</b> LUT ARN {{LUT_ARN}}.</p>`
       : "",
@@ -849,7 +852,6 @@ function buildCtx(c, tpl, meta, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
     PAYMENT_TABLE: paymentTable(k),
     OPTIONAL_TABLE: optionalTable(k),
     RENEWAL_TABLE: renewalTable(k, R),
-    INVOICE_TITLE: "Tax Invoice",
   };
   if (
     tpl.params?.includes("MILESTONE") ||
@@ -864,11 +866,41 @@ function buildCtx(c, tpl, meta, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
       v.QUOTE_REF || "{{QUOTE_REF}}",
       date,
     );
-    v.INVOICE_HEAD = invoiceHead(c, k, R, ST, date, v.QUOTE_REF);
-    v.INVOICE_TABLE = invoiceTable(inv2);
+    blocks.INVOICE_HEAD = invoiceHead(c, k, R, ST, date, v.QUOTE_REF);
+    blocks.INVOICE_TABLE = invoiceTable(inv2);
     meta.invoice = inv2;
   }
-  return { values: v, flags, calc: k };
+  return { values: { ...v, ...blocks }, blocks, flags, calc: k };
+}
+
+// Discover the placeholders in the generated HTML before record data can
+// fill them. A blank domestic and international record covers both branches.
+function documentFieldKeys(template) {
+  const source = template.kind === "email" ? `${template.subject ?? ""}\n${template.body}` : template.body;
+  const blockSources = ["TN", "INTL"].map((region) => buildCtx({
+    region,
+    sez: region === "TN",
+    products: [],
+    opt: { plan: DEFAULT_RATE.plans[0].name, years: 1, optional: {} },
+    steps: {},
+    params: {},
+  }, { ...template, body: source }, { draft: true }, DEFAULT_RATE, { lut: true }).blocks);
+  const tokens = (html) => html.matchAll(/\{\{([A-Z0-9_]+)\}\}|\{(company\.details\.[a-zA-Z0-9_]+|(?:contacts|leads|customers)\.[a-z_]+)\}/g);
+  const fields = new Set();
+  const visited = new Set();
+  const add = (key) => {
+    if (visited.has(key) || Object.hasOwn(PARAM_DEFS, key)) return;
+    visited.add(key);
+    if (Object.hasOwn(blockSources[0], key)) {
+      for (const blocks of blockSources) {
+        for (const match of tokens(blocks[key])) add(match[1] ?? match[2]);
+      }
+    } else {
+      fields.add(key);
+    }
+  };
+  for (const match of tokens(source)) add(match[1] ?? match[2]);
+  return [...fields];
 }
 
 function renderSections(html, flags) {
@@ -1195,6 +1227,7 @@ export {
   SETTINGS_FIELD_MAP,
   PARAM_DEFS,
   TOKEN_HELP,
+  documentFieldKeys,
   calc,
   renderDoc,
   pageHTML,

@@ -131,18 +131,38 @@ const inventoryPath = (workspace: string) => `/inventory/${workspace}`;
 const recordPath = (workspace: string, record: string) => `${inventoryPath(workspace)}/records/${record}`;
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
-export const getInventory = (workspace: string) => request<Inventory>(inventoryPath(workspace));
+export const getInventory = (workspace: string) => request<Inventory>(inventoryPath(workspace), { cache: "no-cache" });
 export const saveProduct = (workspace: string, product: Product) =>
   request<Product>(`${inventoryPath(workspace)}/products/${product.id}`, json("PUT", product));
 export const deleteProduct = (workspace: string, id: string) =>
   request<boolean>(`${inventoryPath(workspace)}/products/${id}`, { method: "DELETE" });
-export const saveTemplate = (workspace: string, template: Template) => {
+const templateUpdatesChannel = (workspace: string) =>
+  typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(`inventory-templates:${workspace}`);
+
+export function subscribeToTemplateUpdates(workspace: string, refresh: () => void) {
+  const channel = templateUpdatesChannel(workspace);
+  channel?.addEventListener("message", refresh);
+  return () => channel?.close();
+}
+
+function notifyTemplateUpdate(workspace: string) {
+  const channel = templateUpdatesChannel(workspace);
+  channel?.postMessage("updated");
+  channel?.close();
+}
+
+export const saveTemplate = async (workspace: string, template: Template) => {
   const { code, name, stage, kind, body, subject, version, versioned, fy, internal, params, defaults } = template;
-  return request<Template>(`${inventoryPath(workspace)}/templates/${code}`,
+  const saved = await request<Template>(`${inventoryPath(workspace)}/templates/${code}`,
     json("PUT", { code, name, stage, kind, body, subject, versioned, fy, internal, params, defaults, expected_version: version }));
+  notifyTemplateUpdate(workspace);
+  return saved;
 };
-export const deleteTemplate = (workspace: string, code: string) =>
-  request<boolean>(`${inventoryPath(workspace)}/templates/${code}`, { method: "DELETE" });
+export const deleteTemplate = async (workspace: string, code: string) => {
+  const deleted = await request<boolean>(`${inventoryPath(workspace)}/templates/${code}`, { method: "DELETE" });
+  if (deleted) notifyTemplateUpdate(workspace);
+  return deleted;
+};
 export const saveInventorySettings = (workspace: string, company: Company, rate: Rate) =>
   request<{ company: Company; rate: Rate }>(`${inventoryPath(workspace)}/settings`, json("PUT", { company, rate }));
 export const getInventoryRecord = (workspace: string, record: string) =>

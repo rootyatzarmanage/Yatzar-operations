@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  deleteInventoryFile, downloadInventoryFile, getInventory, getInventoryMail, getInventoryRecord, saveInventoryProfile, uploadInventoryFile,
+  deleteInventoryFile, downloadInventoryFile, getInventory, getInventoryMail, getInventoryRecord, saveInventoryProfile, subscribeToTemplateUpdates, uploadInventoryFile,
   type Company, type InventoryRecord, type IssuedDocument, type Profile, type Template,
 } from "@/api/inventory";
-import { DEFAULT_RATE, DEFAULT_SETTINGS, CLIENT_FIELD_MAP, SETTINGS_FIELD_MAP, PARAM_DEFS, STAGES, calc, pageHTML, renderDoc } from "./documentEngine";
+import { DEFAULT_RATE, DEFAULT_SETTINGS, CLIENT_FIELD_MAP, SETTINGS_FIELD_MAP, PARAM_DEFS, STAGES, calc, documentFieldKeys, pageHTML, renderDoc } from "./documentEngine";
 import { DocumentPreview, downloadWord, printDocument, safeDocument } from "./DocumentPreview";
 import { Field, InventoryMessage, TextField, buttonClass, inputClass, inventoryCard, primaryClass, tableClass } from "./InventoryFields";
 import { makeClient, RecordPricing, RecordProgress } from "./RecordPricing";
@@ -27,7 +27,6 @@ const blankProfile = (plan: string, years: number): Profile => ({
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Unable to complete the inventory action.";
 const labelFor = (key: string) => key.toLowerCase().replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase());
 const mailDocumentCodes: Record<string, string[]> = { E01: ["NDA", "IRQ"], E02: ["QUO", "PSC"], E03: ["BDN"], E04: ["INV"], E05: ["INV", "CCA"] };
-
 export default function RecordInventory({ workspace, record, stage, customerNumber, canUpdate, canIssue, onOpenMail, tab, setTab }: RecordInventoryProps & {
   tab: RecordInventoryTab; setTab: (tab: RecordInventoryTab) => void;
 }) {
@@ -45,6 +44,8 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const dirty = profile !== savedProfile;
+  const template = config?.templates.find((item) => item.code === code);
+  const templateFields = useMemo(() => template ? documentFieldKeys(template) : [], [template]);
 
   useEffect(() => {
     let current = true;
@@ -56,10 +57,30 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
       const initial = details.profile ?? blankProfile(rate.plans.find((plan) => plan.name === "Starter")?.name ?? rate.plans[0].name, rate.years[0][0]);
       setProfile(initial);
       setSavedProfile(initial);
-      setCode((value) => value || settings.templates.find((template) => template.kind === "doc")?.code || "");
+      setCode((value) => value || settings.templates.find((template) => template.kind === "doc")?.code || settings.templates[0]?.code || "");
     }).catch((reason: unknown) => { if (current) setError(errorText(reason)); });
     return () => { current = false; };
   }, [workspace, record]);
+
+  useEffect(() => {
+    let requestId = 0;
+    const refresh = () => {
+      const id = ++requestId;
+      void getInventory(workspace).then((latest) => {
+        if (id !== requestId) return;
+        setConfig(latest);
+        setCode((selected) => latest.templates.some((item) => item.code === selected)
+          ? selected : latest.templates.find((item) => item.kind === "doc")?.code ?? latest.templates[0]?.code ?? "");
+      }).catch(() => {});
+    };
+    const unsubscribe = subscribeToTemplateUpdates(workspace, refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      requestId++;
+      unsubscribe();
+      window.removeEventListener("focus", refresh);
+    };
+  }, [workspace]);
 
   useEffect(() => {
     if (tab !== "Mail" || !entry?.mails.some((mail) => ["Queued", "Sending", "Scheduled"].includes(mail.status) || ["Pending", "Sending"].includes(mail.summary_status))) return;
@@ -90,7 +111,6 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
     const editedValue = profile.fields[key];
     if (editedValue !== undefined) company[setting] = editedValue;
   }
-  const template = config.templates.find((item) => item.code === code);
   const client = makeClient(profile, entry.defaults, entry.documents, customerNumber || record);
   if (!rate.plans.some((plan) => plan.name === client.opt.plan)) client.opt = { ...client.opt, plan: rate.plans[0].name };
   const getRender = (item: Template, pending = false) => {
@@ -100,8 +120,9 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
     Object.entries(item.defaults).forEach(([key, value]) => {
       const field = CLIENT_FIELD_MAP[key];
       const setting = SETTINGS_FIELD_MAP[key];
-      if (field && !values[field]) values[field] = value;
+      if (field && !values[field] && !Object.hasOwn(profile.fields, field)) values[field] = value;
       if (setting && !settings[setting]) settings[setting] = value;
+      if ((field || setting) && !Object.hasOwn(profile.params, key)) delete params[key];
     });
     for (const [key, setting] of Object.entries(SETTINGS_FIELD_MAP)) {
       if (profile.fields[key] !== undefined) settings[setting] = profile.fields[key];
@@ -109,23 +130,10 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
     return renderDoc({ ...values, params }, item, { draft: !pending, pending }, rate, settings, { strip: pending });
   };
   const render = template ? getRender(template) : undefined;
-  const missing = render?.missing ?? [];
-  const templateFieldKeys = template ? [...template.body.matchAll(/\{\{([A-Z0-9_]+)\}\}|\{(company\.details\.[a-zA-Z0-9_]+|(?:contacts|leads|customers)\.[a-z_]+)\}/g)].map((match) => match[1] ?? match[2]) : [];
-  const isEditableDocumentValue = (key: string) => {
-    if (PARAM_DEFS[key]) return false;
-    if (key.includes(".")) return true;
-    const value = render?.values[key];
-    // Generated tables and other template blocks are HTML, not text fields.
-    if (typeof value === "string" && /<\/?[a-z][^>]*>/i.test(value)) return false;
-    return /^[A-Z][A-Z0-9_]*$/.test(key);
-  };
   const documentFields = template ? Array.from(new Set([
-    // Keep the editor in the template's source order. Whether a token currently
-    // has a value must not move it to another position in the form.
-    ...templateFieldKeys.filter(isEditableDocumentValue),
-    ...missing.filter((key) => !templateFieldKeys.includes(key) && /^[A-Z][A-Z0-9_]*$/.test(key)),
+    ...templateFields,
     ...(template.params.includes("MILESTONE") && profile.params.MILESTONE === "CUSTOM" ? ["INV_CUSTOM_AMOUNT", "INV_CUSTOM_DESC"] : []),
-  ])).filter((key) => isEditableDocumentValue(key)) : [];
+  ])) : [];
   const valueForDocumentField = (key: string, sourceProfile: Profile = profile) => {
     const sourceClient = makeClient(sourceProfile, entry.defaults, entry.documents, customerNumber || record);
     const setting = SETTINGS_FIELD_MAP[key];
@@ -137,12 +145,14 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
     for (const [mappedKey, settingKey] of Object.entries(SETTINGS_FIELD_MAP)) {
       if (sourceProfile.fields[mappedKey] !== undefined) configuredCompany[settingKey] = sourceProfile.fields[mappedKey];
     }
-    const raw = field ? sourceProfile.fields[field] ?? sourceClient[field] ?? template?.defaults[key] ?? render?.values[key] :
-      setting ? sourceProfile.fields[key] ?? configuredCompany[setting] ?? template?.defaults[key] ?? render?.values[key] :
-      companyKey ? sourceProfile.params[key] ?? template?.defaults[key] ?? configuredCompany[companyKey] ?? render?.values[key] :
-      moduleField ? sourceProfile.params[key] ?? template?.defaults[key] ?? sourceClient[moduleClientKeys[moduleField] ?? moduleField] ?? render?.values[key] :
-      sourceProfile.params[key] ?? template?.defaults[key] ?? render?.values[key] ?? "";
-    return raw == null ? "" : new DOMParser().parseFromString(String(raw), "text/html").body.textContent ?? "";
+    const plain = field ? sourceProfile.fields[field] ?? (sourceClient[field] || template?.defaults[key]) :
+      setting ? sourceProfile.fields[key] ?? (configuredCompany[setting] || template?.defaults[key]) :
+      companyKey ? sourceProfile.params[key] ?? template?.defaults[key] ?? configuredCompany[companyKey] :
+      moduleField ? sourceProfile.params[key] ?? template?.defaults[key] ?? sourceClient[moduleClientKeys[moduleField] ?? moduleField] :
+      sourceProfile.params[key] ?? template?.defaults[key];
+    if (plain != null) return String(plain);
+    const rendered = render?.values[key];
+    return rendered == null ? "" : new DOMParser().parseFromString(String(rendered), "text/html").body.textContent ?? "";
   };
   const editableBlankCount = documentFields.filter((key) => !valueForDocumentField(key).trim()).length;
   const saveDetails = async () => {
@@ -207,9 +217,12 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
   const updateToken = (key: string, value: string) => {
     const field = CLIENT_FIELD_MAP[key];
     const setting = SETTINGS_FIELD_MAP[key];
-    setProfile(field ? { ...profile, fields: { ...profile.fields, [field]: value } } : setting ?
-      { ...profile, fields: { ...profile.fields, [key]: value } } :
-      { ...profile, params: { ...profile.params, [key]: value } });
+    setProfile((current) => {
+      if (!current) return current;
+      return field ? { ...current, fields: { ...current.fields, [field]: value } } : setting ?
+      { ...current, fields: { ...current.fields, [key]: value } } :
+      { ...current, params: { ...current.params, [key]: value } };
+    });
   };
   const continueToMail = async (next: { templateCode?: string; documentCodes: string[] }) => {
     const targetName = String(client.contactName || client.firstName || "Contact");
