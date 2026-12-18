@@ -29,6 +29,7 @@ import ActivityLogs from "./pages/ActivityLogs";
 import Analytics from "./pages/Analytics";
 import Trash from "./pages/Trash";
 import Attendance from "./pages/Attendance";
+import Payroll from "./pages/Payroll";
 import EmployeeAttendanceView from "./components/attendance/EmployeeAttendanceView";
 import { hasPermission, useAuth } from "./context/AuthContext";
 import { useWorkspace } from "./context/WorkspaceContext";
@@ -125,6 +126,11 @@ function AttendanceRoute() {
   return <Navigate to="/" replace />;
 }
 
+function PayrollRoute() {
+  const { user } = useAuth();
+  return user?.role === "Super Admin" ? <Payroll /> : <Navigate to="/" replace />;
+}
+
 function MenuPermissionRoute({ menu, children, requireWorkspace = false }: { menu: string; children: ReactNode; requireWorkspace?: boolean }) {
   const { user } = useAuth();
   const { currentWorkspace } = useWorkspace();
@@ -188,6 +194,7 @@ export default function App() {
             <Route path="/others" element={<PermissionRoute menu="Teams"><Others /></PermissionRoute>} />
             <Route path="/control-panel" element={<PermissionRoute menu="Teams" role="Super Admin"><ControlPanel /></PermissionRoute>} />
             <Route path="/attendance" element={<AttendanceRoute />} />
+            <Route path="/payroll" element={<PayrollRoute />} />
             <Route path="/announcements" element={<PermissionRoute menu="Teams" role="Super Admin"><Announcements /></PermissionRoute>} />
             <Route path="/activity-logs" element={<PermissionRoute menu="Teams" role="Super Admin"><ActivityLogs /></PermissionRoute>} />
             <Route path="/notifications" element={<Notifications />} />

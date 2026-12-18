@@ -21927,3 +21927,63 @@ NameError: name 'CalendarEventGuest' is not defined. Did you mean: 'CalendarEven
 2026-12-16 15:30:36 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
 2026-12-16 15:30:36 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
 2026-12-16 15:30:36 INFO [yo.main] Mail worker started inside the web process
+2026-12-18 12:34:08 INFO [yo.main] Starting YO Backend API
+2026-12-18 12:34:08 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
+2026-12-18 12:34:08 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
+2026-12-18 12:34:08 INFO [yo.main] Mail worker started inside the web process
+2026-12-18 12:38:04 INFO [yo.main] Mail worker stopped
+2026-12-18 12:38:04 INFO [yo.main] Stopped YO Backend API
+2026-12-18 12:51:45 INFO [yo.main] Starting YO Backend API
+2026-12-18 12:51:45 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
+2026-12-18 12:51:45 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
+2026-12-18 12:51:45 INFO [yo.main] Mail worker started inside the web process
+2026-12-18 12:54:42 INFO [yo.main] Mail worker stopped
+2026-12-18 12:54:42 INFO [yo.main] Stopped YO Backend API
+2026-12-18 12:59:21 INFO [yo.main] Starting YO Backend API
+2026-12-18 12:59:21 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
+2026-12-18 12:59:21 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
+2026-12-18 12:59:21 INFO [yo.main] Mail worker started inside the web process
+2026-12-18 13:01:51 INFO [yo.main] Mail worker stopped
+2026-12-18 13:01:51 INFO [yo.main] Stopped YO Backend API
+2026-12-18 13:04:07 INFO [yo.main] Starting YO Backend API
+2026-12-18 13:04:07 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
+2026-12-18 13:04:07 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
+2026-12-18 13:04:07 INFO [yo.main] Mail worker started inside the web process
+2026-12-18 13:06:56 INFO [yo.main] Mail worker stopped
+2026-12-18 13:06:56 INFO [yo.main] Stopped YO Backend API
+2026-12-18 13:12:16 INFO [yo.main] Starting YO Backend API
+2026-12-18 13:12:16 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
+2026-12-18 13:12:16 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
+2026-12-18 13:12:16 INFO [yo.main] Mail worker started inside the web process
+2026-12-18 13:15:13 INFO [yo.main] Mail worker stopped
+2026-12-18 13:15:13 INFO [yo.main] Stopped YO Backend API
+2026-12-18 13:20:51 INFO [yo.main] Starting YO Backend API
+2026-12-18 13:20:51 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
+2026-12-18 13:20:51 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
+2026-12-18 13:20:51 INFO [yo.main] Mail worker started inside the web process
+2026-12-18 13:22:45 INFO [yo.main] Mail worker stopped
+2026-12-18 13:22:45 INFO [yo.main] Stopped YO Backend API
+2026-12-18 13:28:58 INFO [yo.main] Starting YO Backend API
+2026-12-18 13:28:58 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
+2026-12-18 13:28:58 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
+2026-12-18 13:28:58 INFO [yo.main] Mail worker started inside the web process
+2026-12-18 14:25:56 INFO [yo.main] Mail worker stopped
+2026-12-18 14:25:56 INFO [yo.main] Stopped YO Backend API
+2026-12-18 14:29:24 INFO [yo.main] Starting YO Backend API
+2026-12-18 14:29:24 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
+2026-12-18 14:29:24 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
+2026-12-18 14:29:24 INFO [yo.main] Mail worker started inside the web process
+2026-12-18 14:33:16 INFO [yo.main] Mail worker stopped
+2026-12-18 14:33:16 INFO [yo.main] Stopped YO Backend API
+2026-12-18 14:34:14 INFO [yo.main] Starting YO Backend API
+2026-12-18 14:34:14 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
+2026-12-18 14:34:14 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
+2026-12-18 14:34:14 INFO [yo.main] Mail worker started inside the web process
+2026-12-18 14:34:54 INFO [yo.main] Mail worker stopped
+2026-12-18 14:34:54 INFO [yo.main] Stopped YO Backend API
+2026-12-18 14:35:45 INFO [yo.main] Starting YO Backend API
+2026-12-18 14:35:45 WARNING [yo.core.secret_box] SECRET_BOX_KEY is unset; falling back to SESSION_SECRET
+2026-12-18 14:35:45 WARNING [yo.services.calendar_mail] RSVP_SECRET is unset; falling back to SESSION_SECRET
+2026-12-18 14:35:45 INFO [yo.main] Mail worker started inside the web process
+2026-12-18 14:36:47 INFO [yo.main] Mail worker stopped
+2026-12-18 14:36:47 INFO [yo.main] Stopped YO Backend API

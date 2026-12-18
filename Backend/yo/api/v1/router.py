@@ -22,6 +22,7 @@ from yo.api.v1.endpoints.calendar_overview import router as calendar_overview_ro
 from yo.api.v1.endpoints.meeting_provider import router as meeting_provider_router
 from yo.api.v1.endpoints.utility import router as utility_router
 from yo.api.v1.endpoints.attendance import router as attendance_router
+from yo.api.v1.endpoints.payroll import router as payroll_router
 
 api_v1_router = APIRouter()
 api_v1_router.include_router(employee_router)
@@ -35,6 +36,7 @@ api_v1_router.include_router(calendar_overview_router)
 api_v1_router.include_router(meeting_provider_router)
 api_v1_router.include_router(utility_router)
 api_v1_router.include_router(attendance_router)
+api_v1_router.include_router(payroll_router)
 api_v1_router.include_router(workspace_router)
 api_v1_router.include_router(contact_router)
 api_v1_router.include_router(tag_router)

@@ -1,0 +1,63 @@
+from datetime import date
+from uuid import UUID
+
+from pydantic import BaseModel
+
+
+class PayrollProfileResponse(BaseModel):
+    company: str
+    cin: str
+    signatory: str
+    signature: str | None = None
+    basic: float
+    hra: float
+    allowance: float
+    epf: float
+    esi: float
+    pt: float
+    tds: float
+
+
+class PayrollEmployeeResponse(BaseModel):
+    id: UUID
+    employee_code: str
+    employee_name: str
+    date_of_birth: date | None = None
+    date_of_joining: date | None = None
+    designation: str | None = None
+    department: str | None = None
+    bank_name: str | None = None
+    account_number: str | None = None
+    ifsc_code: str | None = None
+    pan_number: str | None = None
+    aadhar_number: str | None = None
+    uan_number: str | None = None
+
+
+class PayrollAttendanceResponse(BaseModel):
+    days_in_month: int
+    eligible_days: float
+    earned_days: float
+    absent_days: float
+    leave_days: float
+    loss_of_pay_days: float
+    present_days: float
+    duty_days: float
+    holiday_days: float
+    weekend_days: float
+    pending_days: float
+
+
+class PayrollEmployeeMonthResponse(BaseModel):
+    employee: PayrollEmployeeResponse
+    profile: PayrollProfileResponse
+    attendance: PayrollAttendanceResponse
+
+
+class PayrollRunResponse(BaseModel):
+    id: UUID
+    employee_id: UUID
+    payroll_month: date
+    gross_pay: float
+    total_deductions: float
+    net_pay: float
