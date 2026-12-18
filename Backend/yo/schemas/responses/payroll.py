@@ -1,7 +1,7 @@
-from datetime import date
+from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class PayrollProfileResponse(BaseModel):
@@ -48,16 +48,31 @@ class PayrollAttendanceResponse(BaseModel):
     pending_days: float
 
 
-class PayrollEmployeeMonthResponse(BaseModel):
-    employee: PayrollEmployeeResponse
-    profile: PayrollProfileResponse
-    attendance: PayrollAttendanceResponse
-
-
 class PayrollRunResponse(BaseModel):
     id: UUID
     employee_id: UUID
     payroll_month: date
+    status: str = "draft"
+    version: int = 1
     gross_pay: float
     total_deductions: float
     net_pay: float
+    details: dict = Field(default_factory=dict)
+    is_paid: bool = False
+    paid_at: datetime | None = None
+    paid_note: str | None = None
+    updated_at: datetime | None = None
+
+
+class PayrollEmployeeMonthResponse(BaseModel):
+    employee: PayrollEmployeeResponse
+    profile: PayrollProfileResponse
+    attendance: PayrollAttendanceResponse
+    run: PayrollRunResponse | None = None
+
+
+class PayrollPaymentItemResponse(BaseModel):
+    run: PayrollRunResponse
+    employee: PayrollEmployeeResponse
+    prior_paid_version: int | None = None
+    prior_paid_net: float | None = None

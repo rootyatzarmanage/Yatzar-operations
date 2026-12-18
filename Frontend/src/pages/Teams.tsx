@@ -34,7 +34,13 @@ import { useTranslation } from "react-i18next";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { ApiValidationError } from "@/api/client";
 import { getStorageFileUrl } from "@/api/storage";
-import { Eye, Filter, Mail as MailIcon } from "lucide-react";
+import {
+  getPayrollProfile,
+  savePayrollProfile,
+  type PayrollProfile,
+} from "@/api/payroll";
+import { formatMoney } from "@/components/payroll/payrollMath";
+import { Eye, Filter, Mail as MailIcon, Wallet } from "lucide-react";
 
 type Field = {
   name: string;
@@ -267,6 +273,71 @@ const fieldGroups: {
     ],
   },
   {
+    label: "Salary Structure",
+    icon: Wallet,
+    fields: [
+      {
+        name: "salary_company",
+        label: "Company name",
+        required: true,
+      },
+      {
+        name: "salary_cin",
+        label: "CIN",
+      },
+      {
+        name: "salary_signatory",
+        label: "Prepared by",
+        required: true,
+      },
+      {
+        name: "salary_preset",
+        label: "Salary preset",
+        options: [
+          "Engineering (₹55,000)",
+          "Standard (₹30,000)",
+          "Operations (₹22,000)",
+        ],
+        searchable: false,
+      },
+      {
+        name: "salary_basic",
+        label: "Basic (₹)",
+        type: "number",
+      },
+      {
+        name: "salary_hra",
+        label: "HRA (₹)",
+        type: "number",
+      },
+      {
+        name: "salary_allowance",
+        label: "Other allowance (₹)",
+        type: "number",
+      },
+      {
+        name: "salary_epf",
+        label: "Employee PF (₹)",
+        type: "number",
+      },
+      {
+        name: "salary_esi",
+        label: "ESI (₹)",
+        type: "number",
+      },
+      {
+        name: "salary_pt",
+        label: "Professional tax (₹)",
+        type: "number",
+      },
+      {
+        name: "salary_tds",
+        label: "Income tax / TDS (₹)",
+        type: "number",
+      },
+    ],
+  },
+  {
     label: "Mails",
     icon: MailIcon,
     fields: [
@@ -374,6 +445,68 @@ const fieldGroups: {
   },
 ];
 
+const SALARY_PRESETS: Record<
+  string,
+  { basic: string; hra: string; allowance: string }
+> = {
+  "Engineering (₹55,000)": { basic: "30000", hra: "15000", allowance: "10000" },
+  "Standard (₹30,000)": { basic: "15000", hra: "9000", allowance: "6000" },
+  "Operations (₹22,000)": { basic: "14000", hra: "5000", allowance: "3000" },
+};
+
+const DEFAULT_SALARY_VALUES: Record<string, string> = {
+  salary_company: "Yatzar Creations Pvt. Ltd.",
+  salary_cin: "",
+  salary_signatory: "Payroll Administrator",
+  salary_preset: "",
+  salary_basic: "0",
+  salary_hra: "0",
+  salary_allowance: "0",
+  salary_epf: "0",
+  salary_esi: "0",
+  salary_pt: "0",
+  salary_tds: "0",
+};
+
+function salaryProfileToFormValues(profile: PayrollProfile | null): Record<string, string> {
+  if (!profile) return { ...DEFAULT_SALARY_VALUES };
+  return {
+    salary_company: profile.company || DEFAULT_SALARY_VALUES.salary_company,
+    salary_cin: profile.cin || "",
+    salary_signatory: profile.signatory || DEFAULT_SALARY_VALUES.salary_signatory,
+    salary_preset: "",
+    salary_basic: String(profile.basic ?? 0),
+    salary_hra: String(profile.hra ?? 0),
+    salary_allowance: String(profile.allowance ?? 0),
+    salary_epf: String(profile.epf ?? 0),
+    salary_esi: String(profile.esi ?? 0),
+    salary_pt: String(profile.pt ?? 0),
+    salary_tds: String(profile.tds ?? 0),
+  };
+}
+
+function toMoneyNumber(value: string | undefined): number {
+  const parsed = Number(value ?? 0);
+  if (!Number.isFinite(parsed) || parsed < 0) return 0;
+  return Math.round(parsed * 100) / 100;
+}
+
+function formValuesToSalaryProfile(values: TeamFormValues): PayrollProfile {
+  return {
+    company: (values.salary_company ?? "").trim() || DEFAULT_SALARY_VALUES.salary_company,
+    cin: (values.salary_cin ?? "").trim(),
+    signatory: (values.salary_signatory ?? "").trim() || DEFAULT_SALARY_VALUES.salary_signatory,
+    signature: null,
+    basic: toMoneyNumber(values.salary_basic),
+    hra: toMoneyNumber(values.salary_hra),
+    allowance: toMoneyNumber(values.salary_allowance),
+    epf: toMoneyNumber(values.salary_epf),
+    esi: toMoneyNumber(values.salary_esi),
+    pt: toMoneyNumber(values.salary_pt),
+    tds: toMoneyNumber(values.salary_tds),
+  };
+}
+
 function employeeToFormValues(employee: EmployeeRecord): TeamFormValues {
   const values = Object.fromEntries(
     fieldGroups
@@ -384,6 +517,9 @@ function employeeToFormValues(employee: EmployeeRecord): TeamFormValues {
   values.smtp_port ||= "587";
   values.smtp_encryption ||= "TLS";
   values.smtp_status ||= "Disabled";
+  Object.entries(DEFAULT_SALARY_VALUES).forEach(([key, defVal]) => {
+    values[key] ||= defVal;
+  });
   const workspaceIds = getEmployeeWorkspaceIds(String(employee.login_email ?? ""));
   if (workspaceIds) values.workspace_ids = workspaceIds.join(",");
   return values;
@@ -398,7 +534,12 @@ export default function Teams() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const canManageMail = user?.role === "Super Admin" || user?.role === "Admin";
-  const visibleFieldGroups = canManageMail ? fieldGroups : fieldGroups.filter((group) => group.label !== "Mails");
+  const canManageSalary = user?.role === "Super Admin";
+  const visibleFieldGroups = fieldGroups.filter((group) => {
+    if (group.label === "Mails" && !canManageMail) return false;
+    if (group.label === "Salary Structure" && !canManageSalary) return false;
+    return true;
+  });
   const canView = hasPermission(user, "Teams", "view");
   const canCreate = hasPermission(user, "Teams", "create");
   const canUpdate = hasPermission(user, "Teams", "update");
@@ -478,8 +619,16 @@ export default function Teams() {
     setApiError("");
     if (action === "view") {
       setIsLoadingPreview(true);
-      void getEmployee(employeeId)
-        .then(setPreviewEmployee)
+      void Promise.all([
+        getEmployee(employeeId),
+        canManageSalary ? getPayrollProfile(employeeId).catch(() => null) : Promise.resolve(null),
+      ])
+        .then(([employee, salaryProfile]) => {
+          setPreviewEmployee({
+            ...employee,
+            ...salaryProfileToFormValues(salaryProfile),
+          });
+        })
         .catch((error) => setApiError(error instanceof Error ? error.message : "Unable to load employee details."))
         .finally(() => setIsLoadingPreview(false));
       return;
@@ -490,9 +639,15 @@ export default function Teams() {
     setIsCreating(true);
     setValidationErrors({});
     setActiveTab(0);
-    void getEmployee(employeeId)
-      .then((employee) => {
-        setFormValues(employeeToFormValues(employee));
+    void Promise.all([
+      getEmployee(employeeId),
+      canManageSalary ? getPayrollProfile(employeeId).catch(() => null) : Promise.resolve(null),
+    ])
+      .then(([employee, salaryProfile]) => {
+        setFormValues({
+          ...employeeToFormValues(employee),
+          ...salaryProfileToFormValues(salaryProfile),
+        });
         setEditingCode(employee.employee_code);
         setIsDifferentAddress(Boolean(employee.permanent_address_line1));
       })
@@ -502,7 +657,7 @@ export default function Teams() {
         setApiError(error instanceof Error ? error.message : "Unable to load employee details.");
       })
       .finally(() => setIsLoadingEmployee(false));
-  }, [location.search]);
+  }, [location.search, canManageSalary]);
   useEffect(() => () => {
     Object.values(selectedFilePreviewUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
     selectedFilePreviewUrlsRef.current = {};
@@ -741,9 +896,17 @@ export default function Teams() {
   }, [formValues.permanent_country, formValues.permanent_state]);
 
   const updateFormValue = (name: string, value: string) => {
+    const presetValues = name === "salary_preset" ? SALARY_PRESETS[value] : undefined;
     setFormValues((current) => ({
       ...current,
       [name]: value,
+      ...(presetValues
+        ? {
+            salary_basic: presetValues.basic,
+            salary_hra: presetValues.hra,
+            salary_allowance: presetValues.allowance,
+          }
+        : {}),
       ...(name === "country" ? { state: "", district: "" } : {}),
       ...(name === "state" ? { district: "" } : {}),
       ...(name === "permanent_country"
@@ -817,7 +980,16 @@ export default function Teams() {
     saveLock.current = true;
     setIsSaving(true);
     try {
-      const allowedFields = new Set(visibleFieldGroups.flatMap((group) => group.fields.map((field) => field.name)).filter((name) => name !== "employee_code" && name !== "permanent_address"));
+      const allowedFields = new Set(
+        visibleFieldGroups
+          .flatMap((group) => group.fields.map((field) => field.name))
+          .filter(
+            (name) =>
+              name !== "employee_code" &&
+              name !== "permanent_address" &&
+              !name.startsWith("salary_"),
+          ),
+      );
       const payload: Record<string, unknown> = {
         ...Object.fromEntries(Object.entries(formValues).filter(([name]) => allowedFields.has(name))),
         is_active: formValues.is_active === "true",
@@ -857,6 +1029,9 @@ export default function Teams() {
       for (const [fieldName, file] of Object.entries(selectedFiles)) {
         const fileType = fieldName === "photo" ? "profile-photo" : fieldName === "resume_file" ? "resume" : fieldName === "offer_letter_file" ? "offerletter" : "id-proof";
         await uploadEmployeeFile(employeeId, fileType, file);
+      }
+      if (canManageSalary) {
+        await savePayrollProfile(employeeId, formValuesToSalaryProfile(formValues));
       }
       if (draftId && !editingCode) await refreshDrafts();
       if (!savedEmployee.employee_code) {
@@ -918,6 +1093,7 @@ export default function Teams() {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { employee_code, password, smtp_password, ...safeValues } = formValues;
       if (!canManageMail) fieldGroups.find((group) => group.label === "Mails")?.fields.forEach((field) => { delete safeValues[field.name]; });
+      if (!canManageSalary) fieldGroups.find((group) => group.label === "Salary Structure")?.fields.forEach((field) => { delete safeValues[field.name]; });
       Object.keys(selectedFiles).forEach((name) => delete safeValues[name]);
       const savedDraft = await saveEmployeeDraft(safeValues, draftId ?? undefined);
       setDraftId(savedDraft.id);
@@ -952,6 +1128,7 @@ export default function Teams() {
       smtp_port: "587",
       smtp_encryption: "TLS",
       smtp_status: "Disabled",
+      ...DEFAULT_SALARY_VALUES,
       ...draft.data,
       employee_code: nextEmployeeCode(),
     });
@@ -1054,7 +1231,14 @@ export default function Teams() {
               onClick={() => {
                 setEditingCode(null);
                 setDraftId(null);
-                setFormValues({ smtp_mailer: "smtp", smtp_port: "587", smtp_encryption: "TLS", smtp_status: "Disabled", employee_code: nextEmployeeCode() });
+                setFormValues({
+                  smtp_mailer: "smtp",
+                  smtp_port: "587",
+                  smtp_encryption: "TLS",
+                  smtp_status: "Disabled",
+                  ...DEFAULT_SALARY_VALUES,
+                  employee_code: nextEmployeeCode(),
+                });
                 setIsDifferentAddress(false);
                 setValidationErrors({});
                 setSuccessMessage("");
@@ -1601,6 +1785,39 @@ export default function Teams() {
                 </div>
               ))}
             </div>
+            {visibleFieldGroups[activeTab].label === "Salary Structure" && (() => {
+              const monthlyGross =
+                toMoneyNumber(formValues.salary_basic) +
+                toMoneyNumber(formValues.salary_hra) +
+                toMoneyNumber(formValues.salary_allowance);
+              const monthlyDeds =
+                toMoneyNumber(formValues.salary_epf) +
+                toMoneyNumber(formValues.salary_esi) +
+                toMoneyNumber(formValues.salary_pt) +
+                toMoneyNumber(formValues.salary_tds);
+              return (
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm dark:border-gray-800 dark:bg-white/[0.03]">
+                  <div>
+                    <span className="text-gray-500 dark:text-gray-400">Monthly gross: </span>
+                    <span className="font-semibold text-gray-900 dark:text-white">
+                      {formatMoney(monthlyGross)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-gray-500 dark:text-gray-400">Std. deductions: </span>
+                    <span className="font-semibold text-gray-900 dark:text-white">
+                      {formatMoney(monthlyDeds)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-gray-500 dark:text-gray-400">Est. base net: </span>
+                    <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                      {formatMoney(monthlyGross - monthlyDeds)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
             {activeTab < visibleFieldGroups.length - 1 && (
               <div className="mt-6 flex justify-end">
                 <button
@@ -1628,7 +1845,7 @@ export default function Teams() {
             </header>
             {previewEmployee && <div className="space-y-6 p-6">
               {typeof previewEmployee.photo === "string" && previewEmployee.photo && <img src={getEmployeeFileUrl(previewEmployee.photo)} alt={`${previewEmployee.employee_name || "Employee"} profile`} className="size-24 rounded-xl border border-gray-200 object-cover dark:border-gray-700" />}
-              {visibleFieldGroups.map((group) => <section key={group.label}><h3 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">{group.label}</h3><div className="grid gap-3 sm:grid-cols-2">{group.fields.filter((field) => field.type !== "password-toggle" && field.type !== "file").map((field) => { const rawValue = (previewEmployee as unknown as Record<string, unknown>)[field.name]; const value = typeof rawValue === "boolean" ? (rawValue ? "Yes" : "No") : typeof rawValue === "string" || typeof rawValue === "number" ? String(rawValue) : "—"; return <div key={field.name}><span className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">{field.label}</span><div className="min-h-10 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:border-gray-700 dark:bg-white/[0.02] dark:text-gray-200">{value || "—"}</div></div>; })}</div></section>)}
+              {visibleFieldGroups.map((group) => <section key={group.label}><h3 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">{group.label}</h3><div className="grid gap-3 sm:grid-cols-2">{group.fields.filter((field) => field.type !== "password-toggle" && field.type !== "file" && field.name !== "salary_preset").map((field) => { const rawValue = (previewEmployee as unknown as Record<string, unknown>)[field.name]; const value = typeof rawValue === "boolean" ? (rawValue ? "Yes" : "No") : typeof rawValue === "string" || typeof rawValue === "number" ? String(rawValue) : "—"; return <div key={field.name}><span className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">{field.label}</span><div className="min-h-10 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:border-gray-700 dark:bg-white/[0.02] dark:text-gray-200">{value || "—"}</div></div>; })}</div></section>)}
               <div className="flex justify-end"><button type="button" onClick={() => { setPreviewEmployee(null); clearEmployeeActionUrl(); }} className="h-10 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5">Close</button></div>
             </div>}
           </section>

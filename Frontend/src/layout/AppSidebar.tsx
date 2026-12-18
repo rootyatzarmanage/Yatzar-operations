@@ -601,7 +601,7 @@ const AppSidebar: React.FC = () => {
         )}
       </div>
 
-      <div className="sidebar-scroll custom-scrollbar min-h-0 flex flex-1 flex-col overflow-y-auto pb-16 duration-300 ease-linear">
+      <div className="sidebar-scroll no-scrollbar min-h-0 flex flex-1 flex-col overflow-y-auto pb-16 duration-300 ease-linear">
         <nav className="mb-6">
           <div className="flex flex-col gap-4">
             <div>

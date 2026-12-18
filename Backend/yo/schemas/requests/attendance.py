@@ -265,29 +265,6 @@ class EmployeeDefaultLocationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class EmployeeTestPunchRequest(BaseModel):
-    attendance_date: date | None = None
-    location_id: UUID | None = None
-    check_in_time: str | None = None
-    check_out_time: str | None = None
-    reset: bool = False
-
-    model_config = ConfigDict(extra="forbid")
-
-    @model_validator(mode="after")
-    def validate_times(self):
-        if self.reset:
-            return self
-        if not self.check_in_time:
-            raise ValueError("Check-in time is required unless resetting.")
-        in_m = parse_hhmm(self.check_in_time)
-        if self.check_out_time:
-            out_m = parse_hhmm(self.check_out_time)
-            if out_m <= in_m:
-                raise ValueError("Check-out time must be after check-in time.")
-        return self
-
-
 class EmployeeCheckOutRequest(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 

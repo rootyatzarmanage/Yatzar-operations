@@ -5,16 +5,12 @@ import {
   Clock,
   MapPin,
   Plus,
-  SlidersHorizontal,
 } from "lucide-react";
 import {
-  adminTestPunch,
   employeeCheckIn,
   employeeCheckOut,
-  employeeTestPunch,
   getAdminEmployeeSummary,
   getEmployeeAttendanceSummary,
-  getShiftAndLocations,
   listAttendanceEmployees,
   setEmployeeDefaultLocation,
   type AttendanceDaySummary,
@@ -26,7 +22,6 @@ import {
 } from "@/api/attendance";
 import CheckInModal from "@/components/attendance/CheckInModal";
 import NewRequestModal from "@/components/attendance/NewRequestModal";
-import TestPunchModal from "@/components/attendance/TestPunchModal";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 
 type Props = {
@@ -147,7 +142,6 @@ export default function AttendanceSummaryPanel({
   onSettingsUpdated,
 }: Props) {
   const [employees, setEmployees] = useState<AttendanceEmployeeOption[]>([]);
-  const [adminLocations, setAdminLocations] = useState<EmployeeAttendanceLocation[]>([]);
   const [selectedEmpId, setSelectedEmpId] = useState<string>("");
   const [weekStart, setWeekStart] = useState<string | undefined>(undefined);
   const [summary, setSummary] = useState<AttendanceWeeklySummary | null>(null);
@@ -158,8 +152,6 @@ export default function AttendanceSummaryPanel({
   const [checkingIn, setCheckingIn] = useState(false);
   const [checkingOut, setCheckingOut] = useState(false);
   const [showCheckInModal, setShowCheckInModal] = useState(false);
-  const [showTestModal, setShowTestModal] = useState(false);
-  const [testNowTime, setTestNowTime] = useState("");
   const [requestModal, setRequestModal] = useState<{
     date: string;
     type: "duty" | "leave" | "reg";
@@ -170,19 +162,18 @@ export default function AttendanceSummaryPanel({
   useAutoDismissMessage(notice, setNotice);
 
   const fetchSummary = useCallback(
-    async (empId: string, wk?: string, simulatedTime = testNowTime) => {
-      const clockParam = simulatedTime.trim() || undefined;
+    async (empId: string, wk?: string) => {
       if (mode === "admin") {
         if (!empId) return;
-        const data = await getAdminEmployeeSummary(empId, wk, clockParam);
+        const data = await getAdminEmployeeSummary(empId, wk);
         setSummary(data);
         onPendingCountChange?.(data.pending_approvals_count);
       } else {
-        const data = await getEmployeeAttendanceSummary(wk, clockParam);
+        const data = await getEmployeeAttendanceSummary(wk);
         setSummary(data);
       }
     },
-    [mode, onPendingCountChange, testNowTime],
+    [mode, onPendingCountChange],
   );
 
   useEffect(() => {
@@ -190,35 +181,9 @@ export default function AttendanceSummaryPanel({
     const init = async () => {
       try {
         if (mode === "admin") {
-          const [list, settingsData] = await Promise.all([
-            listAttendanceEmployees(),
-            getShiftAndLocations(),
-          ]);
+          const list = await listAttendanceEmployees();
           if (!active) return;
           setEmployees(list);
-          const shiftByLoc = new Map(
-            settingsData.offices.map((o) => [o.location_id, o]),
-          );
-          setAdminLocations(
-            settingsData.locations.map((loc) => {
-              const pol = shiftByLoc.get(loc.id);
-              return {
-                id: loc.id,
-                name: loc.name,
-                location_type: loc.location_type,
-                address: loc.address,
-                radius_meters: loc.radius_meters,
-                latitude: loc.latitude,
-                longitude: loc.longitude,
-                allowed_ip_count: loc.allowed_ips.length,
-                verification_mode: loc.verification_mode,
-                is_default: loc.is_default,
-                shift_start_display: pol?.start_display ?? null,
-                shift_end_display: pol?.end_display ?? null,
-                late_grace_minutes: pol?.late_grace_minutes ?? null,
-              };
-            }),
-          );
           if (list.length > 0) {
             const firstId = list[0].id;
             setSelectedEmpId(firstId);
@@ -322,11 +287,7 @@ export default function AttendanceSummaryPanel({
         ...payload,
         note: note.trim() || null,
       });
-      if (testNowTime.trim()) {
-        await fetchSummary(selectedEmpId, updated.week_start, testNowTime);
-      } else {
-        setSummary(updated);
-      }
+      setSummary(updated);
       setWeekStart(updated.week_start);
       setNote("");
       setShowCheckInModal(false);
@@ -345,11 +306,7 @@ export default function AttendanceSummaryPanel({
     setError("");
     try {
       const updated = await employeeCheckOut({ note: note.trim() || null });
-      if (testNowTime.trim()) {
-        await fetchSummary(selectedEmpId, updated.week_start, testNowTime);
-      } else {
-        setSummary(updated);
-      }
+      setSummary(updated);
       setNote("");
       const todayRow = updated.days.find((d) => d.is_today);
       setNotice(
@@ -364,47 +321,6 @@ export default function AttendanceSummaryPanel({
     } finally {
       setCheckingOut(false);
     }
-  };
-
-  const handleApplyClock = async (nextClock: string) => {
-    setTestNowTime(nextClock);
-    setError("");
-    await fetchSummary(selectedEmpId, weekStart, nextClock);
-    setNotice(
-      nextClock
-        ? `Simulated clock set to ${nextClock}.`
-        : "Switched back to real server clock.",
-    );
-  };
-
-  const handleApplyTestPunch = async (payload: {
-    attendance_date: string;
-    location_id?: string | null;
-    check_in_time?: string | null;
-    check_out_time?: string | null;
-    reset?: boolean;
-  }) => {
-    setError("");
-    const updated =
-      mode === "admin"
-        ? await adminTestPunch(selectedEmpId, {
-            ...payload,
-            attendance_date: payload.attendance_date,
-          })
-        : await employeeTestPunch(payload);
-    if (testNowTime.trim()) {
-      await fetchSummary(selectedEmpId, weekStart, testNowTime);
-    } else {
-      setSummary(updated);
-      if (mode === "admin") {
-        onPendingCountChange?.(updated.pending_approvals_count);
-      }
-    }
-    setNotice(
-      payload.reset
-        ? `Reset punch record for ${payload.attendance_date}.`
-        : `Updated test punch for ${payload.attendance_date}.`,
-    );
   };
 
   const liveElapsedMinutes = summary?.live_checkin
@@ -594,20 +510,6 @@ export default function AttendanceSummaryPanel({
             </div>
 
             <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-              {testNowTime && (
-                <span className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-warning-50 px-2.5 text-xs font-semibold text-warning-700 ring-1 ring-warning-200 dark:bg-warning-500/15 dark:text-warning-300 dark:ring-warning-500/30">
-                  <Clock size={13} />
-                  Sim clock: {testNowTime}
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowTestModal(true)}
-                className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-white/5 sm:flex-none"
-              >
-                <SlidersHorizontal size={14} />
-                Testing tools
-              </button>
               {mode === "employee" && (
                 <button
                   type="button"
@@ -1081,18 +983,6 @@ export default function AttendanceSummaryPanel({
             await reloadCurrent();
             setNotice("Request sent for approval.");
           }}
-        />
-      )}
-
-      {showTestModal && summary && (
-        <TestPunchModal
-          today={summary.today}
-          shift={summary.shift}
-          locations={mode === "admin" ? adminLocations : locations}
-          currentTestNowTime={testNowTime}
-          onApplyClock={handleApplyClock}
-          onApplyTestPunch={handleApplyTestPunch}
-          onClose={() => setShowTestModal(false)}
         />
       )}
     </div>

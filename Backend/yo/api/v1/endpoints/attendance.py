@@ -17,11 +17,9 @@ from yo.schemas.requests.attendance import (
     EmployeeCheckInVerifyRequest,
     EmployeeCheckOutRequest,
     EmployeeDefaultLocationRequest,
-    EmployeeTestPunchRequest,
     MonthlyLeavePolicyRequest,
     OfficeShiftPolicyUpdateRequest,
     YearlyLeavePolicyRequest,
-    parse_hhmm,
 )
 from yo.schemas.responses.attendance import (
     AttendanceApprovalListResponse,
@@ -208,26 +206,14 @@ async def get_employee_client_ip(
     return SuccessResponse(data=ClientIpResponse(ip_address=ip_address, source=source))
 
 
-def _parse_test_now(test_now_time: str | None) -> int | None:
-    if not test_now_time:
-        return None
-    try:
-        return parse_hhmm(test_now_time)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
 @router.get("/employee/summary", response_model=SuccessResponse[AttendanceWeeklySummaryResponse])
 async def get_employee_attendance_summary(
     session: DatabaseSession,
     current_user: CurrentUser,
     week_start: date | None = Query(default=None),
-    test_now_time: str | None = Query(default=None),
 ):
     employee = await _require_active_employee(session, current_user)
-    data = await AttendanceService(session).get_weekly_summary(
-        employee, week_start, test_now_minutes=_parse_test_now(test_now_time)
-    )
+    data = await AttendanceService(session).get_weekly_summary(employee, week_start)
     return SuccessResponse(data=data)
 
 
@@ -273,18 +259,6 @@ async def employee_check_out(
     employee = await _require_active_employee(session, current_user)
     data = await AttendanceService(session).check_out(employee, payload, actor_id=current_user.id)
     return SuccessResponse(message="Checked out successfully.", data=data)
-
-
-@router.post("/employee/test-punch", response_model=SuccessResponse[AttendanceWeeklySummaryResponse])
-async def employee_test_punch(
-    payload: EmployeeTestPunchRequest,
-    session: DatabaseSession,
-    current_user: CurrentUser,
-):
-    employee = await _require_active_employee(session, current_user)
-    data = await AttendanceService(session).test_punch(employee, payload, actor_id=current_user.id)
-    msg = "Test punch reset." if payload.reset else "Test punch applied."
-    return SuccessResponse(message=msg, data=data)
 
 
 @router.post(
@@ -503,30 +477,12 @@ async def get_admin_employee_summary(
     current_user: CurrentUser,
     employee_id: UUID = Query(...),
     week_start: date | None = Query(default=None),
-    test_now_time: str | None = Query(default=None),
 ):
     require_super_admin(current_user)
     service = AttendanceService(session)
     employee = await service.get_employee_or_404(employee_id)
-    data = await service.get_weekly_summary(
-        employee, week_start, test_now_minutes=_parse_test_now(test_now_time)
-    )
+    data = await service.get_weekly_summary(employee, week_start)
     return SuccessResponse(data=data)
-
-
-@router.post("/test-punch", response_model=SuccessResponse[AttendanceWeeklySummaryResponse])
-async def admin_test_punch(
-    payload: EmployeeTestPunchRequest,
-    session: DatabaseSession,
-    current_user: CurrentUser,
-    employee_id: UUID = Query(...),
-):
-    require_super_admin(current_user)
-    service = AttendanceService(session)
-    employee = await service.get_employee_or_404(employee_id)
-    data = await service.test_punch(employee, payload, actor_id=current_user.id)
-    msg = "Test punch reset." if payload.reset else "Test punch applied."
-    return SuccessResponse(message=msg, data=data)
 
 
 @router.get("/approvals", response_model=SuccessResponse[AttendanceApprovalListResponse])
