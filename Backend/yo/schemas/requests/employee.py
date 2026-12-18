@@ -16,6 +16,29 @@ from yo.schemas.requests.identifiers import normalize_statutory_identifier
 class EmployeeRequestBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    smtp_mailer: Literal["smtp"] | None = None
+    smtp_host: str | None = Field(default=None, max_length=255)
+    smtp_port: int | None = Field(default=None, ge=1, le=65535)
+    smtp_username: str | None = Field(default=None, max_length=320)
+    smtp_password: str | None = Field(default=None, max_length=500)
+    smtp_encryption: Literal["TLS", "SSL", "none"] | None = None
+    smtp_from_address: EmailStr | None = None
+    smtp_from_name: str | None = Field(default=None, max_length=150)
+    smtp_status: Literal["Enabled", "Disabled"] | None = None
+
+    @field_validator("smtp_host", "smtp_username", "smtp_from_name", "smtp_password", "smtp_from_address", mode="before")
+    @classmethod
+    def trim_smtp_text(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value
+
+    @field_validator("smtp_port", mode="before")
+    @classmethod
+    def blank_smtp_port(cls, value):
+        return None if isinstance(value, str) and not value.strip() else value
+
     @field_validator(
         "employee_code", "employee_name", "employee_type", "gender", "mobile_number",
         "address_line1", "country", "state", "district", "pincode", "department",

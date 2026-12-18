@@ -81,6 +81,8 @@ const knownMenuItems: MenuItem[] = [
   { name: "Analytics", icon: AnalyticsIcon },
   { name: "Contacts", icon: ContactsIcon },
   { name: "Tags", icon: GridIcon },
+  { name: "Templates", icon: GridIcon },
+  { name: "Products", icon: GridIcon },
   { name: "Leads", icon: ContactsIcon },
   { name: "Customers", icon: UsersIcon },
   { name: "Tasks", icon: ShieldIcon },

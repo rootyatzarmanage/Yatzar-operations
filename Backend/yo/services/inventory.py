@@ -1,6 +1,8 @@
+import json
 import logging
 from datetime import datetime, timezone
 from html import escape
+from pathlib import Path
 from uuid import UUID
 
 from bs4 import BeautifulSoup, Comment
@@ -16,6 +18,28 @@ from yo.models.inventory import InventoryDocument, InventoryMail
 from yo.models.workspace import Workspace
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_TEMPLATES = {
+    item["code"]: {**item, "version": 1, "builtin": True, "subject": item.get("subject") or "",
+                   "versioned": item.get("versioned", True), "fy": item.get("fy", False),
+                   "internal": item.get("internal", False), "params": item.get("params", []), "defaults": {}}
+    for item in json.loads((Path(__file__).with_name("inventory_templates.json")).read_text(encoding="utf-8"))
+}
+
+def document_can_be_attached(document, settings):
+    if document.status == "Void":
+        return False
+    template = settings.get("templates", {}).get(document.code) or DEFAULT_TEMPLATES.get(document.code)
+    if (document.meta or {}).get("internal") is True or (template and template.get("internal")):
+        return False
+    if (document.meta or {}).get("internal") is False:
+        return True
+    if not template:
+        return False
+    version = next((version for version in [template, *template.get("history", [])]
+                    if version["version"] == document.template_version), None)
+    return version is not None and not version.get("internal", False)
+
 
 AUTO_STEPS = {
     "DCN": "call", "NDA": "nda_sent", "IRQ": "irq", "QUO": "quote_sent",
@@ -113,21 +137,30 @@ async def deliver_inventory_mail(mail_id):
         config = None
         docs = []
         try:
-            from yo.services.mail_worker import workspace_smtp
+            from yo.services.mail_worker import employee_smtp, workspace_smtp
 
             workspace = await session.get(Workspace, row.workspace_id)
             contact = await session.get(Contact, row.contact_id)
             if (not workspace or workspace.deleted_at or workspace.status != "Enabled"
                 or not contact or contact.deleted_at or contact.workspace_id != row.workspace_id):
                 raise AppException("The record or workspace is no longer available.", 409)
-            config = await workspace_smtp(session, row.workspace_id)
+            config = (await employee_smtp(session, row.created_by) if row.sender == "user"
+                      else await workspace_smtp(session, row.workspace_id))
             if config is None:
                 if workspace.mail_status != "Enabled":
                     raise AppException("Workspace mail is disabled.", 409)
                 config = default_smtp_config()
             if not config["host"]:
                 raise AppException("SMTP is not configured.", 409)
-            config = {**config, "envelope_from": config["from_address"], "from_address": row.from_address}
+            config = {
+                **config,
+                "envelope_from": config["from_address"],
+            }
+
+            # Non-workspace senders keep their selected address as Reply-To
+            # while sending through the configured SMTP account.
+            reply_to = (row.from_address if row.sender != "workspace"
+                        and row.from_address.lower() != config["from_address"].lower() else None)
             if row.attachment_ids:
                 docs = list(await session.scalars(select(InventoryDocument).where(
                     InventoryDocument.id.in_([UUID(value) for value in row.attachment_ids]),
@@ -137,11 +170,13 @@ async def deliver_inventory_mail(mail_id):
                 if len(docs) != len(row.attachment_ids) or any(doc.status == "Void" for doc in docs):
                     raise AppException("An attachment is no longer available.", 409)
                 for doc in docs:
+                    if not document_can_be_attached(doc, workspace.inventory_settings or {}):
+                        raise AppException("An attachment is internal or its sharing status could not be verified.", 409)
                     filename = f"{doc.reference}-R{doc.revision}.pdf"
                     attachments.append((filename, "application", "pdf", await run_in_threadpool(make_pdf, doc.html)))
             handoff_started = True
             refused = await send_email(
-                ", ".join(row.to_emails), row.subject, row.html, smtp_config=config,
+                ", ".join(row.to_emails), row.subject, row.html, smtp_config=config, reply_to=reply_to,
                 cc=row.cc_emails, bcc=row.bcc_emails, attachments=attachments, message_id=f"<inventory-{row.id}@{row.from_address.split('@')[-1]}>",
             )
             rejected = list(refused)

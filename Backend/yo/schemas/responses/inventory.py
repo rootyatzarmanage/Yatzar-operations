@@ -16,6 +16,7 @@ class DocumentResponse(BaseModel):
     status: str
     issued_at: datetime
     meta: dict
+    can_attach: bool = False
 
 
 class InventoryMailResponse(BaseModel):

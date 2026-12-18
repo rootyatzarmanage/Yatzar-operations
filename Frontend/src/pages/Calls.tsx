@@ -40,6 +40,7 @@ type Call = {
   account: string;
   contactId: string;
   contactName: string;
+  contactStage: ContactStage | null;
   owner: string;
   assignedToId: string;
   assignedTo: string;
@@ -220,6 +221,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
       account: call.related_to ?? "",
       contactId: call.contact_id,
       contactName: contact ? contactFullName(contact) : "",
+      contactStage: contact?.stage ?? null,
       owner: workspaceMembers.find((member) => member.id === call.created_by)?.name ?? (call.created_by === user?.id ? callOwner : call.created_by ? "Unknown user" : callOwner),
       assignedToId: call.assigned_to ?? "",
       assignedTo: workspaceMembers.find((member) => member.id === call.assigned_to)?.name ?? (call.assigned_to === user?.id ? callOwner : ""),
@@ -616,7 +618,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
             { label: "Call start time", get: (call) => call.startTime },
             { label: "Call duration", get: (call) => call.durationSeconds === null ? "Not recorded" : formatDuration(call.durationSeconds) },
             { label: "Related to", get: (call) => call.account },
-            { label: "Contact name", get: (call) => call.contactName },
+            { label: "Call for", get: (call) => call.contactName },
             { label: "Call owner", get: (call) => call.owner },
             { label: "Assigned to", get: (call) => call.assignedTo },
             { label: "Status", get: (call) => call.status },
@@ -631,7 +633,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
                   <SortableTableHeader className={thClass} direction={sortState?.key === "startTime" ? sortState.direction : undefined} onSort={() => toggleSort("startTime")}>Call start time</SortableTableHeader>
                   <SortableTableHeader className={thClass} direction={sortState?.key === "duration" ? sortState.direction : undefined} onSort={() => toggleSort("duration")}>Call duration</SortableTableHeader>
                   <SortableTableHeader className={thClass} direction={sortState?.key === "account" ? sortState.direction : undefined} onSort={() => toggleSort("account")}>Related to</SortableTableHeader>
-                  <SortableTableHeader className={thClass} direction={sortState?.key === "contactName" ? sortState.direction : undefined} onSort={() => toggleSort("contactName")}>Contact name</SortableTableHeader>
+                  <SortableTableHeader className={thClass} direction={sortState?.key === "contactName" ? sortState.direction : undefined} onSort={() => toggleSort("contactName")}>Call for</SortableTableHeader>
                   <SortableTableHeader className={thClass} direction={sortState?.key === "owner" ? sortState.direction : undefined} onSort={() => toggleSort("owner")}>Call owner</SortableTableHeader>
                   <SortableTableHeader className={thClass} direction={sortState?.key === "assignedTo" ? sortState.direction : undefined} onSort={() => toggleSort("assignedTo")}>Assigned to</SortableTableHeader>
                   <th className={thClass}>Actions</th>
@@ -649,8 +651,8 @@ export default function Calls({ embed }: EmbedProps = {}) {
                     <td className="px-3 py-4 text-sm whitespace-nowrap text-gray-600 sm:px-5 dark:text-gray-300">{formatDateTime(call.startTime)}</td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{formatDuration(call.durationSeconds)}</td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.account || "—"}</td>
-                    <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.contactName && call.contactId
-                      ? <Link to={`/workspace/${currentWorkspace?.id}/contacts/${call.contactId}`} className="font-medium text-gray-600 hover:text-gray-900 hover:underline dark:text-gray-300 dark:hover:text-white">{call.contactName}</Link>
+                    <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.contactName && call.contactId && call.contactStage
+                      ? <Link to={`/workspace/${currentWorkspace?.id}/${call.contactStage === "contact" ? "contacts" : `${call.contactStage}s`}/${call.contactId}`} className="font-medium text-gray-600 hover:text-gray-900 hover:underline dark:text-gray-300 dark:hover:text-white">{call.contactName}</Link>
                       : call.contactName || "—"}</td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.owner || callOwner}</td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.assignedTo || "—"}</td>

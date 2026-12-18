@@ -58,6 +58,15 @@ async def employee_data(result, current_user, session):
         items = data.items if isinstance(data, EmployeeListResponse) else [data]
         for item in items:
             item.workspaces = [workspace for workspace in item.workspaces if workspace.id in allowed]
+            item.smtp_mailer = None
+            item.smtp_host = None
+            item.smtp_port = None
+            item.smtp_username = None
+            item.smtp_encryption = None
+            item.smtp_from_address = None
+            item.smtp_from_name = None
+            item.smtp_status = None
+            item.has_smtp_password = False
     return data
 
 
@@ -109,6 +118,8 @@ async def get_employee_drafts(
 async def create_employee_draft(
     request: EmployeeDraftRequest, session: DatabaseSession, current_user: CurrentUser,
 ):
+    if not is_workspace_admin(current_user) and request.model_fields_set & EmployeeService.SMTP_FIELDS:
+        raise HTTPException(403, "Only administrators can configure employee mail settings.")
     if request.workspace_ids and not is_workspace_admin(current_user):
         raise HTTPException(403, "Only administrators can assign workspaces.")
     try:
@@ -188,9 +199,9 @@ async def update_employee(
     ):
         raise HTTPException(403, "Only a Super Admin can assign the Super Admin role.")
     if not is_workspace_admin(current_user) and (
-        request.model_fields_set & (EmployeeService.ACCOUNT_FIELDS | {"workspace_ids"})
+        request.model_fields_set & (EmployeeService.ACCOUNT_FIELDS | EmployeeService.SMTP_FIELDS | {"workspace_ids"})
     ):
-        raise HTTPException(403, "Only administrators can change accounts or workspace assignments.")
+        raise HTTPException(403, "Only administrators can change accounts, mail settings, or workspace assignments.")
     try:
         employee = await get_service(session).update_employee(employee_id, request, current_user.id)
         return SuccessResponse(

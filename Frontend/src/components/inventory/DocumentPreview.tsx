@@ -5,11 +5,13 @@ import { DOC_CSS } from "./documentEngine";
 export const safeDocument = (html: string) => DOMPurify.sanitize(html, {
   FORBID_TAGS: ["style", "form", "input", "iframe", "img"], FORBID_ATTR: ["style", "target"],
 });
-const paper = (html: string) => `<!doctype html><html><head><meta charset="utf-8">
-<style>${DOC_CSS}body{margin:24px;background:white} @page{size:A4;margin:16mm} @media print{body{margin:0}}</style>
+const emailCss = `@font-face{font-family:Inter;src:url("${import.meta.env.BASE_URL}fonts/inter-latin.woff2") format("woff2");font-weight:100 900;font-display:swap}
+.doc{font-family:Inter,sans-serif;font-size:14px;line-height:1.6;color:#1d2939}.doc a{color:#007eae}`;
+const paper = (html: string, appearance?: "email") => `<!doctype html><html><head><meta charset="utf-8">
+<style>${DOC_CSS}body{margin:24px;background:white} @page{size:A4;margin:16mm} @media print{body{margin:0}}${appearance === "email" ? emailCss : ""}</style>
 </head><body><div class="doc">${safeDocument(html)}</div></body></html>`;
 
-type DocumentPreviewProps = { html: string; title: string };
+type DocumentPreviewProps = { html: string; title: string; appearance?: "email" };
 
 export class DocumentPreview extends Component<DocumentPreviewProps, {}, number> {
   private frame = createRef<HTMLIFrameElement>();
@@ -30,9 +32,9 @@ export class DocumentPreview extends Component<DocumentPreviewProps, {}, number>
   };
 
   render() {
-    const { html, title } = this.props;
+    const { html, title, appearance } = this.props;
     return <iframe ref={this.frame} title={title} className="h-[32rem] w-full rounded-lg border border-gray-200 bg-white dark:border-gray-700"
-      sandbox="allow-same-origin" srcDoc={paper(html)} onLoad={this.restoreScroll} />;
+      sandbox="allow-same-origin" srcDoc={paper(html, appearance)} onLoad={this.restoreScroll} />;
   }
 }
 
