@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Filter } from "lucide-react";
 import SearchableTagPicker from "@/components/records/SearchableTagPicker";
 
@@ -27,12 +27,21 @@ type FilterMenuProps = {
 export function FilterMenu({ fields, onChange, onClear }: FilterMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
   const dialogId = useId();
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const activeCount = fields.filter((field) => Array.isArray(field.value) ? field.value.length > 0 : field.value !== "").length;
+  useEffect(() => {
+    if (!isOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) setIsOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
+  }, [isOpen]);
 
   if (!fields.length) return null;
 
   return (
-    <div className="relative">
+    <div ref={rootRef} className={`relative ${isOpen ? "z-[10000]" : ""}`}>
       <button
         type="button"
         aria-expanded={isOpen}
@@ -45,7 +54,7 @@ export function FilterMenu({ fields, onChange, onClear }: FilterMenuProps) {
         {activeCount > 0 && <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-xs text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">{activeCount}</span>}
       </button>
       {isOpen && (
-        <div id={dialogId} role="dialog" aria-label="Filter records" className="absolute end-0 top-12 z-[1000] w-64 space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">
+        <div id={dialogId} role="dialog" aria-label="Filter records" className="absolute end-0 top-12 z-[10000] w-64 space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">
           {fields.map((field) => (
             <div key={field.id}>
               <label htmlFor={`${dialogId}-filter-${field.id}`} className="mb-1 block text-xs text-gray-500 dark:text-gray-400">{field.label}</label>
@@ -56,6 +65,7 @@ export function FilterMenu({ fields, onChange, onClear }: FilterMenuProps) {
                   onChange={(value) => onChange(field.id, value)}
                   multiple
                   showCheckboxes
+                  showSelectAll
                   label={field.label.toLowerCase()}
                 />
               ) : field.type === "date" ? (

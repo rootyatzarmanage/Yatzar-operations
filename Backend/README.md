@@ -312,6 +312,11 @@ pip install -r requirements.txt
 # to run
 python run.py
 
+# Seed command 
+python -m yo.seeders.admin
+
+
+venv/bin/python -m yo.seeders.admin
 
 ## Employee drafts and employee codes
 

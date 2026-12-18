@@ -362,7 +362,7 @@ export default function UtilityDock() {
         >
           <div className="flex items-center justify-between bg-[#00a6f4] px-4 py-3 text-white">
             <h2 id="utility-announcements-title" className="text-sm font-semibold">Announcements</h2>
-            <button type="button" onClick={() => setActivePanel(null)} aria-label="Close announcements" className="rounded-md p-1 hover:bg-white/15">
+            <button type="button" onClick={() => setActivePanel(null)} aria-label="Close announcements" className="rounded-md p-1 transition-colors hover:bg-red-500/20 hover:text-red-100">
               <X size={18} />
             </button>
           </div>
@@ -380,7 +380,7 @@ export default function UtilityDock() {
 
       {selectedAnnouncement && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-gray-950/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedAnnouncement(null); }}>
         <section role="dialog" aria-modal="true" aria-labelledby="announcement-detail-title" className="w-full max-w-lg overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-gray-700 dark:bg-gray-dark">
-          <header className="flex items-center justify-between bg-[#00a6f4] px-5 py-4 text-white"><h2 id="announcement-detail-title" className="text-base font-semibold">Announcement details</h2><button type="button" aria-label="Close announcement details" onClick={() => setSelectedAnnouncement(null)} className="rounded-md p-1 hover:bg-white/15"><X size={18} /></button></header>
+          <header className="flex items-center justify-between bg-[#00a6f4] px-5 py-4 text-white"><h2 id="announcement-detail-title" className="text-base font-semibold">Announcement details</h2><button type="button" aria-label="Close announcement details" onClick={() => setSelectedAnnouncement(null)} className="rounded-md p-1 transition-colors hover:bg-red-500/20 hover:text-red-100"><X size={18} /></button></header>
           <div className="p-5"><h3 className="text-lg font-semibold text-gray-900 dark:text-white">{selectedAnnouncement.title}</h3><p className="mt-4 whitespace-pre-wrap break-words text-sm leading-6 text-gray-700 dark:text-gray-300">{selectedAnnouncement.message}</p><time className="mt-5 block text-xs text-gray-500 dark:text-gray-400" dateTime={selectedAnnouncement.created_at}>{new Date(selectedAnnouncement.created_at).toLocaleString()}</time></div>
           <footer className="flex justify-end border-t border-gray-200 px-5 py-4 dark:border-gray-700"><button type="button" onClick={() => setSelectedAnnouncement(null)} className="rounded-lg bg-[#00a6f4] px-4 py-2 text-sm font-medium text-white hover:bg-[#008ed0]">Close</button></footer>
         </section>
@@ -399,7 +399,7 @@ export default function UtilityDock() {
               Reminders
               {incompleteReminderCount > 0 && <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs">{incompleteReminderCount}</span>}
             </h2>
-            <button type="button" onClick={() => setActivePanel(null)} aria-label="Close reminders" className="rounded-md p-1 hover:bg-white/15">
+            <button type="button" onClick={() => setActivePanel(null)} aria-label="Close reminders" className="rounded-md p-1 transition-colors hover:bg-red-500/20 hover:text-red-100">
               <X size={18} />
             </button>
           </div>
@@ -497,7 +497,7 @@ export default function UtilityDock() {
                   <Trash2 size={15} aria-hidden="true" />
                 </button>
               )}
-              <button type="button" data-no-drag onClick={() => setActivePanel(null)} aria-label="Close sticky notes" className="rounded-md p-1.5 hover:bg-white/15">
+              <button type="button" data-no-drag onClick={() => setActivePanel(null)} aria-label="Close sticky notes" className="rounded-md p-1.5 transition-colors hover:bg-red-500/20 hover:text-red-100">
                 <X size={16} />
               </button>
             </div>

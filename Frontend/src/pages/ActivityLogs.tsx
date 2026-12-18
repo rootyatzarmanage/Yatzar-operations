@@ -41,11 +41,12 @@ function FieldChange({ field, values, action }: {
 }) {
   const label = formatFieldName(field);
   const change = values ? displayFieldChange(values, action) : null;
+  const valueClass = "mt-0.5 max-h-28 overflow-auto whitespace-pre-wrap break-words rounded bg-gray-50 px-1.5 py-1 text-gray-600 dark:bg-white/[0.03] dark:text-gray-300";
   return <div className="leading-4">
     <span className="font-semibold text-gray-700 dark:text-gray-200">{label}</span>
     {change && <div className="mt-0.5 space-y-0.5 break-words text-gray-500 dark:text-gray-400">
-      <div><span className="font-medium text-gray-400 dark:text-gray-500">Before {label}:</span> {change.before}</div>
-      <div><span className="font-medium text-brand-600 dark:text-brand-300">After {label}:</span> {change.after}</div>
+      <div><span className="font-medium text-gray-400 dark:text-gray-500">Before {label}</span><div className={valueClass}>{change.before}</div></div>
+      <div><span className="font-medium text-brand-600 dark:text-brand-300">After {label}</span><div className={valueClass}>{change.after}</div></div>
     </div>}
   </div>;
 }

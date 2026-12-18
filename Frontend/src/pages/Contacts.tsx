@@ -1,3 +1,5 @@
+import InventoryBulkMail from "@/components/inventory/InventoryBulkMail";
+import { mailRecipientIds, mailRecipientSearch } from "@/utils/inventoryMailUrl";
 import { listOptions } from "@/api/options";
 import { listTags, type Tag } from "@/api/tags";
 import {
@@ -143,6 +145,8 @@ const contactFieldLimits: Partial<Record<StringFieldKey, { maxLength?: number; m
   mobileCountryCode: { maxLength: 10 },
   leadSource: { maxLength: 100 },
   department: { maxLength: 150 },
+  latitude: {},
+  longitude: {},
 };
 const maxContactPhotoSize = 5 * 1024 * 1024;
 const contactBulkImportFields: SpreadsheetImportField[] = [
@@ -183,6 +187,14 @@ const contactBulkImportFields: SpreadsheetImportField[] = [
 ];
 
 function contactFieldError(field: StringFieldKey, value: string) {
+  if (field === "latitude" || field === "longitude") {
+    if (!value.trim()) return "";
+    const coordinate = Number(value);
+    if (!Number.isFinite(coordinate)) return `Enter a valid ${field}.`;
+    const limit = field === "latitude" ? 90 : 180;
+    if (coordinate < -limit || coordinate > limit) return `${field === "latitude" ? "Latitude" : "Longitude"} must be between -${limit} and ${limit}.`;
+    return "";
+  }
   if (field === "linkedinUrl") {
     const error = validateLinkedInUrl(value);
     if (error) return error;
@@ -284,6 +296,9 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const canDelete = hasPermission(user, "Contacts", "delete");
   const { t } = useTranslation();
   const { currentWorkspace } = useWorkspace();
+  const canSendInventoryMail = Boolean(currentWorkspace && canUpdate && hasPermission(user, "Inventory") && hasPermission(user, "Inventory", "create"));
+  const canSelectRows = canDelete || canUpdate || canSendInventoryMail;
+  const [contactsLoading, setContactsLoading] = useState(true);
   const contactColumnsStorageKey = `yatzar:visible-columns:contacts:${currentWorkspace?.id ?? "all"}`;
   const { visibleColumns, saveVisibleColumns } = usePersistentVisibleColumns(contactColumnsStorageKey, contactColumnOptions);
   const isColumnVisible = (id: string) => visibleColumns.includes(id);
@@ -401,6 +416,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
     let active = true;
     setShowQuickForm(false);
     setContacts([]);
+    setContactsLoading(true);
     void listContacts()
       .then((items) => {
         if (!active) return;
@@ -418,7 +434,8 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
             error instanceof Error ? error.message : "Unable to load contacts.",
           );
         }
-      });
+      })
+      .finally(() => { if (active) setContactsLoading(false); });
     return () => {
       active = false;
     };
@@ -845,8 +862,7 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   };
 
   const updateField = (field: FieldKey, value: string | boolean) => {
-    const mailingFields: FieldKey[] = ["addressLine1", "addressLine2", "city", "state", "country", "pincode"];
-    setFormValues((current) => ({ ...current, [field]: value, ...(mailingFields.includes(field) ? { latitude: "", longitude: "" } : {}) }));
+    setFormValues((current) => ({ ...current, [field]: value }));
     setFormErrors((current) => ({ ...current, [field]: undefined }));
   };
 
@@ -1149,6 +1165,9 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
       inputMode?: "text" | "email" | "tel" | "decimal";
       fullWidth?: boolean;
       placeholder?: string;
+      min?: number;
+      max?: number;
+      step?: number | "any";
     } = {},
   ) => {
     const error = formErrors[field] || contactFieldError(field, formValues[field]);
@@ -1165,6 +1184,9 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
         name={field}
         type={options.type ?? "text"}
         inputMode={options.inputMode}
+        min={options.min}
+        max={options.max}
+        step={options.step}
         placeholder={options.placeholder}
         value={formValues[field]}
         onChange={(event) => updateField(field, event.target.value)}
@@ -1217,6 +1239,8 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
         {renderInput(field("Pincode"), "Pincode", {
           placeholder: "Enter pincode",
         })}
+        {!otherAddress && renderInput("latitude", "Latitude", { type: "number", inputMode: "decimal", min: -90, max: 90, step: "any", placeholder: "Enter latitude (-90 to 90)" })}
+        {!otherAddress && renderInput("longitude", "Longitude", { type: "number", inputMode: "decimal", min: -180, max: 180, step: "any", placeholder: "Enter longitude (-180 to 180)" })}
       </div>
     );
   };
@@ -1302,7 +1326,17 @@ const handleBulkTag = async () => {
 
   const assignedTag = tags.find((tag) => tag.id === formValues.tagId);
 
-  return (
+  const mailIds = mailRecipientIds(location.search);
+  const closeMail = () => navigate({ pathname: location.pathname, search: mailRecipientSearch(location.search, []) }, { replace: true });
+  if (mailIds.length && canSendInventoryMail && currentWorkspace && contactsLoading) return <p className="p-6 text-sm text-gray-500" role="status">Loading recipients…</p>;
+  if (mailIds.length && canSendInventoryMail && currentWorkspace && mailIds.some((id) => !contacts.some((contact) => contact.id === id))) return <div className="space-y-3 p-6"><p role="alert">One or more selected contacts could not be loaded.</p><button type="button" className="h-10 rounded-lg border border-gray-200 bg-white px-4 text-sm font-medium" onClick={closeMail}>Back to contacts</button></div>;
+  return mailIds.length && canSendInventoryMail && currentWorkspace ? <InventoryBulkMail workspace={currentWorkspace.id}
+    targets={contacts.map((contact) => ({
+      id: contact.id, name: [contact.firstName, contact.lastName].filter(Boolean).join(" ") || contact.email || "Contact", email: contact.email, module: "contacts", fields: contact as unknown as Record<string, unknown>,
+    }))} initialSelectedIds={mailIds} tagOptions={tags.map(({ id, name }) => ({ id, name }))}
+    onClose={closeMail} onSaved={(message) => {
+      closeMail(); setSelectedIds([]); setNotice(message);
+    }} /> : (
     <>
       {!embed && (
         <PageMeta
@@ -1447,31 +1481,32 @@ const handleBulkTag = async () => {
           </div>
         </div>
         
-{(canDelete || canUpdate) && selectedCount > 0 && (
+{canSelectRows && selectedCount > 0 && (
   <div className="flex flex-col gap-3 border-y border-gray-200 bg-blue-50/80 px-5 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800 dark:bg-white/5">
     <span className="text-sm text-gray-700 dark:text-gray-300">
       <strong>{selectedCount}</strong> selected
     </span>
 
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
+      {canSendInventoryMail && <Link to={{ pathname: location.pathname, search: mailRecipientSearch(location.search, selectedIds) }} className="inline-flex h-10 items-center rounded-lg border border-gray-200 bg-white px-4 text-sm font-medium dark:border-gray-700 dark:bg-gray-900">Send mail</Link>}
       {canUpdate && <><div className="w-48"><SearchableTagPicker options={tags.filter((tag) => tag.status === 1).map((tag) => ({ id: tag.id, name: tag.name }))} value={bulkTagId ? [bulkTagId] : []} onChange={(ids) => setBulkTagId(ids[0] ?? "")} /></div><button type="button" disabled={isSaving || !bulkTagId} onClick={() => void handleBulkTag()} className="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white disabled:opacity-50">Assign tag</button></>}
-      {canDelete && <button
+      <button
         type="button"
         onClick={clearSelection}
         disabled={isSaving}
         className="h-10 rounded-lg border border-gray-200 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
       >
         Clear selection
-      </button>}
+      </button>
 
-      <button
+      {canDelete && <button
         type="button"
         onClick={requestBulkDelete}
         disabled={isSaving}
         className="h-10 rounded-lg bg-red-600 px-4 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
       >
         {isSaving ? "Deleting..." : `Delete ${selectedCount}`}
-      </button>
+      </button>}
     </div>
   </div>
 )}
@@ -1498,7 +1533,7 @@ const handleBulkTag = async () => {
           <table className="w-full min-w-[900px] text-start">
               <thead className="border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/2">
                 <tr>
-                  {(canDelete || canUpdate) && <th className="w-12 px-5 py-3">
+                  {canSelectRows && <th className="w-12 px-5 py-3">
                     <input
                       type="checkbox"
                       checked={allPageSelected}
@@ -1523,7 +1558,7 @@ const handleBulkTag = async () => {
                 {paginatedContacts.map(({ contact, workspaceIds }) => {
                   return (
                   <tr key={contact.id} className="transition hover:bg-gray-50 dark:hover:bg-white/2">
-                    {(canDelete || canUpdate) && <td className="px-5 py-4">
+                    {canSelectRows && <td className="px-5 py-4">
                       <input
                         type="checkbox"
                         checked={selectedIds.includes(contact.id)}
@@ -1805,6 +1840,11 @@ const handleBulkTag = async () => {
             ] },
           ]}
           related={contactRelated}
+          inventory={currentWorkspace && editingId && hasPermission(user, "Inventory") ? {
+            workspace: currentWorkspace.id, record: editingId, stage: "contact",
+            canUpdate: canUpdate && hasPermission(user, "Inventory", "update"),
+            canIssue: canUpdate && hasPermission(user, "Inventory", "create"),
+          } : undefined}
           timeline={contactTimeline}
         />
       )}
@@ -2040,7 +2080,6 @@ const handleBulkTag = async () => {
                     address={[formValues.addressLine1, formValues.addressLine2, formValues.city, formValues.state, formValues.country, formValues.pincode].filter(Boolean).join(", ")}
                     point={formValues.latitude && formValues.longitude ? { lat: Number(formValues.latitude), lon: Number(formValues.longitude) } : null}
                     onPointChange={(point) => setFormValues((current) => ({ ...current, latitude: String(point.lat), longitude: String(point.lon) }))}
-                    onAddressChange={(parts) => setFormValues((current) => ({ ...current, addressLine1: parts.building, addressLine2: parts.street, city: parts.city, state: parts.state, country: parts.country, pincode: parts.postalCode, latitude: parts.latitude, longitude: parts.longitude }))}
                   />
                   {renderAddressFields()}
                   <div className="border-t border-gray-100 pt-4 dark:border-gray-800">

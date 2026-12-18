@@ -74,6 +74,16 @@ class EmployeeResponse(BaseModel):
     qualifications: str | None = None
     remarks: str | None = None
 
+    smtp_mailer: str | None = None
+    smtp_host: str | None = None
+    smtp_port: int | None = None
+    smtp_username: str | None = None
+    smtp_encryption: str | None = None
+    smtp_from_address: str | None = None
+    smtp_from_name: str | None = None
+    smtp_status: str | None = None
+    has_smtp_password: bool = False
+
     username: str | None = None
     login_email: str | None = None
     role: str | None = None
@@ -90,6 +100,7 @@ class EmployeeResponse(BaseModel):
         if isinstance(value, dict):
             return value
         data = {field: getattr(value, field) for field in cls.model_fields if hasattr(value, field)}
+        data["has_smtp_password"] = bool(getattr(value, "smtp_password", None))
         if data.get("status") in ("active", "saved"):
             data["status"] = 1
         elif data.get("status") in ("draft", "incomplete"):

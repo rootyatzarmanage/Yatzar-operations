@@ -15,6 +15,7 @@ export function hasPermission(
   menu: string,
   action: "create" | "view" | "update" | "delete" | "reallocate" = "view",
 ) {
+  if (user?.role === "Super Admin") return true;
   const normalizeMenu = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
   const expectedMenu = normalizeMenu(menu);
   return user?.permissions?.some(

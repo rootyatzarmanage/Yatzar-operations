@@ -105,7 +105,7 @@ export default function ManageColumns({ columns, visibleColumns, onSave }: Manag
           >
             <header className="flex items-center justify-between border-b border-gray-200 px-6 py-5 dark:border-gray-800">
               <h2 id="manage-columns-title" className="text-lg font-semibold text-gray-800 dark:text-white/90">Manage Columns</h2>
-              <button type="button" onClick={() => setOpen(false)} aria-label="Close manage columns" className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-white/5 dark:hover:text-white">
+              <button type="button" onClick={() => setOpen(false)} aria-label="Close manage columns" className="rounded-md p-1.5 text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/15 dark:hover:text-red-300">
                 <X size={18} />
               </button>
             </header>
