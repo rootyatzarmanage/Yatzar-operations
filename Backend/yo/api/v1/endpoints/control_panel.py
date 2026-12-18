@@ -18,11 +18,8 @@ from yo.models.control_panel import (
 )
 from yo.models.activity_notification_recipient import ActivityNotificationRecipient
 from yo.models.audit_log import AuditLog
-from yo.models.contact import Contact
-from yo.models.tag import Tag
 from yo.models.task import Task
-from yo.models.user import User
-from yo.models.workspace import Workspace
+from yo.services.role import RoleService
 from yo.schemas.requests.control_panel import EmailNotificationSettingsRequest
 from yo.schemas.requests.activity_workflow import ActivityMailSettingsRequest, ActivityNotificationRecipientsRequest
 from yo.schemas.responses.activity_workflow import ActivityMailSettingsResponse, ActivityMailSettingResponse, TaskMailSettingResponse, ActivityNotificationRecipientsResponse, ActivityRecipientListsResponse
@@ -37,7 +34,7 @@ async def get_activity_notification_recipients(session: DatabaseSession, current
         ActivityNotificationRecipient.deleted_at.is_(None),
     ).order_by(ActivityNotificationRecipient.activity_type, ActivityNotificationRecipient.recipient_type, ActivityNotificationRecipient.email)))
     result = {}
-    for activity_type in ("calls", "meetings", "tasks"):
+    for activity_type in ("calls", "meetings", "tasks", "inventory"):
         activity_rows = [row for row in rows if row.activity_type == activity_type]
         result[activity_type] = ActivityRecipientListsResponse(
             to_emails=[row.email for row in activity_rows if row.recipient_type == "to"],
@@ -56,7 +53,8 @@ async def save_activity_notification_recipients(
     rows = list(await session.scalars(select(ActivityNotificationRecipient).with_for_update()))
     existing = {(row.activity_type, row.recipient_type, row.email): row for row in rows}
     requested = set()
-    for activity_type, recipient_lists in payload.model_dump().items():
+    recipient_groups = payload.model_dump(exclude_none=True)
+    for activity_type, recipient_lists in recipient_groups.items():
         for recipient_type, field in (("to", "to_emails"), ("cc", "cc_emails")):
             requested.update((activity_type, recipient_type, email) for email in recipient_lists[field])
     now = utcnow()
@@ -75,7 +73,7 @@ async def save_activity_notification_recipients(
             row.updated_at = now
             row.updated_by = current_user.id
     for key, row in existing.items():
-        if key not in requested and row.deleted_at is None:
+        if key[0] in recipient_groups and key not in requested and row.deleted_at is None:
             row.deleted_at = now
             row.deleted_by = current_user.id
             row.updated_at = now
@@ -174,7 +172,7 @@ async def list_activity_logs(
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=25, ge=1, le=100),
 ):
-    require_super_admin(current_user)
+    await RoleService(session).check_permission(current_user, "activityLogs", "view")
     query = select(AuditLog)
     count_query = select(func.count(AuditLog.id))
     if search and search.strip():
@@ -196,8 +194,6 @@ async def list_activity_logs(
         .limit(per_page)
     )
     events = list(events)
-    referenced_ids: set[UUID] = set()
-
     def parse_uuid(value):
         if not isinstance(value, str):
             return None
@@ -205,49 +201,6 @@ async def list_activity_logs(
             return UUID(value)
         except ValueError:
             return None
-
-    def collect_ids(value):
-        if isinstance(value, str):
-            parsed = parse_uuid(value)
-            if parsed is not None:
-                referenced_ids.add(parsed)
-        elif isinstance(value, dict):
-            for nested in value.values():
-                collect_ids(nested)
-        elif isinstance(value, (list, tuple)):
-            for nested in value:
-                collect_ids(nested)
-
-    for event in events:
-        collect_ids(event.changed_values or {})
-
-    linked_names: dict[str, str] = {}
-    if referenced_ids:
-        users = await session.scalars(select(User).where(User.id.in_(referenced_ids)))
-        for user in users:
-            full_name = " ".join(part for part in (user.first_name, user.last_name) if part)
-            linked_names[str(user.id)] = full_name or user.username
-        contacts = await session.scalars(select(Contact).where(Contact.id.in_(referenced_ids)))
-        for contact in contacts:
-            full_name = " ".join(part for part in (contact.first_name, contact.last_name) if part)
-            linked_names[str(contact.id)] = full_name or contact.company or contact.email or "Contact"
-        tags = await session.scalars(select(Tag).where(Tag.id.in_(referenced_ids)))
-        linked_names.update({str(tag.id): tag.name for tag in tags})
-        workspaces = await session.scalars(select(Workspace).where(Workspace.id.in_(referenced_ids)))
-        linked_names.update({str(workspace.id): workspace.name for workspace in workspaces})
-
-    def replace_linked_ids(value):
-        if isinstance(value, str):
-            try:
-                key = str(UUID(value))
-            except ValueError:
-                return value
-            return linked_names.get(key, "Linked record")
-        if isinstance(value, dict):
-            return {key: replace_linked_ids(nested) for key, nested in value.items()}
-        if isinstance(value, list):
-            return [replace_linked_ids(nested) for nested in value]
-        return value
 
     task_ids = {
         parsed_id
@@ -285,10 +238,10 @@ async def list_activity_logs(
             "changed_fields": [] if event.action == "updated" and " using " in event.summary else [
                 field for field in event.changed_fields if field.lower() not in metadata_fields
             ],
-            "changed_values": {} if event.action == "updated" and " using " in event.summary else replace_linked_ids({
+            "changed_values": {} if event.action == "updated" and " using " in event.summary else {
                 field: values for field, values in (event.changed_values or {}).items()
                 if field.lower() not in metadata_fields
-            }),
+            },
             "summary": (
                 f"{event.action.capitalize()} task: {task_label(event)}"
                 if event.entity_type.lower() in {"task", "tasks"} and task_label(event)
@@ -351,7 +304,7 @@ async def save_email_notification_settings(
             row.summary_subject = payload.summary_subject
             row.summary_template = payload.summary_template
     for key, row in existing.items():
-        if key not in requested and row.deleted_at is None:
+        if key[0] in recipient_groups and key not in requested and row.deleted_at is None:
             row.deleted_at = now
             row.deleted_by = current_user.id
             row.updated_at = now

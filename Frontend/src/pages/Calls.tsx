@@ -40,6 +40,7 @@ type Call = {
   account: string;
   contactId: string;
   contactName: string;
+  contactStage: ContactStage | null;
   owner: string;
   assignedToId: string;
   assignedTo: string;
@@ -220,6 +221,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
       account: call.related_to ?? "",
       contactId: call.contact_id,
       contactName: contact ? contactFullName(contact) : "",
+      contactStage: contact?.stage ?? null,
       owner: workspaceMembers.find((member) => member.id === call.created_by)?.name ?? (call.created_by === user?.id ? callOwner : call.created_by ? "Unknown user" : callOwner),
       assignedToId: call.assigned_to ?? "",
       assignedTo: workspaceMembers.find((member) => member.id === call.assigned_to)?.name ?? (call.assigned_to === user?.id ? callOwner : ""),
@@ -616,7 +618,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
             { label: "Call start time", get: (call) => call.startTime },
             { label: "Call duration", get: (call) => call.durationSeconds === null ? "Not recorded" : formatDuration(call.durationSeconds) },
             { label: "Related to", get: (call) => call.account },
-            { label: "Contact name", get: (call) => call.contactName },
+            { label: "Call for", get: (call) => call.contactName },
             { label: "Call owner", get: (call) => call.owner },
             { label: "Assigned to", get: (call) => call.assignedTo },
             { label: "Status", get: (call) => call.status },
@@ -631,7 +633,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
                   <SortableTableHeader className={thClass} direction={sortState?.key === "startTime" ? sortState.direction : undefined} onSort={() => toggleSort("startTime")}>Call start time</SortableTableHeader>
                   <SortableTableHeader className={thClass} direction={sortState?.key === "duration" ? sortState.direction : undefined} onSort={() => toggleSort("duration")}>Call duration</SortableTableHeader>
                   <SortableTableHeader className={thClass} direction={sortState?.key === "account" ? sortState.direction : undefined} onSort={() => toggleSort("account")}>Related to</SortableTableHeader>
-                  <SortableTableHeader className={thClass} direction={sortState?.key === "contactName" ? sortState.direction : undefined} onSort={() => toggleSort("contactName")}>Contact name</SortableTableHeader>
+                  <SortableTableHeader className={thClass} direction={sortState?.key === "contactName" ? sortState.direction : undefined} onSort={() => toggleSort("contactName")}>Call for</SortableTableHeader>
                   <SortableTableHeader className={thClass} direction={sortState?.key === "owner" ? sortState.direction : undefined} onSort={() => toggleSort("owner")}>Call owner</SortableTableHeader>
                   <SortableTableHeader className={thClass} direction={sortState?.key === "assignedTo" ? sortState.direction : undefined} onSort={() => toggleSort("assignedTo")}>Assigned to</SortableTableHeader>
                   <th className={thClass}>Actions</th>
@@ -649,7 +651,9 @@ export default function Calls({ embed }: EmbedProps = {}) {
                     <td className="px-3 py-4 text-sm whitespace-nowrap text-gray-600 sm:px-5 dark:text-gray-300">{formatDateTime(call.startTime)}</td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{formatDuration(call.durationSeconds)}</td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.account || "—"}</td>
-                    <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.contactName || "—"}</td>
+                    <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.contactName && call.contactId && call.contactStage
+                      ? <Link to={`/workspace/${currentWorkspace?.id}/${call.contactStage === "contact" ? "contacts" : `${call.contactStage}s`}/${call.contactId}`} className="font-medium text-gray-600 hover:text-gray-900 hover:underline dark:text-gray-300 dark:hover:text-white">{call.contactName}</Link>
+                      : call.contactName || "—"}</td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.owner || callOwner}</td>
                     <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{call.assignedTo || "—"}</td>
                     <td className="px-3 py-4 sm:px-5">
@@ -968,7 +972,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
 
       {reminderCall && <div className="fixed inset-0 z-[100001] flex items-center justify-center bg-gray-900/45 p-4">
         <section role="dialog" aria-modal="true" aria-labelledby="call-reminder-title" className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-8 shadow-xl dark:bg-gray-dark">
-          <div className="flex items-start justify-between gap-4"><div><h2 id="call-reminder-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">{reminderCall.subject}</h2><p className="mt-2 text-sm text-gray-500">{currentWorkspace?.name} · {formatDateTime(reminderCall.startTime)}</p></div><button type="button" aria-label="Close call details" onClick={() => { const query = new URLSearchParams(location.search); query.delete("call_id"); navigate({ pathname: location.pathname, search: query.toString() ? `?${query}` : "" }, { replace: true }); }} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">×</button></div>
+          <div className="flex items-start justify-between gap-4"><div><h2 id="call-reminder-title" className="text-xl font-semibold text-gray-800 dark:text-white/90">{reminderCall.subject}</h2><p className="mt-2 text-sm text-gray-500">{currentWorkspace?.name} · {formatDateTime(reminderCall.startTime)}</p></div><button type="button" aria-label="Close call details" onClick={() => { const query = new URLSearchParams(location.search); query.delete("call_id"); navigate({ pathname: location.pathname, search: query.toString() ? `?${query}` : "" }, { replace: true }); }} className="rounded-lg p-2 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/15 dark:hover:text-red-300">×</button></div>
           <div className="mt-6 grid gap-x-8 gap-y-4 rounded-xl bg-gray-50 p-6 text-sm leading-6 dark:bg-white/5 sm:grid-cols-2"><p><b>Status:</b> {reminderCall.status}</p><p><b>Call type:</b> {reminderCall.callType}</p><p><b>Contact:</b> {reminderCall.contactName || "—"}</p><p><b>Task owner:</b> {reminderCall.owner || "—"}</p><p><b>Assigned to:</b> {reminderCall.assignedTo || "—"}</p><p><b>Duration:</b> {formatDuration(reminderCall.durationSeconds)}</p><p><b>Related to:</b> {reminderCall.account || "—"}</p><p><b>Reminder:</b> {reminderCall.reminder}</p><p><b>Purpose:</b> {reminderCall.purpose}</p><p><b>Follow-up:</b> {reminderCall.followUpAt ? formatDateTime(reminderCall.followUpAt) : "—"}</p><p className="sm:col-span-2"><b>Agenda:</b> {reminderCall.agenda || "—"}</p><p className="sm:col-span-2"><b>Description:</b> {reminderCall.description || "—"}</p>{reminderCall.voiceRecording && <p className="sm:col-span-2"><b>Recording:</b> <a href={reminderCall.voiceRecording} target="_blank" rel="noreferrer" className="text-brand-500 underline">Open recording</a></p>}</div>
           <div className="mt-8 flex justify-end"><button type="button" onClick={() => { const query = new URLSearchParams(location.search); query.delete("call_id"); navigate({ pathname: location.pathname, search: query.toString() ? `?${query}` : "" }, { replace: true }); }} className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm dark:border-gray-700">Close</button></div>
         </section>

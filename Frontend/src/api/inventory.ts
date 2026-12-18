@@ -1,0 +1,250 @@
+import { API_BASE, getAuthToken, request } from "@/api/client";
+
+export type ColumnType = "text" | "number" | "percent" | "yesno" | "date" | "status";
+export type InventoryColumn = { key: string; label: string; type: ColumnType };
+export type ColumnGroup = "products" | "rate" | "company" | "plans" | "years" | "vol" | "optional";
+export type ColumnValues = Record<string, string | number | boolean>;
+export type InventoryColumns = Partial<Record<ColumnGroup, InventoryColumn[]>>;
+export type DiscountRow = [number, number, ColumnValues?];
+
+export type Product = {
+  id: string;
+  name: string;
+  model: string;
+  category: string;
+  description: string;
+  q1: "Y" | "N";
+  q2: "Y" | "N";
+  skus: number;
+  formats: number;
+  active: boolean;
+  extra?: ColumnValues;
+};
+
+export type Template = {
+  code: string;
+  reference_code?: string;
+  name: string;
+  stage: string;
+  kind: "doc" | "email";
+  body: string;
+  subject: string;
+  version: number;
+  versioned: boolean;
+  fy: boolean;
+  internal: boolean;
+  builtin: boolean;
+  params: string[];
+  defaults: Record<string, string>;
+  history?: Template[];
+};
+
+export function findTemplateVersion(template: Template, version: number): Template | undefined {
+  if (template.version === version) return template;
+  const earlier = template.history?.find((item) => item.version === version && item.kind === template.kind);
+  return earlier ? {
+    ...earlier, code: template.code, reference_code: template.reference_code,
+    internal: template.internal || earlier.internal,
+  } : undefined;
+}
+
+export type Company = Record<string, string | boolean>;
+export type Rate = {
+  version: string;
+  date: string;
+  tiers: Record<"Simple" | "Standard" | "Complex", number>;
+  inclSku: number;
+  sku: number;
+  fmtPct: number;
+  expressPct: number;
+  expressOn?: boolean;
+  existingOn?: boolean;
+  existing: number;
+  change: number;
+  gst: number;
+  batch: number;
+  validity: number;
+  payDays: number;
+  renewCap: number;
+  extra?: ColumnValues;
+  plans: { name: string; max: number; onb: number; host: number; per: number; extra?: ColumnValues }[];
+  vol: DiscountRow[];
+  years: DiscountRow[];
+  optional: { k: string; name: string; rate: number; unit: string; extra?: ColumnValues }[];
+};
+
+export type Profile = {
+  version: number;
+  fields: Record<string, string>;
+  params: Record<string, string>;
+  products: Product[];
+  options: { plan: string; years: number; express: boolean; existing: number; optional: Record<string, number> };
+  steps: Record<string, { done?: boolean; na?: boolean; date?: string; note?: string }>;
+  batches: { delivered: number; approved: number };
+  outcome: string;
+};
+
+export type IssuedDocument = {
+  id: string;
+  code: string;
+  name: string;
+  reference: string;
+  revision: number;
+  template_version: number;
+  versioned: boolean;
+  can_attach: boolean;
+  status: string;
+  issued_at: string;
+  meta: Record<string, string | boolean>;
+};
+export type InventoryFile = { id: string; name: string; content_type: string; size: number; uploaded_at: string };
+
+export type Sender = "workspace" | "user" | "manual";
+export type Mail = {
+  id: string;
+  status: string;
+  summary_status: string;
+  sender: Sender;
+  template_code?: string | null;
+  from_address: string;
+  to_emails: string[];
+  cc_emails: string[];
+  bcc_emails?: string[];
+  subject: string;
+  attachment_ids: string[];
+  document_codes?: string[];
+  created_at: string;
+  scheduled_at: string | null;
+  completed_at: string | null;
+  error: string | null;
+};
+
+type Inventory = {
+  products: Product[];
+  columns?: InventoryColumns;
+  templates: Template[];
+  reserved_template_codes?: string[];
+  company: Company;
+  rate: Rate | null;
+  workspace_from: string | null;
+  user_from: string;
+  user_smtp_configured: boolean;
+  user_smtp_from: string | null;
+};
+
+export type InventoryRecord = {
+  stage: "contact" | "lead" | "customer";
+  defaults: Record<string, string>;
+  profile: Profile | null;
+  documents: IssuedDocument[];
+  files: InventoryFile[];
+  mails: Mail[];
+};
+
+const inventoryPath = (workspace: string) => `/inventory/${workspace}`;
+const recordPath = (workspace: string, record: string) => `${inventoryPath(workspace)}/records/${record}`;
+const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
+
+export const getInventory = (workspace: string, section?: "templates" | "products") =>
+  request<Inventory>(inventoryPath(workspace) + (section ? `?section=${section}` : ""), { cache: "no-cache" });
+export const saveProduct = (workspace: string, product: Product) =>
+  request<Product>(`${inventoryPath(workspace)}/products/${product.id}`, json("PUT", product));
+export const deleteProduct = (workspace: string, id: string) =>
+  request<boolean>(`${inventoryPath(workspace)}/products/${id}`, { method: "DELETE" });
+const templateUpdatesChannel = (workspace: string) =>
+  typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(`inventory-templates:${workspace}`);
+
+export function subscribeToTemplateUpdates(workspace: string, refresh: () => void) {
+  const channel = templateUpdatesChannel(workspace);
+  channel?.addEventListener("message", refresh);
+  return () => channel?.close();
+}
+
+function notifyTemplateUpdate(workspace: string) {
+  const channel = templateUpdatesChannel(workspace);
+  channel?.postMessage("updated");
+  channel?.close();
+}
+
+export const saveTemplate = async (workspace: string, template: Template) => {
+  const { code, name, stage, kind, body, subject, version, versioned, fy, internal, params, defaults } = template;
+  const saved = await request<Template>(`${inventoryPath(workspace)}/templates/${code}`,
+    json("PUT", { code, name, stage, kind, body, subject, versioned, fy, internal, params, defaults, expected_version: version }));
+  notifyTemplateUpdate(workspace);
+  return saved;
+};
+export const deleteTemplate = async (workspace: string, code: string) => {
+  const deleted = await request<boolean>(`${inventoryPath(workspace)}/templates/${code}`, { method: "DELETE" });
+  if (deleted) notifyTemplateUpdate(workspace);
+  return deleted;
+};
+export const saveInventorySettings = (workspace: string, company: Company, rate: Rate) =>
+  request<{ company: Company; rate: Rate }>(`${inventoryPath(workspace)}/settings`, json("PUT", { company, rate }));
+export const getInventoryRecord = (workspace: string, record: string) =>
+  request<InventoryRecord>(recordPath(workspace, record));
+export const uploadInventoryFile = (workspace: string, record: string, file: File) => {
+  const form = new FormData(); form.append("file", file);
+  return request<InventoryFile>(`${recordPath(workspace, record)}/files`, { method: "POST", body: form });
+};
+export const deleteInventoryFile = (workspace: string, record: string, file: string) =>
+  request<boolean>(`${recordPath(workspace, record)}/files/${file}`, { method: "DELETE" });
+export const downloadInventoryFile = async (workspace: string, record: string, file: InventoryFile) => {
+  const token = getAuthToken();
+  const response = await fetch(`${API_BASE}${recordPath(workspace, record)}/files/${file.id}`, {
+    credentials: "include", headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  });
+  if (!response.ok) throw new Error("Unable to download this file.");
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a"); link.href = url; link.download = file.name; link.click(); URL.revokeObjectURL(url);
+};
+export const saveInventoryProfile = (workspace: string, record: string, profile: Profile) =>
+  request<Profile>(`${recordPath(workspace, record)}/profile`, json("PUT", profile));
+export const issueDocument = (workspace: string, record: string, id: string, template: Template,
+  html: string, meta: Record<string, string>, new_reference: boolean) =>
+  request<IssuedDocument>(`${recordPath(workspace, record)}/documents`, json("POST", {
+    id, code: template.code, name: template.name, template_version: template.version,
+    versioned: template.versioned, fy: template.fy, new_reference, html, meta,
+  }));
+export const getDocument = (workspace: string, record: string, id: string) =>
+  request<{ html: string }>(`${recordPath(workspace, record)}/documents/${id}`);
+export const getInventoryDocumentPdf = async (workspace: string, record: string, id: string, signal?: AbortSignal) => {
+  const token = getAuthToken();
+  const response = await fetch(`${API_BASE}${recordPath(workspace, record)}/documents/${id}/pdf`, {
+    credentials: "include", headers: token ? { Authorization: `Bearer ${token}` } : undefined, signal,
+  });
+  if (!response.ok) throw new Error("Unable to load the PDF.");
+  return response.blob();
+};
+export const setDocumentStatus = (workspace: string, record: string, id: string, status: string) =>
+  request<IssuedDocument>(`${recordPath(workspace, record)}/documents/${id}`, json("PATCH", { status }));
+export const getInventoryMail = (workspace: string, record: string, id: string) =>
+  request<Mail & { html: string }>(`${recordPath(workspace, record)}/mail/${id}`);
+export type InventoryMailInput = {
+  id: string;
+  mode: "send" | "schedule" | "draft";
+  sender: Sender;
+  template_code?: string | null;
+  manual_from: string | null;
+  to_emails: string[];
+  cc_emails: string[];
+  bcc_emails?: string[];
+  subject: string;
+  html: string;
+  attachment_ids: string[];
+  document_codes?: string[];
+  scheduled_at: string | null;
+};
+export const saveInventoryMail = (workspace: string, record: string, payload: InventoryMailInput) =>
+  request<Mail>(`${recordPath(workspace, record)}/mail`, json("POST", payload));
+
+export type InventoryBatchMessage = {
+  record_id: string;
+  mail: InventoryMailInput;
+  issue_documents: { id: string; code: string; name: string; template_version: number; html: string; meta: Record<string, string> }[];
+};
+export const saveInventoryBatch = (workspace: string, messages: InventoryBatchMessage[]) =>
+  request<Mail[]>(`${inventoryPath(workspace)}/mail/batch`, json("POST", { messages }));
+
+
+export const saveInventoryColumns = (workspace: string, group: ColumnGroup, columns: InventoryColumn[]) =>
+  request<InventoryColumn[]>(`${inventoryPath(workspace)}/columns/${group}`, json("PUT", { columns }));

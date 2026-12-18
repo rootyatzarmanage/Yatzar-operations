@@ -27,7 +27,7 @@ export default defineConfig({
     }),
   ],
   build: {
-    rolldownOptions: {
+    rollupOptions: {
       onwarn(warning, warn) {
         // Skip eval warnings from react-jvectormap
         if (

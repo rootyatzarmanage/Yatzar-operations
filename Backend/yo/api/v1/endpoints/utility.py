@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
 from yo.core.auth.dependencies import CurrentUser
 from yo.core.database.dependencies import DatabaseSession
@@ -37,10 +37,43 @@ async def get_utility_data(session: DatabaseSession, current_user: CurrentUser):
 
 @router.put("/utility/data", response_model=SuccessResponse[UtilityDataResponse])
 async def save_utility_data(payload: UtilityDataRequest, session: DatabaseSession, current_user: CurrentUser):
-    await session.execute(delete(UserStickyNote).where(UserStickyNote.user_id == current_user.id))
-    await session.execute(delete(UserCustomReminder).where(UserCustomReminder.user_id == current_user.id))
-    session.add_all([UserStickyNote(user_id=current_user.id, **item.model_dump()) for item in payload.notes])
-    session.add_all([UserCustomReminder(user_id=current_user.id, **item.model_dump()) for item in payload.reminders])
+    existing_notes = {
+        item.id: item for item in await session.scalars(
+            select(UserStickyNote).where(UserStickyNote.user_id == current_user.id).with_for_update()
+        )
+    }
+    submitted_note_ids = {item.id for item in payload.notes}
+    for note_id, note in existing_notes.items():
+        if note_id not in submitted_note_ids:
+            await session.delete(note)
+    for item in payload.notes:
+        note = existing_notes.get(item.id)
+        if note is None:
+            session.add(UserStickyNote(id=item.id, user_id=current_user.id, title=item.title, content=item.content))
+        else:
+            note.title = item.title
+            note.content = item.content
+
+    existing_reminders = {
+        item.id: item for item in await session.scalars(
+            select(UserCustomReminder).where(UserCustomReminder.user_id == current_user.id).with_for_update()
+        )
+    }
+    submitted_reminder_ids = {item.id for item in payload.reminders}
+    for reminder_id, reminder in existing_reminders.items():
+        if reminder_id not in submitted_reminder_ids:
+            await session.delete(reminder)
+    for item in payload.reminders:
+        reminder = existing_reminders.get(item.id)
+        if reminder is None:
+            session.add(UserCustomReminder(
+                id=item.id, user_id=current_user.id, title=item.title,
+                due_at=item.due_at, completed=item.completed,
+            ))
+        else:
+            reminder.title = item.title
+            reminder.due_at = item.due_at
+            reminder.completed = item.completed
     await session.flush()
     return SuccessResponse(data=UtilityDataResponse(notes=payload.notes, reminders=payload.reminders))
 

@@ -21,7 +21,7 @@ def smtp_configured() -> bool:
     return bool(settings.MAIL_HOST and settings.MAIL_FROM_ADDRESS)
 
 
-def _env_config() -> dict:
+def default_smtp_config() -> dict:
     return {
         "mailer": settings.MAIL_MAILER, "host": settings.MAIL_HOST, "port": settings.MAIL_PORT,
         "username": settings.MAIL_USERNAME, "password": settings.MAIL_PASSWORD,
@@ -31,8 +31,9 @@ def _env_config() -> dict:
 
 
 def _send(to: str, subject: str, html_body: str, reply_to: str | None, message_id: str | None,
-          calendar=None, smtp_config: dict | None = None, cc: list[str] | None = None):
-    cfg = smtp_config or _env_config()
+          calendar=None, smtp_config: dict | None = None, cc: list[str] | None = None,
+          attachments: list[tuple[str, str, str, bytes]] | None = None, bcc: list[str] | None = None):
+    cfg = smtp_config or default_smtp_config()
     if (cfg["mailer"] or "").lower() != "smtp" or not (cfg["host"] and cfg["from_address"]):
         raise RuntimeError("Configure mailer=smtp, host and from address.")
     encryption = (cfg["encryption"] or "").lower()
@@ -43,9 +44,10 @@ def _send(to: str, subject: str, html_body: str, reply_to: str | None, message_i
     message["From"] = formataddr((cfg["from_name"], cfg["from_address"]))
     to_addresses = [address.strip() for _, address in getaddresses([to]) if address.strip()]
     cc_addresses = [address.strip() for _, address in getaddresses(cc or []) if address.strip()]
+    bcc_addresses = [address.strip() for _, address in getaddresses(bcc or []) if address.strip()]
     # A single SMTP message with all recipients avoids sending a duplicate copy
     # to each Cc recipient when a campaign has multiple To recipients.
-    all_addresses = list(dict.fromkeys(address.lower() for address in (*to_addresses, *cc_addresses)))
+    all_addresses = list(dict.fromkeys(address.lower() for address in (*to_addresses, *cc_addresses, *bcc_addresses)))
     if not to_addresses or not all_addresses:
         raise ValueError("At least one valid email recipient is required.")
     message["To"] = ", ".join(to_addresses)
@@ -60,6 +62,8 @@ def _send(to: str, subject: str, html_body: str, reply_to: str | None, message_i
         method, ics = calendar
         message.add_alternative(ics, subtype="calendar", params={"method": method})
         message.add_attachment(ics.encode(), maintype="application", subtype="ics", filename="invite.ics")
+    for filename, maintype, subtype, content in attachments or []:
+        message.add_attachment(content, maintype=maintype, subtype=subtype, filename=filename)
     context = ssl.create_default_context()
     implicit_tls = encryption in {"ssl", "smtps"}
     smtp_class = smtplib.SMTP_SSL if implicit_tls else smtplib.SMTP
@@ -71,14 +75,15 @@ def _send(to: str, subject: str, html_body: str, reply_to: str | None, message_i
             smtp.starttls(context=context)
         if cfg["username"]:
             smtp.login(cfg["username"], cfg["password"])
-        smtp.send_message(message, from_addr=cfg["from_address"], to_addrs=all_addresses)
+        return smtp.send_message(message, from_addr=cfg.get("envelope_from") or cfg["from_address"], to_addrs=all_addresses)
 
 
 async def send_email(to: str, subject: str, html_body: str, *, reply_to: str | None = None,
                      message_id: str | None = None, calendar=None,
-                     smtp_config: dict | None = None, cc: list[str] | None = None) -> None:
+                     smtp_config: dict | None = None, cc: list[str] | None = None,
+                     attachments: list[tuple[str, str, str, bytes]] | None = None, bcc: list[str] | None = None) -> dict:
     try:
-        await run_in_threadpool(_send, to, subject, html_body, reply_to, message_id, calendar, smtp_config, cc)
+        return await run_in_threadpool(_send, to, subject, html_body, reply_to, message_id, calendar, smtp_config, cc, attachments, bcc)
     except Exception:
         logger.exception("SMTP delivery failed")
         raise AppException("SMTP delivery failed. Check mail configuration and backend logs.", 502) from None

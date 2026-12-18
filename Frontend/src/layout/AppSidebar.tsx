@@ -13,7 +13,7 @@ import {
 } from "../icons";
 import { CalendarDays, Volume1, Calendar1, Tag, Bell, Activity, ChartNoAxesColumn, Clock } from 'lucide-react'
 import { ChevronLeft, MessageSquare, User, UsersRound, UserRoundPlus, UserRoundCheck, Trash2, ClipboardList, CalendarClock, Phone, Megaphone, Mail, Image, } from "lucide-react"
-import { Settings2 } from "lucide-react"
+import { Package, Settings2 } from "lucide-react"
 import { cn } from "../utils";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { listNotifications, NOTIFICATIONS_UPDATED_EVENT } from "@/api/notifications";
@@ -43,6 +43,7 @@ function permissionMenuForPath(path: string): string | null {
     "/others": "Teams",
     "/app-permission": "App Permission",
     "/workspace": "Workspace",
+    "/activity-logs": "Activity Logs",
     "/contacts": "Contacts",
     "/tags": "Tags",
     "/leads": "Leads",
@@ -52,6 +53,8 @@ function permissionMenuForPath(path: string): string | null {
     "/calendar": "Meetings",
     "/calls": "Calls",
     "/campaigns": "Campaigns",
+    "/inventory/products": "Products",
+    "/inventory/templates": "Templates",
     "/email-marketing": "Email Marketing",
     "/email-marketing/images": "Email Marketing",
     "/event-webinar": "Event Webinar",
@@ -143,6 +146,14 @@ const workspaceNavItems: NavItem[] = [
     ],
   },
   {
+    icon: <Package size={24} />,
+    name: "Inventory",
+    subItems: [
+      { name: "Templates", path: "/inventory/templates" },
+      { name: "Products", path: "/inventory/products" },
+    ],
+  },
+  {
     icon: <Volume1 size={24} />,
     name: "Marketing",
     subItems: [
@@ -227,7 +238,6 @@ const AppSidebar: React.FC = () => {
         ) return false;
         if (!activeWorkspace && item.path === "/control-panel" && user?.role !== "Super Admin") return false;
         if (!activeWorkspace && item.path === "/announcements" && user?.role !== "Super Admin") return false;
-        if (!activeWorkspace && item.path === "/activity-logs" && user?.role !== "Super Admin") return false;
         return item.subItems
           ? item.subItems.length > 0
           : !item.path || canViewPath(user, item.path);
@@ -546,7 +556,7 @@ const AppSidebar: React.FC = () => {
         {isMobileOpen && (
           <button
             onClick={() => setIsMobileOpen(false)}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 xl:hidden dark:text-gray-400 dark:hover:bg-gray-800"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 xl:hidden dark:text-gray-400 dark:hover:bg-red-500/15 dark:hover:text-red-300"
             aria-label="Close Sidebar"
           >
             <svg

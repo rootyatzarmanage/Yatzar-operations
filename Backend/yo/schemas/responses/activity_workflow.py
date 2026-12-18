@@ -64,6 +64,7 @@ class ActivityNotificationRecipientsResponse(BaseModel):
     calls: ActivityRecipientListsResponse
     meetings: ActivityRecipientListsResponse
     tasks: ActivityRecipientListsResponse
+    inventory: ActivityRecipientListsResponse | None = None
 
 
 class CalendarOverviewItem(BaseModel):

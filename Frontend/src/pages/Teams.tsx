@@ -27,20 +27,25 @@ import {
   type EmployeeDraft,
 } from "@/api/employeeDrafts";
 import { FieldControl } from "@/components/teams/EmployeeFormControls";
-import {
-  employeeFieldGroups as fieldGroups,
-  getEmployeeFileUrl,
-  teamInputClass as inputClass,
-  type TeamFormValues,
-} from "@/components/teams/employeeFormConfig";
-import { EditIcon, TrashIcon } from "@/icons";
+import { EditIcon, TrashIcon, UsersIcon, ContactsIcon, GridIcon, WorkspaceIcon, ShieldIcon } from "@/icons";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { ApiValidationError } from "@/api/client";
-import { Eye, Filter } from "lucide-react";
+import { getStorageFileUrl } from "@/api/storage";
+import { Eye, Filter, Mail as MailIcon } from "lucide-react";
 
+type Field = {
+  name: string;
+  label: string;
+  type?: string;
+  required?: boolean;
+  options?: string[];
+  description?: string;
+  placeholder?: string;
+  searchable?: boolean;
+};
 type Team = {
   id: string;
   code: string;
@@ -51,6 +56,323 @@ type Team = {
   status: string;
   email: string;
 };
+type TeamFormValues = Record<string, string>;
+
+function getEmployeeFileUrl(path: string) {
+  return getStorageFileUrl(path);
+}
+
+const fieldGroups: {
+  label: string;
+  icon: React.FC<React.SVGProps<SVGSVGElement>>;
+  fields: Field[];
+}[] = [
+  {
+    label: "Identity & Registration",
+    icon: UsersIcon,
+    fields: [
+      {
+        name: "employee_code",
+        label: "Employee code",
+        required: true,
+        description: "Auto-generated unique code",
+      },
+      {
+        name: "employee_name",
+        label: "Employee name",
+        required: true,
+      },
+      {
+        name: "display_name",
+        label: "Display name",
+      },
+      {
+        name: "employee_type",
+        label: "Employee type",
+        required: true,
+        options: ["Full-time", "Part-time", "Contract", "Intern"],
+        searchable: false,
+      },
+      {
+        name: "date_of_birth",
+        label: "Date of birth",
+        type: "date",
+        required: true,
+      },
+      {
+        name: "gender",
+        label: "Gender",
+        type: "radio",
+        required: true,
+        options: ["Male", "Female", "Other"],
+      },
+      {
+        name: "blood_group",
+        label: "Blood group",
+        options: ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"],
+        searchable: false,
+      },
+      {
+        name: "marital_status",
+        label: "Marital status",
+        options: ["Unmarried", "Single", "Married", "Divorced", "Widowed"],
+        searchable: false,
+      },
+      {
+        name: "photo",
+        label: "Profile",
+        type: "file",
+        description: "Upload a profile photo in any file format.",
+      },
+    ],
+  },
+  {
+    label: "Contact Details",
+    icon: ContactsIcon,
+    fields: [
+      {
+        name: "mobile_number",
+        label: "Mobile number",
+        type: "number",
+        required: true,
+        description: "Primary contact number",
+      },
+      {
+        name: "alternate_phone",
+        label: "Alternate phone",
+        type: "number",
+      },
+      {
+        name: "email",
+        label: "Email",
+        type: "email",
+        required: true,
+        description: "Personal email, validated format",
+      },
+      {
+        name: "emergency_contact_name",
+        label: "Emergency contact name",
+      },
+      {
+        name: "emergency_contact_number",
+        label: "Emergency contact number",
+        type: "number",
+      },
+    ],
+  },
+  {
+    label: "Address",
+    icon: GridIcon,
+    fields: [
+      {
+        name: "address_line1",
+        label: "Address line 1",
+        required: true,
+      },
+      { name: "address_line2", label: "Address line 2" },
+      { name: "country", label: "Country", required: true, options: [] },
+      {
+        name: "state",
+        label: "State",
+        required: true,
+        options: [],
+      },
+      {
+        name: "district",
+        label: "District",
+        required: true,
+        options: [],
+      },
+      {
+        name: "pincode",
+        label: "Pincode",
+        type: "number",
+        required: true,
+      },
+      {
+        name: "permanent_address",
+        label: "Permanent address",
+        type: "conditional-address",
+      },
+    ],
+  },
+  {
+    label: "Employment Details",
+    icon: WorkspaceIcon,
+    fields: [
+      {
+        name: "date_of_joining",
+        label: "Date of joining",
+        type: "date",
+        required: true,
+      },
+      {
+        name: "department",
+        label: "Department",
+        required: true,
+        options: [],
+        searchable: false,
+      },
+      {
+        name: "designation",
+        label: "Designation",
+        required: true,
+      },
+      {
+        name: "reporting_manager",
+        label: "Reporting manager",
+        options: [],
+        searchable: false,
+      },
+      {
+        name: "work_location",
+        label: "Work location",
+        required: true,
+        options: ["Coimbatore"],
+        searchable: false,
+      },
+      {
+        name: "employment_status",
+        label: "Employment status",
+        required: true,
+        options: ["Active", "Inactive"],
+        searchable: false,
+      },
+    ],
+  },
+  {
+    label: "Statutory / Compliance",
+    icon: ShieldIcon,
+    fields: [
+      {
+        name: "aadhar_number",
+        label: "Aadhar number",
+        required: false,
+      },
+      {
+        name: "pan_number",
+        label: "PAN number",
+        required: false,
+      },
+      {
+        name: "uan_number",
+        label: "UAN number",
+      },
+      { name: "bank_name", label: "Bank name" },
+      {
+        name: "account_number",
+        label: "Account number",
+      },
+      { name: "ifsc_code", label: "IFSC code" },
+    ],
+  },
+  {
+    label: "Mails",
+    icon: MailIcon,
+    fields: [
+      { name: "smtp_mailer", label: "Mailer", options: ["smtp"], searchable: false },
+      { name: "smtp_host", label: "Host" },
+      { name: "smtp_port", label: "Port", type: "number" },
+      { name: "smtp_username", label: "Username" },
+      { name: "smtp_password", label: "Password", type: "password-toggle", placeholder: "SMTP password", description: "Password is encrypted and never shown after saving. Leave blank to keep the current password." },
+      { name: "smtp_encryption", label: "Encryption", options: ["TLS", "SSL", "none"], searchable: false },
+      { name: "smtp_from_address", label: "From Address", type: "email" },
+      { name: "smtp_from_name", label: "From Name" },
+      { name: "smtp_status", label: "Status", options: ["Enabled", "Disabled"], searchable: false },
+    ],
+  },
+  {
+    label: "Documents / Other",
+    icon: GridIcon,
+    fields: [
+      {
+        name: "resume_file",
+        label: "Resume file",
+        type: "file",
+        description: "Upload a resume in any file format.",
+      },
+      {
+        name: "id_proof_file",
+        label: "ID proof file",
+        type: "file",
+        description: "Upload an ID proof in any file format.",
+      },
+      {
+        name: "offer_letter_file",
+        label: "Offer letter",
+        type: "file",
+        description: "Upload an offer letter in any file format.",
+      },
+      {
+        name: "experience",
+        label: "Experience",
+      },
+      {
+        name: "skills",
+        label: "Skills",
+      },
+      {
+        name: "qualifications",
+        label: "Qualifications",
+      },
+      {
+        name: "remarks",
+        label: "Remarks",
+        type: "textarea",
+      },
+    ],
+  },
+  {
+    label: "Login & Access",
+    icon: ShieldIcon,
+    fields: [
+      {
+        name: "login_email",
+        label: "Login email",
+        type: "email",
+        required: true,
+      },
+      {
+        name: "username",
+        label: "Username",
+        required: true,
+      },
+      {
+        name: "password",
+        label: "Password",
+        type: "password-toggle",
+        required: true,
+      },
+      {
+        name: "role",
+        label: "Role",
+        required: true,
+        options: [
+          "Super Admin",
+          "Admin",
+          "Manager",
+          "Team Leader",
+          "Accountant",
+          "Employee",
+          "Viewer",
+        ],
+        searchable: false,
+      },
+      {
+        name: "workspace_ids",
+        label: "Workspace",
+        searchable: false,
+        type: "multi-select",
+      },
+      {
+        name: "is_active",
+        label: "Active account",
+        type: "checkbox",
+        required: true,
+      },
+    ],
+  },
+];
 
 function employeeToFormValues(employee: EmployeeRecord): TeamFormValues {
   const values = Object.fromEntries(
@@ -58,16 +380,25 @@ function employeeToFormValues(employee: EmployeeRecord): TeamFormValues {
       .flatMap((group) => group.fields)
       .map((field) => [field.name, String(employee[field.name] ?? "")]),
   );
+  values.smtp_mailer ||= "smtp";
+  values.smtp_port ||= "587";
+  values.smtp_encryption ||= "TLS";
+  values.smtp_status ||= "Disabled";
   const workspaceIds = getEmployeeWorkspaceIds(String(employee.login_email ?? ""));
   if (workspaceIds) values.workspace_ids = workspaceIds.join(",");
   return values;
 }
+
+const inputClass =
+  "h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-transparent px-3 text-base text-gray-800 shadow-theme-xs outline-none transition focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 sm:text-sm dark:border-gray-800 dark:bg-gray-dark dark:text-white/90 dark:focus:border-brand-800";
 
 export default function Teams() {
   const location = useLocation();
   const navigate = useNavigate();
   const { t } = useTranslation();
   const { user } = useAuth();
+  const canManageMail = user?.role === "Super Admin" || user?.role === "Admin";
+  const visibleFieldGroups = canManageMail ? fieldGroups : fieldGroups.filter((group) => group.label !== "Mails");
   const canView = hasPermission(user, "Teams", "view");
   const canCreate = hasPermission(user, "Teams", "create");
   const canUpdate = hasPermission(user, "Teams", "update");
@@ -443,7 +774,7 @@ export default function Teams() {
     if (saveLock.current) return;
     if (editingCode ? !canUpdate : !canCreate) return;
     const requiredErrors: Record<string, string> = {};
-    fieldGroups.forEach((group) => {
+    visibleFieldGroups.forEach((group) => {
       group.fields.forEach((field) => {
         if (!field.required || field.name === "employee_code") return;
         if (editingCode && field.name === "password") return;
@@ -471,7 +802,7 @@ export default function Teams() {
       });
     });
     setValidationErrors(requiredErrors);
-    const firstInvalidTab = fieldGroups.findIndex((group) =>
+    const firstInvalidTab = visibleFieldGroups.findIndex((group) =>
       group.fields.some((field) => requiredErrors[field.name]),
     );
     if (firstInvalidTab >= 0) {
@@ -486,7 +817,7 @@ export default function Teams() {
     saveLock.current = true;
     setIsSaving(true);
     try {
-      const allowedFields = new Set(fieldGroups.flatMap((group) => group.fields.map((field) => field.name)).filter((name) => name !== "employee_code" && name !== "permanent_address"));
+      const allowedFields = new Set(visibleFieldGroups.flatMap((group) => group.fields.map((field) => field.name)).filter((name) => name !== "employee_code" && name !== "permanent_address"));
       const payload: Record<string, unknown> = {
         ...Object.fromEntries(Object.entries(formValues).filter(([name]) => allowedFields.has(name))),
         is_active: formValues.is_active === "true",
@@ -552,9 +883,9 @@ export default function Teams() {
         const fields: Record<string, string> = {};
         const tabs = new Set<number>();
         for (const [name, message] of Object.entries(error.fields)) {
-          if (fieldGroups.some((group) => group.fields.some((field) => field.name === name))) {
+          if (visibleFieldGroups.some((group) => group.fields.some((field) => field.name === name))) {
             fields[name] = message;
-            tabs.add(fieldGroups.findIndex((group) => group.fields.some((field) => field.name === name)));
+            tabs.add(visibleFieldGroups.findIndex((group) => group.fields.some((field) => field.name === name)));
           } else {
             setApiError(`The server rejected “${name}”. Please check the form value and try again.`);
           }
@@ -583,9 +914,10 @@ export default function Teams() {
     saveLock.current = true;
     setIsSaving(true);
     try {
-      // Keep the password and the preview employee code out of the draft
+      // Keep secrets and the preview employee code out of the draft
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { employee_code, password, ...safeValues } = formValues;
+      const { employee_code, password, smtp_password, ...safeValues } = formValues;
+      if (!canManageMail) fieldGroups.find((group) => group.label === "Mails")?.fields.forEach((field) => { delete safeValues[field.name]; });
       Object.keys(selectedFiles).forEach((name) => delete safeValues[name]);
       const savedDraft = await saveEmployeeDraft(safeValues, draftId ?? undefined);
       setDraftId(savedDraft.id);
@@ -616,6 +948,10 @@ export default function Teams() {
     setEditingCode(null);
     setDraftId(draft.id);
     setFormValues({
+      smtp_mailer: "smtp",
+      smtp_port: "587",
+      smtp_encryption: "TLS",
+      smtp_status: "Disabled",
       ...draft.data,
       employee_code: nextEmployeeCode(),
     });
@@ -718,7 +1054,7 @@ export default function Teams() {
               onClick={() => {
                 setEditingCode(null);
                 setDraftId(null);
-                setFormValues({ employee_code: nextEmployeeCode() });
+                setFormValues({ smtp_mailer: "smtp", smtp_port: "587", smtp_encryption: "TLS", smtp_status: "Disabled", employee_code: nextEmployeeCode() });
                 setIsDifferentAddress(false);
                 setValidationErrors({});
                 setSuccessMessage("");
@@ -1149,7 +1485,7 @@ export default function Teams() {
           </div>
           <div className="max-w-full overflow-x-auto border-b border-gray-200 px-4 sm:px-5 dark:border-gray-800" role="tablist" aria-label="Employee form sections">
             <div className="flex min-w-max gap-6">
-              {fieldGroups.map((group, index) => {
+              {visibleFieldGroups.map((group, index) => {
                 const Icon = group.icon;
                 return (
                   <button
@@ -1174,7 +1510,7 @@ export default function Teams() {
                   Current address
                 </h4>
               )}
-              {fieldGroups[activeTab].fields.map((field) => (
+              {visibleFieldGroups[activeTab].fields.map((field) => (
                 <div
                   key={field.name}
                   className={
@@ -1265,13 +1601,13 @@ export default function Teams() {
                 </div>
               ))}
             </div>
-            {activeTab < fieldGroups.length - 1 && (
+            {activeTab < visibleFieldGroups.length - 1 && (
               <div className="mt-6 flex justify-end">
                 <button
                   type="button"
                   onClick={() =>
                     setActiveTab((current) =>
-                      Math.min(fieldGroups.length - 1, current + 1),
+                      Math.min(visibleFieldGroups.length - 1, current + 1),
                     )
                   }
                   className="h-10 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600"
@@ -1288,11 +1624,11 @@ export default function Teams() {
           <section role="dialog" aria-modal="true" aria-labelledby="employee-preview-title" className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-gray-200 bg-white shadow-theme-xl dark:border-gray-800 dark:bg-gray-dark">
             <header className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-gray-200 bg-white px-6 py-5 dark:border-gray-800 dark:bg-gray-dark">
               <div><h2 id="employee-preview-title" className="text-lg font-semibold text-gray-900 dark:text-white">{isLoadingPreview ? "Loading employee…" : previewEmployee?.employee_name || "Employee details"}</h2>{previewEmployee?.employee_code && <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{previewEmployee.employee_code}</p>}</div>
-              <button type="button" onClick={() => { setPreviewEmployee(null); clearEmployeeActionUrl(); }} disabled={isLoadingPreview} aria-label="Close employee preview" className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-white/10">×</button>
+              <button type="button" onClick={() => { setPreviewEmployee(null); clearEmployeeActionUrl(); }} disabled={isLoadingPreview} aria-label="Close employee preview" className="rounded-lg p-2 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-50 dark:hover:bg-red-500/15 dark:hover:text-red-300">×</button>
             </header>
             {previewEmployee && <div className="space-y-6 p-6">
               {typeof previewEmployee.photo === "string" && previewEmployee.photo && <img src={getEmployeeFileUrl(previewEmployee.photo)} alt={`${previewEmployee.employee_name || "Employee"} profile`} className="size-24 rounded-xl border border-gray-200 object-cover dark:border-gray-700" />}
-              {fieldGroups.map((group) => <section key={group.label}><h3 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">{group.label}</h3><div className="grid gap-3 sm:grid-cols-2">{group.fields.filter((field) => field.type !== "password-toggle" && field.type !== "file").map((field) => { const rawValue = (previewEmployee as unknown as Record<string, unknown>)[field.name]; const value = typeof rawValue === "boolean" ? (rawValue ? "Yes" : "No") : typeof rawValue === "string" || typeof rawValue === "number" ? String(rawValue) : "—"; return <div key={field.name}><span className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">{field.label}</span><div className="min-h-10 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:border-gray-700 dark:bg-white/[0.02] dark:text-gray-200">{value || "—"}</div></div>; })}</div></section>)}
+              {visibleFieldGroups.map((group) => <section key={group.label}><h3 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">{group.label}</h3><div className="grid gap-3 sm:grid-cols-2">{group.fields.filter((field) => field.type !== "password-toggle" && field.type !== "file").map((field) => { const rawValue = (previewEmployee as unknown as Record<string, unknown>)[field.name]; const value = typeof rawValue === "boolean" ? (rawValue ? "Yes" : "No") : typeof rawValue === "string" || typeof rawValue === "number" ? String(rawValue) : "—"; return <div key={field.name}><span className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">{field.label}</span><div className="min-h-10 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:border-gray-700 dark:bg-white/[0.02] dark:text-gray-200">{value || "—"}</div></div>; })}</div></section>)}
               <div className="flex justify-end"><button type="button" onClick={() => { setPreviewEmployee(null); clearEmployeeActionUrl(); }} className="h-10 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5">Close</button></div>
             </div>}
           </section>

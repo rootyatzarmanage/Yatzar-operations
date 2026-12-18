@@ -1,3 +1,4 @@
+import InventoryBulkMail from "@/components/inventory/InventoryBulkMail";
 import type { RecordValues, StoredRecord } from "@/storage/localStore";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
@@ -22,6 +23,7 @@ import { getEmailMarketingRecipients } from "@/api/emailMarketing";
 import { listCampaigns } from "@/api/campaigns";
 import AddressMapPicker from "@/components/records/AddressMapPicker";
 import { formatContactTimelineEvent, getContactTimeline } from "@/api/contacts";
+import { mailRecipientIds, mailRecipientSearch } from "@/utils/inventoryMailUrl";
 
 export type FieldDef = {
   key: string;
@@ -186,7 +188,8 @@ export default function RecordPage<T extends StoredRecord>({
   const canCreate = hasPermission(user, permissionMenu, "create");
   const canUpdate = hasPermission(user, permissionMenu, "update");
   const canDelete = hasPermission(user, permissionMenu, "delete");
-  const canSelectRows = canDelete || (canUpdate && Boolean(onBulkTag));
+  const canSendInventoryMail = Boolean(currentWorkspace && recordRoutes && canUpdate && hasPermission(user, "Inventory") && hasPermission(user, "Inventory", "create"));
+  const canSelectRows = canDelete || canSendInventoryMail || (canUpdate && Boolean(onBulkTag));
   const allFields = useMemo(
     () => sections.flatMap((section) => section.fields),
     [sections],
@@ -204,7 +207,7 @@ export default function RecordPage<T extends StoredRecord>({
 
   const [records, setRecords] = useState<T[]>([]);
   const [pageError, setPageError] = useState("");
-  const [, setLoading] = useState(true);
+  const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -222,11 +225,20 @@ export default function RecordPage<T extends StoredRecord>({
   const [moveTarget, setMoveTarget] = useState<{ record: T; move: RecordMove<T> } | null>(null);
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<"filter" | null>(null);
+  const filterPanelRef = useRef<HTMLDivElement | null>(null);
   const [filterValues, setFilterValues] = useState<Record<number, string>>({});
   const [sortState, setSortState] = useState<{ i: number; dir: "asc" | "desc" } | null>(null);
   const [displayMode, setDisplayMode] = useState<"list" | "chart" | "map">("list");
   const [relatedItems, setRelatedItems] = useState<{ title: string; items: { title: string; detail?: string }[] }[]>([]);
   const [timelineItems, setTimelineItems] = useState<{ title: string; detail?: string; date?: string }[]>([]);
+  useEffect(() => {
+    if (panel !== "filter") return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !filterPanelRef.current?.contains(event.target)) setPanel(null);
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
+  }, [panel]);
   const columnOptions = useMemo(() => columns.map((column) => ({ id: column.header, label: column.header })), [columns]);
   const columnStorageKey = `yatzar:visible-columns:${permissionMenu.toLowerCase()}:${currentWorkspace?.id ?? "all"}`;
   const { visibleColumns, saveVisibleColumns } = usePersistentVisibleColumns(columnStorageKey, columnOptions);
@@ -632,8 +644,7 @@ export default function RecordPage<T extends StoredRecord>({
   };
 
   const setField = (key: string, value: string | boolean) => {
-    const mailingKeysList = [mailingKeys.building, mailingKeys.street, mailingKeys.city, mailingKeys.state, mailingKeys.country, mailingKeys.postalCode];
-    setValues((current) => ({ ...current, [key]: value, ...(mailingKeysList.includes(key) ? { ...(mailingKeys.latitude ? { [mailingKeys.latitude]: "" } : {}), ...(mailingKeys.longitude ? { [mailingKeys.longitude]: "" } : {}) } : {}) }));
+    setValues((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: undefined }));
   };
 
@@ -877,7 +888,17 @@ export default function RecordPage<T extends StoredRecord>({
     if (canCreate) openAdd();
   }, [embed, canCreate]);
 
-  return (
+  const mailIds = mailRecipientIds(location.search);
+  const closeMail = () => navigate({ pathname: location.pathname, search: mailRecipientSearch(location.search, []) }, { replace: true });
+  if (mailIds.length && canSendInventoryMail && currentWorkspace && loading) return <p className="p-6 text-sm text-gray-500" role="status">Loading recipients…</p>;
+  if (mailIds.length && canSendInventoryMail && currentWorkspace && mailIds.some((id) => !records.some((record) => record.id === id))) return <div className="space-y-3 p-6"><p role="alert">One or more selected records could not be loaded.</p><button type="button" className={toolBtn} onClick={closeMail}>Back to records</button></div>;
+  return mailIds.length && canSendInventoryMail && currentWorkspace ? <InventoryBulkMail workspace={currentWorkspace.id}
+    targets={records.map((record) => ({
+      id: record.id, name: recordName(record), email: String(record.email ?? ""), module: plural.toLowerCase(), fields: record as unknown as Record<string, unknown>,
+    }))} initialSelectedIds={mailIds} tagOptions={bulkTagOptions}
+    onClose={closeMail} onSaved={(message) => {
+      closeMail(); setSelectedIds([]); setNotice(message);
+    }} /> : (
     <>
       {!embed && <PageMeta title={`${pageTitle} | Yatzar Operations`} description={`Yatzar Operations ${plural}`} />}
       {!embed && <PageBreadcrumb pageTitle={pageTitle} parent={parent} />}
@@ -967,7 +988,7 @@ export default function RecordPage<T extends StoredRecord>({
               )}
               <ManageColumns columns={columnOptions} visibleColumns={visibleColumns} onSave={saveVisibleColumns} />
               {panel === "filter" && (
-                <div role="dialog" aria-label="Record filters" className="absolute end-0 top-12 z-[1000] w-64 space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">
+                <div ref={filterPanelRef} role="dialog" aria-label="Record filters" className="absolute end-0 top-12 z-[1000] w-64 space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">
                   {filters.map((f, i) => {
                     const options: NonNullable<FilterDef<T>["options"]> = f.options ?? [...new Set(records.map(f.get).filter(Boolean))].map((value) => ({ value, label: value }));
                     return (
@@ -987,6 +1008,7 @@ export default function RecordPage<T extends StoredRecord>({
                             onChange={(ids) => { setFilterValues((current) => ({ ...current, [i]: JSON.stringify(ids) })); setPage(1); }}
                             multiple
                             showCheckboxes
+                            showSelectAll
                             label={f.label.toLowerCase()}
                           />
                         ) : (
@@ -1015,7 +1037,8 @@ export default function RecordPage<T extends StoredRecord>({
           {canSelectRows && selectedCount > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 bg-blue-50 px-5 py-3 text-sm dark:border-gray-800 dark:bg-white/5">
               <span><b>{selectedCount}</b> selected</span>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                {canSendInventoryMail && <Link to={{ pathname: location.pathname, search: mailRecipientSearch(location.search, selectedIds) }} className={toolBtn}>Send mail</Link>}
                 {canUpdate && onBulkTag && bulkTagOptions && <><div className="w-48"><SearchableTagPicker options={bulkTagOptions.filter((tag) => tag.id)} value={bulkTagId ? [bulkTagId] : []} onChange={(ids) => setBulkTagId(ids[0] ?? "")} /></div><button type="button" disabled={!bulkTagId} onClick={() => void bulkAssignTag()} className="h-10 rounded-lg bg-brand-500 px-3 text-sm font-medium text-white disabled:opacity-50">Assign tag</button></>}
                 <button type="button" onClick={() => setSelectedIds([])} className={toolBtn}>Clear selection</button>
                 {canDelete && <button type="button" onClick={bulkDelete} className="inline-flex h-10 items-center rounded-lg bg-red-600 px-3 text-sm font-medium text-white hover:bg-red-500">Delete {selectedCount}</button>}
@@ -1169,6 +1192,13 @@ export default function RecordPage<T extends StoredRecord>({
           tagBadge={viewTagBadge?.(viewRecord)}
           blocks={viewBlocks(viewRecord)}
           related={relatedItems}
+          inventory={currentWorkspace && recordRoutes && hasPermission(user, "Inventory") ? {
+            workspace: currentWorkspace.id, record: viewRecord.id,
+            stage: permissionMenu === "Customers" ? "customer" : "lead",
+            customerNumber: typeof viewRecord.customerId === "string" ? viewRecord.customerId : undefined,
+            canUpdate: canUpdate && hasPermission(user, "Inventory", "update"),
+            canIssue: canUpdate && hasPermission(user, "Inventory", "create"),
+          } : undefined}
           timeline={timelineItems}
           actions={moveButtons(viewRecord)}
           onBack={() => {
@@ -1223,8 +1253,10 @@ export default function RecordPage<T extends StoredRecord>({
                   (() => {
                     const isMailingAddress = ["address", "address information"].includes(section.title.trim().toLowerCase());
                     const addressFromValues = Object.values(mailingKeys).slice(0, 6).map((key) => key ? String(values[key] ?? "").trim() : "").filter(Boolean).join(", ");
-                    const latitude = mailingKeys.latitude ? Number(values[mailingKeys.latitude] ?? "") : NaN;
-                    const longitude = mailingKeys.longitude ? Number(values[mailingKeys.longitude] ?? "") : NaN;
+                    const latitudeValue = mailingKeys.latitude ? String(values[mailingKeys.latitude] ?? "").trim() : "";
+                    const longitudeValue = mailingKeys.longitude ? String(values[mailingKeys.longitude] ?? "").trim() : "";
+                    const latitude = latitudeValue ? Number(latitudeValue) : NaN;
+                    const longitude = longitudeValue ? Number(longitudeValue) : NaN;
                     return (
                   <section key={section.title} className="mb-4 inline-block w-full break-inside-avoid rounded-xl border border-[#d8edf8] bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-dark">
                     <div className="border-b border-gray-100 pb-3 dark:border-gray-800">
@@ -1235,12 +1267,6 @@ export default function RecordPage<T extends StoredRecord>({
                       address={addressFromValues}
                       point={Number.isFinite(latitude) && Number.isFinite(longitude) ? { lat: latitude, lon: longitude } : null}
                       onPointChange={(point) => setValues((current) => ({ ...current, ...(mailingKeys.latitude ? { [mailingKeys.latitude]: String(point.lat) } : {}), ...(mailingKeys.longitude ? { [mailingKeys.longitude]: String(point.lon) } : {}) }))}
-                      onAddressChange={(parts) => setValues((current) => {
-                        const next = { ...current };
-                        const pairs: Array<[string | undefined, string]> = [[mailingKeys.building, parts.building], [mailingKeys.street, parts.street], [mailingKeys.city, parts.city], [mailingKeys.state, parts.state], [mailingKeys.country, parts.country], [mailingKeys.postalCode, parts.postalCode], [mailingKeys.latitude, parts.latitude], [mailingKeys.longitude, parts.longitude]];
-                        pairs.forEach(([key, value]) => { if (key) next[key] = value; });
-                        return next;
-                      })}
                     />}
                     <div className="mt-4 grid gap-3 min-[560px]:grid-cols-2">{section.fields.map(renderField)}</div>
                   </section>
