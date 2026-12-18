@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { Building2, Clock, MapPin } from "lucide-react";
+import { Building2, Clock, MapPin, Star } from "lucide-react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import AttendanceSummaryPanel from "@/components/attendance/AttendanceSummaryPanel";
 import EmployeeLeaveBalance from "@/components/attendance/EmployeeLeaveBalance";
 import {
   getEmployeeAttendanceSettings,
+  setEmployeeDefaultLocation,
   type EmployeeAttendanceLocation,
   type EmployeeAttendanceSettings,
   type OfficeShiftPolicy,
@@ -113,7 +114,7 @@ function GeneralShiftCard({
     : [];
 
   return (
-    <section className="rounded-2xl border border-gray-200 p-5 dark:border-gray-800">
+    <section className="rounded-2xl border border-gray-200 p-4 dark:border-gray-800 sm:p-5">
       <div className="flex items-start gap-2">
         <Clock size={18} className="mt-0.5 shrink-0 text-brand-500" />
         <div>
@@ -170,11 +171,15 @@ function formatMarkedLocation(location: EmployeeAttendanceLocation) {
 
 function PunchLocationsCard({
   locations,
+  savingDefaultId,
+  onSetDefault,
 }: {
   locations: EmployeeAttendanceLocation[];
+  savingDefaultId: string | null;
+  onSetDefault: (locationId: string) => void;
 }) {
   return (
-    <section className="rounded-2xl border border-gray-200 p-5 dark:border-gray-800">
+    <section className="rounded-2xl border border-gray-200 p-4 dark:border-gray-800 sm:p-5">
       <div className="flex items-start gap-2">
         <MapPin size={18} className="mt-0.5 shrink-0 text-brand-500" />
         <div>
@@ -182,8 +187,7 @@ function PunchLocationsCard({
             Places where a punch is valid
           </h3>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            Set by your Super Admin. Check in from one of these places, or the
-            punch goes for approval.
+            Click the star icon on an office or site to set it as your default check-in location.
           </p>
         </div>
       </div>
@@ -202,21 +206,58 @@ function PunchLocationsCard({
             return (
               <article
                 key={location.id}
-                className="py-3.5 first:pt-0 last:pb-0"
+                className="flex items-start justify-between gap-3 py-3.5 first:pt-0 last:pb-0"
               >
-                <h4 className="font-semibold text-gray-800 dark:text-white/90">
-                  {location.name}
-                </h4>
-                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                  {rule}
-                </p>
-                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                  {formatMarkedLocation(location)}
-                  {location.location_type !== "client" &&
-                    location.latitude != null &&
-                    location.longitude != null &&
-                    ` · ${ipSummary}`}
-                </p>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h4 className="font-semibold text-gray-800 dark:text-white/90">
+                      {location.name}
+                    </h4>
+                    {location.is_default && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-warning-50 px-2 py-0.5 text-[11px] font-semibold text-warning-700 dark:bg-warning-500/15 dark:text-warning-300">
+                        <Star size={11} className="fill-current" />
+                        My default
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                    {rule}
+                  </p>
+                  <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                    {formatMarkedLocation(location)}
+                    {location.location_type !== "client" &&
+                      location.latitude != null &&
+                      location.longitude != null &&
+                      ` · ${ipSummary}`}
+                  </p>
+                </div>
+                {location.location_type !== "client" && (
+                  <button
+                    type="button"
+                    disabled={location.is_default || savingDefaultId === location.id}
+                    onClick={() => onSetDefault(location.id)}
+                    title={
+                      location.is_default
+                        ? `${location.name} is your default location`
+                        : `Set ${location.name} as your default location`
+                    }
+                    aria-label={
+                      location.is_default
+                        ? `${location.name} is your default location`
+                        : `Set ${location.name} as your default location`
+                    }
+                    className={`grid size-8 shrink-0 place-items-center rounded-lg border transition ${
+                      location.is_default
+                        ? "border-warning-200 bg-warning-50 text-warning-600 dark:border-warning-500/30 dark:bg-warning-500/15 dark:text-warning-300"
+                        : "border-gray-200 text-gray-400 hover:bg-gray-50 hover:text-warning-600 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-white/5"
+                    } disabled:cursor-default`}
+                  >
+                    <Star
+                      size={15}
+                      className={location.is_default ? "fill-current" : ""}
+                    />
+                  </button>
+                )}
               </article>
             );
           })}
@@ -235,6 +276,7 @@ export default function EmployeeAttendanceView() {
   const [settings, setSettings] =
     useState<EmployeeAttendanceSettings | null>(null);
   const [selectedOfficeId, setSelectedOfficeId] = useState("");
+  const [savingDefaultId, setSavingDefaultId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
@@ -252,8 +294,12 @@ export default function EmployeeAttendanceView() {
             (officeName === workLocation || officeName.startsWith(workLocation))
           );
         });
+        const defaultOffice = data.offices.find((o) => o.is_default);
         setSelectedOfficeId(
-          preferredOffice?.location_id ?? data.offices[0]?.location_id ?? "",
+          defaultOffice?.location_id ??
+            preferredOffice?.location_id ??
+            data.offices[0]?.location_id ??
+            "",
         );
       })
       .catch((reason: unknown) => {
@@ -273,6 +319,26 @@ export default function EmployeeAttendanceView() {
     };
   }, []);
 
+  const handleSetMyDefault = async (locationId: string) => {
+    setSavingDefaultId(locationId);
+    setError("");
+    try {
+      const updated = await setEmployeeDefaultLocation(locationId);
+      setSettings(updated);
+      if (updated.offices.some((o) => o.location_id === locationId)) {
+        setSelectedOfficeId(locationId);
+      }
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Unable to save your default location.",
+      );
+    } finally {
+      setSavingDefaultId(null);
+    }
+  };
+
   const activePolicy =
     settings?.offices.find(
       (office) => office.location_id === selectedOfficeId,
@@ -287,7 +353,7 @@ export default function EmployeeAttendanceView() {
       <PageBreadcrumb pageTitle="Attendance" />
       <section className="w-full rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
         <div
-          className="flex overflow-x-auto border-b border-gray-200 px-5 dark:border-gray-800"
+          className="flex overflow-x-auto border-b border-gray-200 px-3 dark:border-gray-800 sm:px-5"
           role="tablist"
           aria-label="Attendance sections"
         >
@@ -310,12 +376,13 @@ export default function EmployeeAttendanceView() {
           id={`employee-attendance-pane-${activeTab}`}
           role="tabpanel"
           aria-labelledby={`employee-attendance-tab-${activeTab}`}
-          className="p-5"
+          className="p-3 sm:p-5"
         >
           {activeTab === "summary" && (
             <AttendanceSummaryPanel
               mode="employee"
               locations={settings?.locations ?? []}
+              onSettingsUpdated={setSettings}
             />
           )}
           {activeTab === "shift" && (
@@ -341,7 +408,11 @@ export default function EmployeeAttendanceView() {
                     selectedOfficeId={selectedOfficeId}
                     onOfficeChange={setSelectedOfficeId}
                   />
-                  <PunchLocationsCard locations={settings.locations} />
+                  <PunchLocationsCard
+                    locations={settings.locations}
+                    savingDefaultId={savingDefaultId}
+                    onSetDefault={(locId) => void handleSetMyDefault(locId)}
+                  />
                 </div>
               )}
             </>

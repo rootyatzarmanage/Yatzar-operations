@@ -247,7 +247,7 @@ export default function ApprovalsTab({ onPendingCountChange }: Props) {
       )}
 
       {/* Controls bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
           Show
           <select
@@ -268,7 +268,7 @@ export default function ApprovalsTab({ onPendingCountChange }: Props) {
         </label>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
+          <div className="relative min-w-0 flex-1 sm:flex-none">
             <Search
               size={15}
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
@@ -281,12 +281,12 @@ export default function ApprovalsTab({ onPendingCountChange }: Props) {
                 setPage(1);
               }}
               placeholder="Search employee or details"
-              className="h-9 w-56 rounded-lg border border-gray-200 bg-transparent pl-9 pr-3 text-sm text-gray-800 outline-none focus:border-brand-400 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+              className="h-9 w-full rounded-lg border border-gray-200 bg-transparent pl-9 pr-3 text-sm text-gray-800 outline-none focus:border-brand-400 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 sm:w-56"
             />
           </div>
 
-          <label className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400">
-            <SlidersHorizontal size={14} />
+          <label className="flex h-9 flex-1 items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400 sm:flex-none">
+            <SlidersHorizontal size={14} className="shrink-0" />
             <select
               aria-label="Filter by request type"
               value={requestType}
@@ -294,7 +294,7 @@ export default function ApprovalsTab({ onPendingCountChange }: Props) {
                 setRequestType(event.target.value);
                 setPage(1);
               }}
-              className="bg-transparent text-xs font-semibold text-gray-800 outline-none dark:bg-gray-900 dark:text-white/90"
+              className="min-w-0 flex-1 bg-transparent text-xs font-semibold text-gray-800 outline-none dark:bg-gray-900 dark:text-white/90"
             >
               <option value="all">Filter: all types</option>
               <option value="duty">On Duty</option>
@@ -312,7 +312,7 @@ export default function ApprovalsTab({ onPendingCountChange }: Props) {
               setPage(1);
               setSelectedIds([]);
             }}
-            className="h-9 rounded-lg border border-gray-200 bg-transparent px-2.5 text-xs font-semibold text-gray-800 outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+            className="h-9 flex-1 rounded-lg border border-gray-200 bg-transparent px-2.5 text-xs font-semibold text-gray-800 outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 sm:flex-none"
           >
             <option value="pending">Pending</option>
             <option value="approved">Approved</option>
@@ -322,8 +322,132 @@ export default function ApprovalsTab({ onPendingCountChange }: Props) {
         </div>
       </div>
 
-      {/* Table */}
-      <div className="custom-scrollbar overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+      {/* Mobile card list */}
+      <div className="space-y-2.5 md:hidden">
+        {loading ? (
+          <div className="rounded-xl border border-gray-200 px-4 py-8 text-center text-sm text-gray-500 dark:border-gray-800">
+            Loading approvals…
+          </div>
+        ) : items.length === 0 ? (
+          <div className="rounded-xl border border-gray-200 px-4 py-8 text-center text-sm text-gray-500 dark:border-gray-800">
+            {statusFilter === "pending" && !search && requestType === "all"
+              ? "Nothing is waiting. Requests, missed punches and punches outside a boundary will show up here."
+              : "No requests match your current filter."}
+          </div>
+        ) : (
+          items.map((item) => {
+            const isEarlyFlag =
+              item.request_type === "flag" &&
+              item.detail_label === "Early check-out";
+            const isLateFlag =
+              item.request_type === "flag" &&
+              item.detail_label === "Late check-in";
+            const flagNote = isEarlyFlag
+              ? item.reason || item.check_out_note
+              : isLateFlag
+                ? item.reason || item.check_in_note
+                : item.reason;
+
+            return (
+              <div
+                key={`mobile-${item.id}`}
+                className="space-y-2.5 rounded-xl border border-gray-200 p-3.5 dark:border-gray-800"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <input
+                      type="checkbox"
+                      disabled={item.status !== "pending"}
+                      checked={selectedIds.includes(item.id)}
+                      onChange={(event) =>
+                        toggleOne(item.id, event.target.checked)
+                      }
+                      aria-label={`Select ${item.employee_name}`}
+                      className="size-4 shrink-0 accent-brand-500 disabled:opacity-40"
+                    />
+                    <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-bold text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
+                      {getInitials(item.employee_name)}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold text-gray-800 dark:text-white/90">
+                        {item.employee_name}
+                      </div>
+                      <div className="text-xs text-gray-500 dark:text-gray-400">
+                        {item.employee_code}
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${STATUS_CHIPS[item.status]}`}
+                  >
+                    {item.status}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+                  <span
+                    className={`inline-flex rounded-full px-2.5 py-0.5 font-semibold ${TYPE_CHIPS[item.request_type]}`}
+                  >
+                    {TYPE_LABELS[item.request_type]}
+                  </span>
+                  <span className="font-medium">
+                    {formatShortDate(item.request_date)}
+                  </span>
+                  <span>· {item.slot_display}</span>
+                </div>
+
+                <div className="space-y-0.5 text-xs text-gray-700 dark:text-gray-300">
+                  <div>{item.detail_summary}</div>
+                  {item.location_name && (
+                    <div className="text-gray-500 dark:text-gray-400">
+                      <span className="font-semibold">Office / place:</span>{" "}
+                      {item.location_name}
+                    </div>
+                  )}
+                  {flagNote && (
+                    <div className="text-gray-500 dark:text-gray-400">
+                      <span className="font-semibold">
+                        {isEarlyFlag
+                          ? "Check-out note:"
+                          : isLateFlag
+                            ? "Check-in note:"
+                            : "Note:"}
+                      </span>{" "}
+                      {flagNote}
+                    </div>
+                  )}
+                </div>
+
+                {item.status === "pending" && (
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleDecide(item, "approved")}
+                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-success-200 text-xs font-semibold text-success-700 hover:bg-success-50 disabled:opacity-50 dark:border-success-500/30 dark:text-success-300 dark:hover:bg-success-500/10"
+                    >
+                      <Check size={14} />
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleDecide(item, "rejected")}
+                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-error-200 text-xs font-semibold text-error-700 hover:bg-error-50 disabled:opacity-50 dark:border-error-500/30 dark:text-error-300 dark:hover:bg-error-500/10"
+                    >
+                      <X size={14} />
+                      Reject
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Desktop table */}
+      <div className="custom-scrollbar hidden overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800 md:block">
         <table className="w-full min-w-[820px] text-left">
           <thead className="bg-gray-50 text-xs font-semibold text-gray-700 dark:bg-white/[0.02] dark:text-gray-200">
             <tr>
@@ -429,7 +553,78 @@ export default function ApprovalsTab({ onPendingCountChange }: Props) {
                     {item.slot_display}
                   </td>
                   <td className="max-w-xs px-3.5 py-3 text-gray-700 dark:text-gray-300">
-                    {item.detail_summary}
+                    <div>{item.detail_summary}</div>
+                    {(() => {
+                      const isEarlyFlag =
+                        item.request_type === "flag" &&
+                        item.detail_label === "Early check-out";
+                      const isLateFlag =
+                        item.request_type === "flag" &&
+                        item.detail_label === "Late check-in";
+                      const flagNote = isEarlyFlag
+                        ? item.reason || item.check_out_note
+                        : isLateFlag
+                          ? item.reason || item.check_in_note
+                          : item.reason;
+                      const showCheckInExtra =
+                        item.request_type === "reg" &&
+                        Boolean(item.check_in_note) &&
+                        item.check_in_note !== flagNote;
+                      const showCheckOutExtra =
+                        item.request_type === "reg" &&
+                        Boolean(item.check_out_note) &&
+                        item.check_out_note !== flagNote;
+
+                      if (
+                        !item.location_name &&
+                        !flagNote &&
+                        !showCheckInExtra &&
+                        !showCheckOutExtra
+                      ) {
+                        return null;
+                      }
+
+                      return (
+                        <div className="mt-1 space-y-0.5 text-xs text-gray-500 dark:text-gray-400">
+                          {item.location_name && (
+                            <div>
+                              <span className="font-semibold text-gray-600 dark:text-gray-300">
+                                Office / place:
+                              </span>{" "}
+                              {item.location_name}
+                            </div>
+                          )}
+                          {flagNote && (
+                            <div>
+                              <span className="font-semibold text-gray-600 dark:text-gray-300">
+                                {isEarlyFlag
+                                  ? "Check-out note:"
+                                  : isLateFlag
+                                    ? "Check-in note:"
+                                    : "Note:"}
+                              </span>{" "}
+                              {flagNote}
+                            </div>
+                          )}
+                          {showCheckInExtra && (
+                            <div>
+                              <span className="font-semibold text-gray-600 dark:text-gray-300">
+                                Check-in note:
+                              </span>{" "}
+                              {item.check_in_note}
+                            </div>
+                          )}
+                          {showCheckOutExtra && (
+                            <div>
+                              <span className="font-semibold text-gray-600 dark:text-gray-300">
+                                Check-out note:
+                              </span>{" "}
+                              {item.check_out_note}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td className="whitespace-nowrap px-3.5 py-3">
                     <span

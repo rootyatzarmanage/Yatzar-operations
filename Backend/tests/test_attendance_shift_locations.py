@@ -1,19 +1,22 @@
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
 import unittest
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 from pydantic import ValidationError
 
+from yo.core.exceptions import AppException
 from yo.schemas.requests.attendance import (
     AttendanceHolidayRequest,
     AttendanceLocationRequest,
     EmployeeAttendanceRequestCreate,
+    EmployeeCheckInRequest,
     MonthlyLeavePolicyRequest,
     OfficeShiftPolicyUpdateRequest,
     YearlyLeavePolicyRequest,
 )
-from yo.schemas.responses.attendance import AttendanceShiftScaleResponse
+from yo.schemas.responses.attendance import AttendanceShiftScaleResponse, AttendanceVerifyResponse
 from yo.services.attendance import AttendanceService, build_shift_response, resolve_client_ip
 
 
@@ -200,10 +203,17 @@ class PunchSlotClassificationTests(unittest.TestCase):
 
         # Half day starting in afternoon while morning has approved Leave -> morning stays leave
         m2, a2 = AttendanceService.classify_punch_slots(
-            820, 280, shift, ("leave", "Casual leave", False), ("none", None, False), is_flagged=False
+            820, 280, shift, ("leave", "Casual leave", False), ("none", None, False), is_flagged=False, out_minutes=1100
         )
         self.assertEqual(m2, ("leave", "Casual leave", False))
         self.assertEqual(a2, ("present", None, False))
+
+        # 11:00 AM to 5:00 PM (6h = 360m, 2.5h morning overlap vs 3.5h afternoon overlap) -> afternoon present, morning absent
+        m_late, a_late = AttendanceService.classify_punch_slots(
+            660, 360, shift, ("none", None, False), ("none", None, False), is_flagged=False, out_minutes=1020
+        )
+        self.assertEqual(m_late, ("absent", None, False))
+        self.assertEqual(a_late, ("present", None, False))
 
         # Short day below half_day_minutes -> uncovered slots absent
         m3, a3 = AttendanceService.classify_punch_slots(
@@ -228,3 +238,255 @@ class PunchSlotClassificationTests(unittest.TestCase):
             reason="Forgot to punch out",
         )
         self.assertEqual(req.slot, "full")
+
+    def test_pre_cutoff_classification(self):
+        shift = self._shift()
+        # Still checked in (out_minutes=None) before auto-absent cut-off -> both slots remain none
+        m_live, a_live = AttendanceService.classify_pre_cutoff_slots(
+            540, None, 0, shift, ("none", None, False), ("none", None, False)
+        )
+        self.assertEqual(m_live, ("none", None, False))
+        self.assertEqual(a_live, ("none", None, False))
+
+        # Checked out at 13:30 after starting at 09:00 -> morning session covered, afternoon untouched (none)
+        m_half, a_half = AttendanceService.classify_pre_cutoff_slots(
+            540, 810, 270, shift, ("none", None, False), ("none", None, False)
+        )
+        self.assertEqual(m_half, ("present", None, False))
+        self.assertEqual(a_half, ("none", None, False))
+
+        # Short partial punch (10:00 to 12:00) before cut-off -> neither session covered, stay none
+        m_short, a_short = AttendanceService.classify_pre_cutoff_slots(
+            600, 720, 120, shift, ("none", None, False), ("none", None, False)
+        )
+        self.assertEqual(m_short, ("none", None, False))
+        self.assertEqual(a_short, ("none", None, False))
+
+
+class CheckInGatingAndLateFlagTests(unittest.IsolatedAsyncioTestCase):
+    def _shift(self):
+        return AttendanceShiftScaleResponse(
+            office_name="Coimbatore office",
+            start_minutes=540,
+            end_minutes=1080,
+            start_display="9:00 AM",
+            end_display="6:00 PM",
+            morning_start_minutes=540,
+            morning_end_minutes=810,
+            afternoon_start_minutes=810,
+            afternoon_end_minutes=1080,
+            half_day_minutes=270,
+            full_day_minutes=480,
+            late_grace_minutes=15,
+            auto_absent_minutes=1110,
+        )
+
+    async def test_check_in_blocks_when_verification_fails(self):
+        session = AsyncMock()
+        service = AttendanceService(session)
+        emp = SimpleNamespace(id=uuid4(), work_location="Coimbatore office")
+        loc = SimpleNamespace(
+            id=uuid4(),
+            name="Coimbatore office",
+            location_type="office",
+            verification_mode="both",
+            radius_meters=150,
+            allowed_ips=["10.0.0.0/24"],
+        )
+        verify_fail = AttendanceVerifyResponse(
+            location_id=loc.id,
+            location_name=loc.name,
+            location_type="office",
+            verification_mode="both",
+            detected_ip="192.168.1.50",
+            distance_meters=420.0,
+            radius_meters=150,
+            gps_matched=False,
+            ip_matched=False,
+            is_valid=False,
+            message="Outside boundary",
+        )
+        with (
+            patch.object(service, "_resolve_employee_shift", AsyncMock(return_value=self._shift())),
+            patch.object(service, "_get_active_location", AsyncMock(return_value=loc)),
+            patch.object(service, "verify_location_punch", AsyncMock(return_value=verify_fail)),
+        ):
+            with self.assertRaises(AppException) as ctx:
+                await service.check_in(
+                    emp,
+                    EmployeeCheckInRequest(location_id=loc.id, latitude=11.0, longitude=76.9),
+                    client_ip="192.168.1.50",
+                    actor_id=uuid4(),
+                )
+        self.assertEqual(ctx.exception.status_code, 403)
+        self.assertIn("Check-in blocked", ctx.exception.message)
+
+    async def test_late_check_in_after_grace_flags_and_creates_approval_request(self):
+        session = AsyncMock()
+        session.add = MagicMock()
+        service = AttendanceService(session)
+        emp = SimpleNamespace(id=uuid4(), work_location="Coimbatore office")
+        loc = SimpleNamespace(
+            id=uuid4(),
+            name="Coimbatore office",
+            location_type="office",
+            verification_mode="either",
+            radius_meters=150,
+            allowed_ips=["10.0.0.0/24"],
+        )
+        record = SimpleNamespace(
+            id=uuid4(),
+            employee_id=emp.id,
+            attendance_date=date(2026, 12, 16),
+            check_in_at=None,
+            check_out_at=None,
+            morning_status="none",
+            morning_pending=False,
+            afternoon_status="none",
+            afternoon_pending=False,
+            is_flagged=False,
+            flag_reason=None,
+        )
+        verify_ok = AttendanceVerifyResponse(
+            location_id=loc.id,
+            location_name=loc.name,
+            location_type="office",
+            verification_mode="either",
+            detected_ip="10.0.0.5",
+            distance_meters=20.0,
+            radius_meters=150,
+            gps_matched=True,
+            ip_matched=True,
+            is_valid=True,
+            message="Verified",
+        )
+        # 09:25 local time > 09:00 + 15 mins grace (555)
+        late_local = datetime(2026, 12, 16, 9, 25, tzinfo=timezone.utc)
+        dummy_summary = {"mocked": True}
+        with (
+            patch.object(service, "now_local", return_value=late_local),
+            patch.object(service, "_resolve_employee_shift", AsyncMock(return_value=self._shift())),
+            patch.object(service, "_get_active_location", AsyncMock(return_value=loc)),
+            patch.object(service, "verify_location_punch", AsyncMock(return_value=verify_ok)),
+            patch.object(service, "_get_or_create_record", AsyncMock(return_value=record)),
+            patch.object(service, "get_weekly_summary", AsyncMock(return_value=dummy_summary)),
+        ):
+            res = await service.check_in(
+                emp,
+                EmployeeCheckInRequest(location_id=loc.id, latitude=11.0, longitude=76.9, note="Traffic"),
+                client_ip="10.0.0.5",
+                actor_id=uuid4(),
+            )
+
+        self.assertEqual(res, dummy_summary)
+        self.assertTrue(record.is_flagged)
+        self.assertIn("Late check-in at 9:25 AM", record.flag_reason)
+        session.add.assert_called_once()
+        created_req = session.add.call_args[0][0]
+        self.assertEqual(created_req.request_type, "flag")
+        self.assertEqual(created_req.status, "pending")
+        self.assertEqual(created_req.detail_label, "Late check-in")
+        self.assertEqual(created_req.slot, "morning")
+
+
+class EarlyCheckoutAndPerSessionFlagTests(unittest.TestCase):
+    def _shift(self):
+        return AttendanceShiftScaleResponse(
+            office_name="Coimbatore office",
+            start_minutes=540,
+            end_minutes=1080,
+            start_display="9:00 AM",
+            end_display="6:00 PM",
+            morning_start_minutes=540,
+            morning_end_minutes=810,
+            afternoon_start_minutes=810,
+            afternoon_end_minutes=1080,
+            half_day_minutes=270,
+            full_day_minutes=540,
+            late_grace_minutes=15,
+            auto_absent_minutes=1110,
+        )
+
+    def test_detect_punch_flags_covers_late_in_and_early_out_per_session(self):
+        shift = self._shift()
+        # 9:00 AM - 5:30 PM -> Early check-out in afternoon only
+        flags_early_aft = AttendanceService.detect_punch_flags(540, 1050, shift)
+        self.assertEqual(len(flags_early_aft), 1)
+        self.assertEqual(flags_early_aft[0][0], "afternoon")
+        self.assertEqual(flags_early_aft[0][1], "Early check-out")
+
+        # 10:00 AM - 5:30 PM -> Late check-in (morning) AND Early check-out (afternoon)
+        flags_both = AttendanceService.detect_punch_flags(600, 1050, shift)
+        self.assertEqual([(f[0], f[1]) for f in flags_both], [("morning", "Late check-in"), ("afternoon", "Early check-out")])
+
+        # 9:00 AM - 1:30 PM (Morning half-day cleanly completed) -> no flags
+        self.assertEqual(AttendanceService.detect_punch_flags(540, 810, shift), [])
+
+        # 9:00 AM - 12:30 PM -> Early check-out in morning
+        flags_early_morn = AttendanceService.detect_punch_flags(540, 750, shift)
+        self.assertEqual(len(flags_early_morn), 1)
+        self.assertEqual(flags_early_morn[0][0], "morning")
+        self.assertEqual(flags_early_morn[0][1], "Early check-out")
+
+    def test_evaluate_slots_with_flags_for_9am_to_530pm_and_late_checkin(self):
+        shift = self._shift()
+        # 9:00 AM - 5:30 PM (510m < full_day 540m): afternoon early checkout flag
+        m_p, a_p = AttendanceService.evaluate_slots_with_flags(
+            540, 1050, 510, shift, ("none", None, False), ("none", None, False), [], ["pending"], pre_cutoff=True
+        )
+        self.assertEqual(m_p, ("present", None, False))
+        self.assertEqual(a_p, ("present", None, True))
+
+        m_ok, a_ok = AttendanceService.evaluate_slots_with_flags(
+            540, 1050, 510, shift, ("none", None, False), ("none", None, False), [], ["approved"], pre_cutoff=False
+        )
+        self.assertEqual(m_ok, ("present", None, False))
+        self.assertEqual(a_ok, ("present", None, False))
+
+        m_rej, a_rej = AttendanceService.evaluate_slots_with_flags(
+            540, 1050, 510, shift, ("none", None, False), ("none", None, False), [], ["rejected"], pre_cutoff=False
+        )
+        self.assertEqual(m_rej, ("present", None, False))
+        self.assertEqual(a_rej, ("absent", None, False))
+
+        # 10:00 AM - 6:00 PM (480m < full_day 540m): late check-in flag in morning
+        m_late_ok, a_late_ok = AttendanceService.evaluate_slots_with_flags(
+            600, 1080, 480, shift, ("none", None, False), ("none", None, False), ["approved"], [], pre_cutoff=False
+        )
+        self.assertEqual(m_late_ok, ("present", None, False))
+        self.assertEqual(a_late_ok, ("present", None, False))
+
+        m_late_rej, a_late_rej = AttendanceService.evaluate_slots_with_flags(
+            600, 1080, 480, shift, ("none", None, False), ("none", None, False), ["rejected"], [], pre_cutoff=False
+        )
+        self.assertEqual(m_late_rej, ("absent", None, False))
+        self.assertEqual(a_late_rej, ("present", None, False))
+
+        # Pending Leave / On Duty stays visible with pending=True even while live checked in or checked out in morning
+        m_live_leave, a_live_leave = AttendanceService.evaluate_slots_with_flags(
+            540,
+            None,
+            0,
+            shift,
+            ("none", None, False),
+            ("leave", "Casual leave", True),
+            [],
+            [],
+            pre_cutoff=True,
+        )
+        self.assertEqual(m_live_leave, ("none", None, False))
+        self.assertEqual(a_live_leave, ("leave", "Casual leave", True))
+
+        m_half_duty, a_half_duty = AttendanceService.evaluate_slots_with_flags(
+            540,
+            810,
+            270,
+            shift,
+            ("none", None, False),
+            ("duty", "Client visit", True),
+            [],
+            [],
+            pre_cutoff=True,
+        )
+        self.assertEqual(m_half_duty, ("present", None, False))
+        self.assertEqual(a_half_duty, ("duty", "Client visit", True))

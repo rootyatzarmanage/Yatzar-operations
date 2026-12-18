@@ -41,7 +41,7 @@ export default function Attendance() {
       <PageBreadcrumb pageTitle="Attendance" />
       <section className="w-full rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
         <div
-          className="flex overflow-x-auto border-b border-gray-200 px-5 dark:border-gray-800"
+          className="flex overflow-x-auto border-b border-gray-200 px-3 dark:border-gray-800 sm:px-5"
           role="tablist"
           aria-label="Attendance sections"
         >
@@ -68,7 +68,7 @@ export default function Attendance() {
           id={`attendance-pane-${activeTab}`}
           role="tabpanel"
           aria-labelledby={`attendance-tab-${activeTab}`}
-          className="p-5"
+          className="p-3 sm:p-5"
         >
           {activeTab === "summary" ? (
             <AttendanceSummaryPanel

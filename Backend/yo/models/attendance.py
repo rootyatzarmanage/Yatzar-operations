@@ -42,6 +42,12 @@ class AttendanceLocation(Base, TimestampMixin, SoftDeleteMixin):
             unique=True,
             postgresql_where=text("deleted_at IS NULL"),
         ),
+        Index(
+            "uq_attendance_locations_single_default",
+            "is_default",
+            unique=True,
+            postgresql_where=text("is_default IS TRUE AND deleted_at IS NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -60,6 +66,9 @@ class AttendanceLocation(Base, TimestampMixin, SoftDeleteMixin):
     )
     verification_mode: Mapped[str] = mapped_column(
         String(20), nullable=False, default="both", server_default="both",
+    )
+    is_default: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false",
     )
 
     shift_policy: Mapped["OfficeShiftPolicy | None"] = relationship(

@@ -209,7 +209,7 @@ class AttendanceHolidayRequest(BaseModel):
 
 
 class EmployeeCheckInRequest(BaseModel):
-    location_id: UUID | None = None
+    location_id: UUID
     latitude: float | None = None
     longitude: float | None = None
     note: str | None = Field(default=None, max_length=500)
@@ -235,6 +235,56 @@ class EmployeeCheckInRequest(BaseModel):
                 raise ValueError("Invalid GPS coordinates.") from exc
             self.latitude = round(float(point.latitude), 6)
             self.longitude = round(float(point.longitude), 6)
+        return self
+
+
+class EmployeeCheckInVerifyRequest(BaseModel):
+    location_id: UUID
+    latitude: float | None = None
+    longitude: float | None = None
+
+    model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="after")
+    def validate_coords(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Provide both latitude and longitude together.")
+        if self.latitude is not None and self.longitude is not None:
+            try:
+                point = Point(latitude=self.latitude, longitude=self.longitude)
+            except ValueError as exc:
+                raise ValueError("Invalid GPS coordinates.") from exc
+            self.latitude = round(float(point.latitude), 6)
+            self.longitude = round(float(point.longitude), 6)
+        return self
+
+
+class EmployeeDefaultLocationRequest(BaseModel):
+    location_id: UUID | None = None
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class EmployeeTestPunchRequest(BaseModel):
+    attendance_date: date | None = None
+    location_id: UUID | None = None
+    check_in_time: str | None = None
+    check_out_time: str | None = None
+    reset: bool = False
+
+    model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="after")
+    def validate_times(self):
+        if self.reset:
+            return self
+        if not self.check_in_time:
+            raise ValueError("Check-in time is required unless resetting.")
+        in_m = parse_hhmm(self.check_in_time)
+        if self.check_out_time:
+            out_m = parse_hhmm(self.check_out_time)
+            if out_m <= in_m:
+                raise ValueError("Check-out time must be after check-in time.")
         return self
 
 

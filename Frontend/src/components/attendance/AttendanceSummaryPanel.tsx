@@ -1,32 +1,39 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import {
-  AlertTriangle,
   ChevronLeft,
   ChevronRight,
   Clock,
   MapPin,
   Plus,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
+  adminTestPunch,
   employeeCheckIn,
   employeeCheckOut,
+  employeeTestPunch,
   getAdminEmployeeSummary,
   getEmployeeAttendanceSummary,
+  getShiftAndLocations,
   listAttendanceEmployees,
+  setEmployeeDefaultLocation,
   type AttendanceDaySummary,
   type AttendanceEmployeeOption,
   type AttendanceSlot,
   type AttendanceWeeklySummary,
   type EmployeeAttendanceLocation,
+  type EmployeeAttendanceSettings,
 } from "@/api/attendance";
 import CheckInModal from "@/components/attendance/CheckInModal";
 import NewRequestModal from "@/components/attendance/NewRequestModal";
+import TestPunchModal from "@/components/attendance/TestPunchModal";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 
 type Props = {
   mode: "admin" | "employee";
   locations?: EmployeeAttendanceLocation[];
   onPendingCountChange?: (count: number) => void;
+  onSettingsUpdated?: (settings: EmployeeAttendanceSettings) => void;
 };
 
 const MONTHS = [
@@ -91,6 +98,14 @@ function pctOnScale(minute: number, startM: number, endM: number): number {
   return Math.max(0, Math.min(100, (offset / span) * 100));
 }
 
+function slotStyle(pending: boolean): CSSProperties | undefined {
+  if (!pending) return undefined;
+  return {
+    backgroundImage:
+      "repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, currentColor 16%, transparent) 6px 12px)",
+  };
+}
+
 function slotClasses(status: AttendanceSlot["status"], pending: boolean): string {
   const map: Record<AttendanceSlot["status"], string> = {
     present: "bg-success-100 text-success-700 dark:bg-success-500/15 dark:text-success-300",
@@ -129,8 +144,10 @@ export default function AttendanceSummaryPanel({
   mode,
   locations = [],
   onPendingCountChange,
+  onSettingsUpdated,
 }: Props) {
   const [employees, setEmployees] = useState<AttendanceEmployeeOption[]>([]);
+  const [adminLocations, setAdminLocations] = useState<EmployeeAttendanceLocation[]>([]);
   const [selectedEmpId, setSelectedEmpId] = useState<string>("");
   const [weekStart, setWeekStart] = useState<string | undefined>(undefined);
   const [summary, setSummary] = useState<AttendanceWeeklySummary | null>(null);
@@ -141,6 +158,8 @@ export default function AttendanceSummaryPanel({
   const [checkingIn, setCheckingIn] = useState(false);
   const [checkingOut, setCheckingOut] = useState(false);
   const [showCheckInModal, setShowCheckInModal] = useState(false);
+  const [showTestModal, setShowTestModal] = useState(false);
+  const [testNowTime, setTestNowTime] = useState("");
   const [requestModal, setRequestModal] = useState<{
     date: string;
     type: "duty" | "leave" | "reg";
@@ -151,18 +170,19 @@ export default function AttendanceSummaryPanel({
   useAutoDismissMessage(notice, setNotice);
 
   const fetchSummary = useCallback(
-    async (empId: string, wk?: string) => {
+    async (empId: string, wk?: string, simulatedTime = testNowTime) => {
+      const clockParam = simulatedTime.trim() || undefined;
       if (mode === "admin") {
         if (!empId) return;
-        const data = await getAdminEmployeeSummary(empId, wk);
+        const data = await getAdminEmployeeSummary(empId, wk, clockParam);
         setSummary(data);
         onPendingCountChange?.(data.pending_approvals_count);
       } else {
-        const data = await getEmployeeAttendanceSummary(wk);
+        const data = await getEmployeeAttendanceSummary(wk, clockParam);
         setSummary(data);
       }
     },
-    [mode, onPendingCountChange],
+    [mode, onPendingCountChange, testNowTime],
   );
 
   useEffect(() => {
@@ -170,9 +190,35 @@ export default function AttendanceSummaryPanel({
     const init = async () => {
       try {
         if (mode === "admin") {
-          const list = await listAttendanceEmployees();
+          const [list, settingsData] = await Promise.all([
+            listAttendanceEmployees(),
+            getShiftAndLocations(),
+          ]);
           if (!active) return;
           setEmployees(list);
+          const shiftByLoc = new Map(
+            settingsData.offices.map((o) => [o.location_id, o]),
+          );
+          setAdminLocations(
+            settingsData.locations.map((loc) => {
+              const pol = shiftByLoc.get(loc.id);
+              return {
+                id: loc.id,
+                name: loc.name,
+                location_type: loc.location_type,
+                address: loc.address,
+                radius_meters: loc.radius_meters,
+                latitude: loc.latitude,
+                longitude: loc.longitude,
+                allowed_ip_count: loc.allowed_ips.length,
+                verification_mode: loc.verification_mode,
+                is_default: loc.is_default,
+                shift_start_display: pol?.start_display ?? null,
+                shift_end_display: pol?.end_display ?? null,
+                late_grace_minutes: pol?.late_grace_minutes ?? null,
+              };
+            }),
+          );
           if (list.length > 0) {
             const firstId = list[0].id;
             setSelectedEmpId(firstId);
@@ -266,7 +312,7 @@ export default function AttendanceSummaryPanel({
   };
 
   const handleConfirmCheckIn = async (payload: {
-    location_id: string | null;
+    location_id: string;
     latitude: number | null;
     longitude: number | null;
   }) => {
@@ -276,13 +322,17 @@ export default function AttendanceSummaryPanel({
         ...payload,
         note: note.trim() || null,
       });
-      setSummary(updated);
+      if (testNowTime.trim()) {
+        await fetchSummary(selectedEmpId, updated.week_start, testNowTime);
+      } else {
+        setSummary(updated);
+      }
       setWeekStart(updated.week_start);
       setNote("");
       setShowCheckInModal(false);
       setNotice(
         updated.live_checkin?.is_flagged
-          ? "Checked in. Outside boundary — sent for approval."
+          ? "Late check-in flagged and sent for approval."
           : `Checked in at ${updated.live_checkin?.check_in_display ?? ""} · ${updated.live_checkin?.place_name ?? ""}`,
       );
     } finally {
@@ -295,19 +345,66 @@ export default function AttendanceSummaryPanel({
     setError("");
     try {
       const updated = await employeeCheckOut({ note: note.trim() || null });
-      setSummary(updated);
+      if (testNowTime.trim()) {
+        await fetchSummary(selectedEmpId, updated.week_start, testNowTime);
+      } else {
+        setSummary(updated);
+      }
       setNote("");
       const todayRow = updated.days.find((d) => d.is_today);
       setNotice(
-        todayRow && todayRow.worked_minutes >= updated.shift.full_day_minutes
-          ? "Checked out. Full day recorded."
-          : `Checked out after ${todayRow?.worked_display ?? "00:00"} h.`,
+        todayRow?.is_flagged && todayRow.is_early
+          ? "Early check-out flagged and sent for approval."
+          : todayRow && todayRow.worked_minutes >= updated.shift.full_day_minutes
+            ? "Checked out. Full day recorded."
+            : `Checked out after ${todayRow?.worked_display ?? "00:00"} h.`,
       );
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to check out.");
     } finally {
       setCheckingOut(false);
     }
+  };
+
+  const handleApplyClock = async (nextClock: string) => {
+    setTestNowTime(nextClock);
+    setError("");
+    await fetchSummary(selectedEmpId, weekStart, nextClock);
+    setNotice(
+      nextClock
+        ? `Simulated clock set to ${nextClock}.`
+        : "Switched back to real server clock.",
+    );
+  };
+
+  const handleApplyTestPunch = async (payload: {
+    attendance_date: string;
+    location_id?: string | null;
+    check_in_time?: string | null;
+    check_out_time?: string | null;
+    reset?: boolean;
+  }) => {
+    setError("");
+    const updated =
+      mode === "admin"
+        ? await adminTestPunch(selectedEmpId, {
+            ...payload,
+            attendance_date: payload.attendance_date,
+          })
+        : await employeeTestPunch(payload);
+    if (testNowTime.trim()) {
+      await fetchSummary(selectedEmpId, weekStart, testNowTime);
+    } else {
+      setSummary(updated);
+      if (mode === "admin") {
+        onPendingCountChange?.(updated.pending_approvals_count);
+      }
+    }
+    setNotice(
+      payload.reset
+        ? `Reset punch record for ${payload.attendance_date}.`
+        : `Updated test punch for ${payload.attendance_date}.`,
+    );
   };
 
   const liveElapsedMinutes = summary?.live_checkin
@@ -388,7 +485,7 @@ export default function AttendanceSummaryPanel({
 
       {/* Super Admin employee selector */}
       {mode === "admin" && (
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
           <label
             htmlFor="admin-emp-summary-select"
             className="text-sm font-semibold text-gray-700 dark:text-gray-200"
@@ -399,7 +496,7 @@ export default function AttendanceSummaryPanel({
             id="admin-emp-summary-select"
             value={selectedEmpId}
             onChange={(event) => void handleEmployeeChange(event.target.value)}
-            className="h-10 min-w-[220px] rounded-lg border border-gray-200 bg-transparent px-3 text-sm font-medium text-gray-800 outline-none focus:border-brand-400 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+            className="h-10 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm font-medium text-gray-800 outline-none focus:border-brand-400 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 sm:w-auto sm:min-w-[220px]"
           >
             {employees.map((emp) => (
               <option key={emp.id} value={emp.id}>
@@ -407,20 +504,14 @@ export default function AttendanceSummaryPanel({
               </option>
             ))}
           </select>
-          {summary && (
-            <span className="inline-flex items-center rounded-full bg-[#fdeed2] px-3 py-1 text-xs font-semibold text-[#b86a00] dark:bg-[#38290b] dark:text-[#fbbf24]">
-              Read only · {summary.employee_name}
-              {summary.work_location ? ` · ${summary.work_location}` : ""}
-            </span>
-          )}
         </div>
       )}
 
       {/* Employee check-in / check-out bar */}
       {mode === "employee" && summary && shift && (
-        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-gray-200 bg-gray-50/70 p-4 dark:border-gray-800 dark:bg-white/[0.02]">
-          <div className="whitespace-nowrap text-sm font-bold text-gray-800 dark:text-white/90">
-            {shift.office_name}{" "}
+        <div className="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-gray-50/70 p-3 dark:border-gray-800 dark:bg-white/[0.02] sm:flex-row sm:flex-wrap sm:items-center sm:p-4">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-bold text-gray-800 dark:text-white/90">
+            <span>{shift.office_name}</span>
             <span className="font-medium text-gray-500 dark:text-gray-400">
               [ {shift.start_display} – {shift.end_display} ]
             </span>
@@ -435,7 +526,7 @@ export default function AttendanceSummaryPanel({
                 : "Add notes for check-in"
             }
             aria-label="Attendance punch note"
-            className="h-10 min-w-[200px] flex-1 rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none focus:border-brand-400 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+            className="h-10 w-full min-w-0 rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none focus:border-brand-400 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 sm:flex-1"
           />
           <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
             <MapPin size={15} className="shrink-0 text-brand-500" />
@@ -450,7 +541,7 @@ export default function AttendanceSummaryPanel({
               type="button"
               disabled={checkingOut}
               onClick={() => void handleCheckOut()}
-              className="inline-flex h-11 min-w-[176px] items-center justify-center gap-2 rounded-xl bg-gray-900 px-4 text-sm font-semibold text-white hover:bg-gray-800 disabled:opacity-60 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-100"
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gray-900 px-4 text-sm font-semibold text-white hover:bg-gray-800 disabled:opacity-60 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-100 sm:w-auto sm:min-w-[176px]"
             >
               <Clock size={16} />
               Check-out {formatElapsed(summary.live_checkin.check_in_at, nowMs)}
@@ -459,7 +550,7 @@ export default function AttendanceSummaryPanel({
             <button
               type="button"
               onClick={() => setShowCheckInModal(true)}
-              className="inline-flex h-11 min-w-[160px] items-center justify-center gap-2 rounded-xl bg-brand-500 px-5 text-sm font-semibold text-white hover:bg-brand-600"
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-500 px-5 text-sm font-semibold text-white hover:bg-brand-600 sm:w-auto sm:min-w-[160px]"
             >
               <Clock size={16} />
               Check-in
@@ -502,41 +593,35 @@ export default function AttendanceSummaryPanel({
               </button>
             </div>
 
-            {mode === "employee" && (
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              {testNowTime && (
+                <span className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-warning-50 px-2.5 text-xs font-semibold text-warning-700 ring-1 ring-warning-200 dark:bg-warning-500/15 dark:text-warning-300 dark:ring-warning-500/30">
+                  <Clock size={13} />
+                  Sim clock: {testNowTime}
+                </span>
+              )}
               <button
                 type="button"
-                onClick={() =>
-                  setRequestModal({ date: summary.today, type: "duty" })
-                }
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white hover:bg-brand-600"
+                onClick={() => setShowTestModal(true)}
+                className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-white/5 sm:flex-none"
               >
-                <Plus size={16} />
-                New request
+                <SlidersHorizontal size={14} />
+                Testing tools
               </button>
-            )}
-          </div>
-
-          {/* Absent alert */}
-          {summary.alert && (
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-error-200 bg-error-50 px-4 py-2.5 text-sm text-gray-800 dark:border-error-500/30 dark:bg-error-500/10 dark:text-gray-100">
-              <AlertTriangle size={17} className="shrink-0 text-error-600" />
-              <div className="flex-1">{summary.alert.message}</div>
               {mode === "employee" && (
                 <button
                   type="button"
                   onClick={() =>
-                    setRequestModal({
-                      date: summary.alert!.attendance_date,
-                      type: "reg",
-                    })
+                    setRequestModal({ date: summary.today, type: "duty" })
                   }
-                  className="h-8 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-800 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                  className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white hover:bg-brand-600 sm:flex-none"
                 >
-                  Regularize
+                  <Plus size={16} />
+                  New request
                 </button>
               )}
             </div>
-          )}
+          </div>
 
           {/* Legend key */}
           <div className="rounded-xl border border-gray-200 bg-gray-50/70 px-4 py-3 text-xs text-gray-600 dark:border-gray-800 dark:bg-white/[0.02] dark:text-gray-300">
@@ -574,13 +659,23 @@ export default function AttendanceSummaryPanel({
                 Holiday / weekend
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <i className="inline-block h-2.5 w-3.5 rounded-xs border border-dashed border-gray-400 bg-gray-100 dark:bg-gray-800" />
+                <i
+                  style={slotStyle(true)}
+                  className="inline-block h-2.5 w-3.5 rounded-xs border border-dashed border-gray-400 bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+                />
                 Waiting for approval
               </span>
             </div>
           </div>
 
           {/* Timeline scale */}
+          {shift && (
+            <div className="flex justify-between px-1 text-[10px] text-gray-400 md:hidden">
+              <span>{shift.start_display}</span>
+              <span>{formatClock(shift.morning_end_minutes)}</span>
+              <span>{shift.end_display}</span>
+            </div>
+          )}
           <div className="hidden grid-cols-[72px_118px_minmax(0,1fr)_118px_124px] gap-3 px-3 text-[11px] text-gray-400 md:grid">
             <span />
             <span />
@@ -632,14 +727,14 @@ export default function AttendanceSummaryPanel({
               return (
                 <div
                   key={day.attendance_date}
-                  className={`grid grid-cols-1 gap-3 rounded-2xl border p-3 md:grid-cols-[72px_118px_minmax(0,1fr)_118px_124px] md:items-center ${
+                  className={`grid grid-cols-2 gap-2.5 rounded-2xl border p-3 md:grid-cols-[72px_118px_minmax(0,1fr)_118px_124px] md:items-center md:gap-3 ${
                     day.is_today
                       ? "border-brand-500 ring-1 ring-brand-500/40"
                       : "border-gray-200 dark:border-gray-800"
                   }`}
                 >
                   {/* Day column */}
-                  <div className="flex items-center justify-between md:flex-col md:items-start">
+                  <div className="order-1 flex items-center gap-2 md:order-none md:flex-col md:items-start md:gap-0">
                     <div>
                       <div className="text-xs font-semibold text-gray-500 dark:text-gray-400">
                         {day.day_name}
@@ -656,7 +751,10 @@ export default function AttendanceSummaryPanel({
                   </div>
 
                   {/* Check-in time */}
-                  <div className="min-w-0">
+                  <div className="order-3 min-w-0 md:order-none">
+                    <div className="text-[10px] font-medium uppercase tracking-wide text-gray-400 md:hidden">
+                      Check-in
+                    </div>
                     <div className="text-sm font-semibold text-gray-800 dark:text-white/90">
                       {day.in_display ?? "—"}
                     </div>
@@ -674,7 +772,7 @@ export default function AttendanceSummaryPanel({
                   </div>
 
                   {/* Timeline track */}
-                  <div className="min-w-0">
+                  <div className="col-span-2 order-5 min-w-0 md:col-span-1 md:order-none">
                     <div className="relative h-12 overflow-hidden rounded-xl border border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-900">
                       {/* Quarter & split vertical guide lines */}
                       <div
@@ -689,6 +787,7 @@ export default function AttendanceSummaryPanel({
                       {sameFullBlock ? (
                         <div
                           title={slotLabelText(day.morning)}
+                          style={slotStyle(day.morning.pending)}
                           className={`absolute inset-1 flex items-center justify-center rounded-lg px-2 text-xs font-semibold ${slotClasses(
                             day.morning.status,
                             day.morning.pending,
@@ -700,8 +799,12 @@ export default function AttendanceSummaryPanel({
                         <>
                           <div
                             title={slotLabelText(day.morning)}
-                            style={{ left: "2px", width: `calc(${splitPct}% - 3px)` }}
-                            className={`absolute bottom-1 top-6 flex items-center rounded-md px-2 text-[11px] font-semibold ${slotClasses(
+                            style={{
+                              left: "2px",
+                              width: `calc(${splitPct}% - 3px)`,
+                              ...slotStyle(day.morning.pending),
+                            }}
+                            className={`absolute bottom-1 top-6 flex items-center rounded-md px-1.5 text-[10px] font-semibold sm:px-2 sm:text-[11px] ${slotClasses(
                               day.morning.status,
                               day.morning.pending,
                             )}`}
@@ -713,8 +816,9 @@ export default function AttendanceSummaryPanel({
                             style={{
                               left: `calc(${splitPct}% + 1px)`,
                               right: "2px",
+                              ...slotStyle(day.afternoon.pending),
                             }}
-                            className={`absolute bottom-1 top-6 flex items-center rounded-md px-2 text-[11px] font-semibold ${slotClasses(
+                            className={`absolute bottom-1 top-6 flex items-center rounded-md px-1.5 text-[10px] font-semibold sm:px-2 sm:text-[11px] ${slotClasses(
                               day.afternoon.status,
                               day.afternoon.pending,
                             )}`}
@@ -749,10 +853,39 @@ export default function AttendanceSummaryPanel({
                     <p className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
                       {day.caption}
                     </p>
+                    {(day.location_name || day.check_in_note || day.check_out_note) && (
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">
+                        {day.location_name && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-1.5 py-0.5 text-[11px] font-medium text-gray-700 dark:bg-white/10 dark:text-gray-200">
+                            <MapPin size={11} className="text-brand-500" />
+                            {day.location_name}
+                          </span>
+                        )}
+                        {day.check_in_note && (
+                          <span>
+                            <span className="font-semibold text-gray-700 dark:text-gray-200">
+                              Check-in note:
+                            </span>{" "}
+                            {day.check_in_note}
+                          </span>
+                        )}
+                        {day.check_out_note && (
+                          <span>
+                            <span className="font-semibold text-gray-700 dark:text-gray-200">
+                              Check-out note:
+                            </span>{" "}
+                            {day.check_out_note}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Check-out time */}
-                  <div className="md:text-right">
+                  <div className="order-4 text-right md:order-none">
+                    <div className="text-[10px] font-medium uppercase tracking-wide text-gray-400 md:hidden">
+                      Check-out
+                    </div>
                     <div className="text-sm font-semibold text-gray-800 dark:text-white/90">
                       {day.out_display ?? "—"}
                     </div>
@@ -770,8 +903,8 @@ export default function AttendanceSummaryPanel({
                   </div>
 
                   {/* Hours worked & badges */}
-                  <div className="flex items-center justify-between gap-2 md:justify-end">
-                    <div className="md:text-right">
+                  <div className="order-2 flex items-center justify-end gap-2 md:order-none">
+                    <div className="text-right">
                       <div className="text-sm font-bold text-gray-800 dark:text-white/90">
                         {formatHM(dayWorked)}
                       </div>
@@ -812,7 +945,7 @@ export default function AttendanceSummaryPanel({
           </div>
 
           {/* Weekly summary footer (Days / Hours) */}
-          <div className="flex flex-wrap items-stretch overflow-hidden rounded-2xl border border-gray-200 dark:border-gray-800">
+          <div className="grid grid-cols-2 items-stretch overflow-hidden rounded-2xl border border-gray-200 dark:border-gray-800 sm:flex sm:flex-wrap">
             {daysMode ? (
               <>
                 <SummaryStat
@@ -834,6 +967,11 @@ export default function AttendanceSummaryPanel({
                   border="border-[#b86a00]"
                   label="Leave"
                   value={formatDays(totals.leave_days)}
+                />
+                <SummaryStat
+                  border="border-error-500"
+                  label="Absent"
+                  value={formatDays(totals.absent_days)}
                 />
                 <SummaryStat
                   border="border-brand-500"
@@ -880,7 +1018,7 @@ export default function AttendanceSummaryPanel({
               </>
             )}
 
-            <div className="ml-auto flex items-center px-4 py-3">
+            <div className="col-span-2 flex items-center justify-end border-t border-gray-100 px-3 py-2.5 dark:border-gray-800 sm:ml-auto sm:border-t-0 sm:px-4 sm:py-3">
               <div
                 className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 dark:border-gray-700 dark:bg-gray-900"
                 role="group"
@@ -923,6 +1061,11 @@ export default function AttendanceSummaryPanel({
           note={note}
           submitting={checkingIn}
           onClose={() => setShowCheckInModal(false)}
+          onSetDefaultLocation={async (locationId) => {
+            const updatedSettings = await setEmployeeDefaultLocation(locationId);
+            onSettingsUpdated?.(updatedSettings);
+            await reloadCurrent();
+          }}
           onConfirm={handleConfirmCheckIn}
         />
       )}
@@ -940,6 +1083,18 @@ export default function AttendanceSummaryPanel({
           }}
         />
       )}
+
+      {showTestModal && summary && (
+        <TestPunchModal
+          today={summary.today}
+          shift={summary.shift}
+          locations={mode === "admin" ? adminLocations : locations}
+          currentTestNowTime={testNowTime}
+          onApplyClock={handleApplyClock}
+          onApplyTestPunch={handleApplyTestPunch}
+          onClose={() => setShowTestModal(false)}
+        />
+      )}
     </div>
   );
 }
@@ -954,7 +1109,7 @@ function SummaryStat({
   value: string;
 }) {
   return (
-    <div className={`my-2.5 ml-3 border-l-[3px] ${border} px-3 py-1 min-w-[104px]`}>
+    <div className={`my-2 border-l-[3px] ${border} px-3 py-1 sm:my-2.5 sm:ml-3 sm:min-w-[104px]`}>
       <div className="text-xs font-semibold text-gray-800 dark:text-white/90">
         {label}
       </div>
