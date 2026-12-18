@@ -17,6 +17,7 @@ from yo.core.exceptions import AppException, ConflictException
 from yo.core.mail_worker_notify import notify_mail_worker
 from yo.core.schemas.responses import SuccessResponse
 from yo.models.contact import Contact
+from yo.models.employee import Employee
 from yo.models.inventory import InventoryDocument, InventoryFile, InventoryMail
 from yo.models.workspace import Workspace
 from yo.schemas.requests.inventory import (
@@ -112,6 +113,13 @@ async def get_inventory(workspace_id: UUID, session: DatabaseSession, current_us
     workspace = await inventory_workspace(session, current_user, workspace_id, menu=section or "inventory")
     config = workspace.inventory_settings or {}
     codes = template_reference_codes(config)
+    employee = await session.scalar(select(Employee).where(
+        Employee.user_id == current_user.id, Employee.status == 1, Employee.deleted_at.is_(None),
+    ))
+    user_smtp_configured = bool(employee and employee.smtp_status == "Enabled" and all((
+        employee.smtp_host, employee.smtp_port, employee.smtp_username, employee.smtp_password,
+        employee.smtp_encryption, employee.smtp_from_address, employee.smtp_from_name,
+    )))
     return SuccessResponse(data={
         "products": [] if section == "templates" else list(config.get("products", {}).values()),
         "columns": config.get("columns", {}),
@@ -121,6 +129,8 @@ async def get_inventory(workspace_id: UUID, session: DatabaseSession, current_us
         "rate": config.get("rate"),
         "workspace_from": workspace.mail_from_address,
         "user_from": current_user.email,
+        "user_smtp_configured": user_smtp_configured,
+        "user_smtp_from": employee.smtp_from_address if user_smtp_configured and employee else None,
     })
 
 

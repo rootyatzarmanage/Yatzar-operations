@@ -8,7 +8,7 @@ import InventoryBulkMail from "@/components/inventory/InventoryBulkMail";
 import { getInventoryDocumentPdf, getInventoryMail, type IssuedDocument, type Mail } from "@/api/inventory";
 import InventoryDialog from "@/components/inventory/InventoryDialog";
 import { DocumentPreview } from "@/components/inventory/DocumentPreview";
-import { buttonClass, InventoryMessage } from "@/components/inventory/InventoryFields";
+import { InventoryMessage, primaryClass } from "@/components/inventory/InventoryFields";
 
 export type ViewItem = { label: string; value: string; link?: boolean };
 export type ViewBlock = { title: string; subtitle?: string; items: ViewItem[] };
@@ -63,7 +63,7 @@ function AttachmentPdf({ workspace, record, id, name }: { workspace: string; rec
   if (error) return <InventoryMessage error={error} />;
   if (!url) return <p role="status" className="text-sm text-gray-500">Loading PDF…</p>;
   return <div className="space-y-2">
-    <a href={url} target="_blank" rel="noopener" className="inline-block text-sm font-medium text-brand-600 hover:underline dark:text-brand-400">Open PDF in a new tab</a>
+    <a href={url} target="_blank" rel="noopener" className={`${primaryClass} hover:!bg-[#008ecf]`}>Open PDF in a new tab</a>
     <iframe src={url} title={name} className="h-[28rem] w-full rounded-lg border border-[#d8edf8] bg-white dark:border-gray-800" />
   </div>;
 }
@@ -85,7 +85,7 @@ function MailOverview({ workspace, record, mail, documents, onClose }: {
   }, [workspace, record, mail.id]);
 
   const details = [
-    { label: "From", value: mail.from_address || "—" },
+    { label: mail.sender === "workspace" ? "From" : "Reply to", value: mail.from_address || "—" },
     { label: "To", value: mail.to_emails.join(", ") || "—" },
     { label: "Cc", value: mail.cc_emails.join(", ") },
     { label: "Bcc", value: mail.bcc_emails?.join(", ") },
@@ -102,20 +102,20 @@ function MailOverview({ workspace, record, mail, documents, onClose }: {
 
   return <InventoryDialog title="Email overview" wide flush onClose={onClose}>
     <header className="sticky top-0 z-10 flex items-start gap-3 border-b border-gray-200 bg-white px-5 py-4 dark:border-gray-800 dark:bg-gray-dark sm:px-6">
-      <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400"><MailIcon size={19} /></span>
+      <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-brand-500/10 text-brand-500 dark:bg-brand-500/15"><MailIcon size={19} /></span>
       <div className="min-w-0 flex-1">
         <p className="text-xs font-medium text-gray-500 dark:text-gray-400">Email overview</p>
         <h2 className="mt-0.5 break-words text-[17px] font-semibold text-gray-800 dark:text-white/90">{mail.subject || "Untitled email"}</h2>
       </div>
       <button type="button" autoFocus aria-label="Close email overview" title="Close"
-        className={`${buttonClass} shrink-0 hover:bg-error-50 hover:text-error-600 dark:hover:bg-error-500/15 dark:hover:text-error-400`}
-        onClick={onClose}><X size={17} /></button>
+        className="shrink-0 rounded-lg border border-gray-200 p-2 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-red-500/15 dark:hover:text-red-300"
+        onClick={onClose}><X size={18} /></button>
     </header>
     <div className="grid items-start gap-4 bg-gray-50 p-5 dark:bg-gray-950/40 sm:p-6 md:grid-cols-[minmax(0,1fr)_minmax(14rem,16rem)]">
       <aside aria-label="Message details" className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-dark md:col-start-2 md:row-start-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-gray-800 dark:text-white/90">Details</h3>
-          <span className="rounded-full bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-400">{mail.status}</span>
+          <span className="rounded-full bg-brand-500/10 px-2.5 py-1 text-xs font-semibold text-brand-500 dark:bg-brand-500/15">{mail.status}</span>
         </div>
         <dl className="mt-4 grid gap-3 sm:grid-cols-2 md:grid-cols-1">
           {details.filter(({ value }) => value).map(({ label, value }) => <div key={label} className="min-w-0">
@@ -141,11 +141,13 @@ function MailOverview({ workspace, record, mail, documents, onClose }: {
             {attachedDocuments.map(({ id, name }) => {
               const expanded = attachmentId === id;
               return <li key={id}>
-                <button type="button" aria-expanded={expanded} onClick={() => setAttachmentId(expanded ? undefined : id)}
-                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-gray-800 hover:bg-brand-50 dark:text-gray-200 dark:hover:bg-brand-500/10">
+                <div className="flex items-center justify-between gap-3 px-4 py-3 text-gray-800 dark:text-gray-200">
                   <span className="flex min-w-0 items-center gap-2"><FileText size={16} className="shrink-0 text-brand-500" /><span className="break-words">{name}</span></span>
-                  <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-brand-700 dark:text-brand-400"><Eye size={15} />{expanded ? "Hide PDF" : "View PDF"}</span>
-                </button>
+                  <button type="button" aria-expanded={expanded} aria-label={`${expanded ? "Hide" : "View"} PDF: ${name}`}
+                    className={`${primaryClass} shrink-0 hover:!bg-[#008ecf]`} onClick={() => setAttachmentId(expanded ? undefined : id)}>
+                    <Eye size={15} />{expanded ? "Hide PDF" : "View PDF"}
+                  </button>
+                </div>
                 {expanded && <div className="px-4 pb-4"><AttachmentPdf key={id} workspace={workspace} record={record} id={id} name={name} /></div>}
               </li>;
             })}
@@ -189,9 +191,23 @@ export default function RecordView({
   const [emailTab, setEmailTab] = useState<"Mails" | "Drafts" | "Scheduled">("Mails");
   const [mailFlow, setMailFlow] = useState<InventoryMailFlow>();
   const [mailNotice, setMailNotice] = useState("");
+  const [pendingMailIds, setPendingMailIds] = useState<string[]>([]);
   const [recordMail, setRecordMail] = useState<{ record: string; mails: Mail[]; documents: IssuedDocument[] }>();
   const [openMailId, setOpenMailId] = useState<string>();
   const updateRecordMail = useCallback((record: string, mails: Mail[], documents: IssuedDocument[]) => setRecordMail({ record, mails, documents }), []);
+  useEffect(() => {
+    const latestMailList = recordMail;
+    if (!pendingMailIds.length || !latestMailList || latestMailList.record !== inventory?.record) return;
+    const tracked = pendingMailIds.map((id) => latestMailList.mails.find((mail) => mail.id === id)).filter((mail): mail is Mail => Boolean(mail));
+    if (tracked.length !== pendingMailIds.length || tracked.some((mail) => ["Queued", "Sending", "Scheduled"].includes(mail.status))) return;
+    const sent = tracked.filter((mail) => mail.status === "Sent").length;
+    const failed = tracked.filter((mail) => mail.status === "Failed").length;
+    const partial = tracked.filter((mail) => mail.status === "Partially Sent").length;
+    setMailNotice(failed || partial
+      ? `${sent} sent, ${failed + partial} need attention. Open the email for delivery details.`
+      : `${sent} email(s) sent successfully.`);
+    setPendingMailIds([]);
+  }, [pendingMailIds, recordMail, inventory?.record]);
   const openMail = recordMail?.record === inventory?.record ? recordMail?.mails.find((mail) => mail.id === openMailId) : undefined;
   const inventoryMailItems: RelatedItem[] = recordMail && recordMail.record === inventory?.record ? recordMail.mails.map((mail) => ({
     title: mail.subject || "Untitled email",
@@ -206,7 +222,11 @@ export default function RecordView({
 
   if (mailFlow && inventory) return <InventoryBulkMail workspace={inventory.workspace} targets={[mailFlow.target]}
     initialSelectedIds={[mailFlow.target.id]} singleRecipient initialTemplateCode={mailFlow.templateCode} initialDocumentCodes={mailFlow.documentCodes} initialIssuedDocument={mailFlow.issuedDocument} initialTemplateVersion={mailFlow.templateVersion}
-    onClose={() => setMailFlow(undefined)} onSaved={(notice) => { setMailFlow(undefined); setMailNotice(notice); }} />;
+    onClose={() => setMailFlow(undefined)} onSaved={(notice, mails) => {
+      setMailFlow(undefined);
+      setMailNotice(notice);
+      setPendingMailIds(notice.includes("queued") ? (mails ?? []).map((mail) => mail.id) : []);
+    }} />;
 
   return (
     <div className="w-full">

@@ -7,6 +7,7 @@ from starlette.concurrency import run_in_threadpool
 from sqlalchemy.exc import IntegrityError
 
 from yo.core.security import hash_password
+from yo.core.secret_box import encrypt_secret
 from yo.core.storage import STORAGE_DIR
 from yo.models.employee import Employee
 from yo.models.user import User
@@ -20,9 +21,21 @@ from yo.schemas.requests.employee import (
 
 class EmployeeService:
     ACCOUNT_FIELDS = {"username", "login_email", "password", "role", "is_active"}
+    SMTP_FIELDS = {
+        "smtp_mailer", "smtp_host", "smtp_port", "smtp_username", "smtp_password",
+        "smtp_encryption", "smtp_from_address", "smtp_from_name", "smtp_status",
+    }
 
     def __init__(self, repository: EmployeeRepository):
         self.repository = repository
+
+    @staticmethod
+    def _protect_smtp_password(values: dict, employee: Employee | None = None) -> None:
+        password = values.pop("smtp_password", None)
+        if password:
+            values["smtp_password"] = encrypt_secret(password)
+        elif employee is None:
+            values["smtp_password"] = None
 
     async def get_employee(
         self, employee_id: UUID | None = None, employee_code: str | None = None,
@@ -134,6 +147,7 @@ class EmployeeService:
         values = payload.model_dump(
             exclude=self.ACCOUNT_FIELDS | {"employee_code", "status", "workspace_ids"},
         )
+        self._protect_smtp_password(values)
         values.update(
             employee_code=code, status=1, user=user, workspaces=workspaces,
             created_by=user_id, updated_by=user_id,
@@ -147,6 +161,7 @@ class EmployeeService:
         values = payload.model_dump(
             exclude_unset=True, exclude=self.ACCOUNT_FIELDS | {"status", "workspace_ids"},
         )
+        self._protect_smtp_password(values)
         values.update(
             employee_code=code, status=0, workspaces=workspaces,
             created_by=user_id, updated_by=user_id,
@@ -158,6 +173,7 @@ class EmployeeService:
     ):
         employee = await self.get_employee(employee_id=employee_id)
         values = payload.model_dump(exclude_unset=True)
+        self._protect_smtp_password(values, employee)
         workspace_ids = values.pop("workspace_ids", None)
         if workspace_ids is not None:
             values["workspaces"] = await self._get_workspaces(workspace_ids)
@@ -211,6 +227,7 @@ class EmployeeService:
         values = payload.model_dump(
             exclude=self.ACCOUNT_FIELDS | {"status", "workspace_ids"},
         )
+        self._protect_smtp_password(values, employee)
         if "workspace_ids" in payload.model_fields_set:
             values["workspaces"] = await self._get_workspaces(payload.workspace_ids)
         user.workspaces = values.get("workspaces", employee.workspaces)

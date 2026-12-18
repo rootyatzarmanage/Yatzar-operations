@@ -317,9 +317,6 @@ export default function Inventory({ section }: { section: "products" | "template
                 <button type="button" className={buttonClass} disabled={!selectedMergeField} onClick={() => { updateTemplate({ body: `${template.body}<p>${selectedMergeField}</p>` }); setSelectedMergeField(""); }}>Insert field</button>
               </div>
             </details>
-            {source ? <Field label="Template HTML"><textarea className={`${inputClass} min-h-72 font-mono`} value={template.body}
-              onChange={(event) => updateTemplate({ body: event.target.value })} /></Field> :
-              <SummernoteEditor key={template.code || "new"} value={safeDocument(template.body)} onChange={(body) => updateTemplate({ body })} />}
             <details className="space-y-2 rounded-lg border border-gray-200 p-3 dark:border-gray-800">
               <summary className="cursor-pointer text-sm font-medium">Merge fields and defaults</summary>
               {TOKEN_HELP.map(([group, tokens]) => <p key={group} className="break-words text-xs text-gray-500"><b>{group}</b> {tokens}</p>)}
@@ -330,6 +327,9 @@ export default function Inventory({ section }: { section: "products" | "template
                     })} />)}
               </div>
             </details>
+            {source ? <Field label="Template HTML"><textarea className={`${inputClass} min-h-72 font-mono`} value={template.body}
+              onChange={(event) => updateTemplate({ body: event.target.value })} /></Field> :
+              <SummernoteEditor key={template.code || "new"} value={safeDocument(template.body)} onChange={(body) => updateTemplate({ body })} />}
           </>}
           {templateEditable && !preview && <div className="flex flex-wrap items-center gap-3">
             <button type="button" disabled={busy || !template.name.trim() || !/^[A-Z0-9][A-Z0-9_-]{0,23}$/.test(template.code)} className={primaryClass}

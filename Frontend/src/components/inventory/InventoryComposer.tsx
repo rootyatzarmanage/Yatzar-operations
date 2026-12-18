@@ -29,12 +29,14 @@ export const draftFromMail = (mail: Mail & { html: string }): MailDraft => ({
 
 const addresses = (value: string) => value.split(/[,;\s]+/).map((address) => address.trim()).filter(Boolean);
 
-export default function InventoryComposer({ initial, documents, workspace, record, workspaceFrom, userFrom, onClose, onSaved }: {
+export default function InventoryComposer({ initial, documents, workspace, record, workspaceFrom, userFrom, userSmtpFrom, userSmtpConfigured, onClose, onSaved }: {
   initial: MailDraft; documents: IssuedDocument[]; workspace: string; record: string;
-  workspaceFrom: string | null; userFrom: string; onClose: () => void; onSaved: (mail: Mail) => void;
+  workspaceFrom: string | null; userFrom: string; userSmtpFrom: string | null; userSmtpConfigured: boolean;
+  onClose: () => void; onSaved: (mail: Mail) => void;
 }) {
   const [draft, setDraft] = useState(() => initial.locked ? initial : {
-    ...initial, attachments: initial.attachments.filter((id) => documents.some((doc) => doc.id === id && doc.can_attach)),
+    ...initial, sender: initial.sender === "manual" ? "workspace" as Sender : initial.sender,
+    attachments: initial.attachments.filter((id) => documents.some((doc) => doc.id === id && doc.can_attach)),
   });
   const removedUnavailableAttachments = !initial.locked && initial.attachments.some((id) =>
     !documents.some((doc) => doc.id === id && doc.can_attach));
@@ -44,7 +46,7 @@ export default function InventoryComposer({ initial, documents, workspace, recor
   const [error, setError] = useState("");
   const [showBcc, setShowBcc] = useState(Boolean(initial.bcc));
   const patch = (values: Partial<MailDraft>) => setDraft((current) => ({ ...current, ...values }));
-  const from = draft.locked ? draft.from : draft.sender === "workspace" ? workspaceFrom : draft.sender === "user" ? userFrom : draft.from;
+  const from = draft.locked ? draft.from : draft.sender === "workspace" ? workspaceFrom : userSmtpFrom;
   const submit = async (mode: "send" | "schedule" | "draft") => {
     if (busy) return;
     setBusy(true);
@@ -57,7 +59,7 @@ export default function InventoryComposer({ initial, documents, workspace, recor
         throw new Error("Choose a future delivery time.");
       }
       const mail = await saveInventoryMail(workspace, record, {
-        id: draft.id, mode, template_code: draft.templateCode, sender: draft.sender, manual_from: draft.sender === "manual" ? draft.from.trim() || null : null,
+        id: draft.id, mode, template_code: draft.templateCode, sender: draft.sender, manual_from: null,
         to_emails: addresses(draft.to), cc_emails: addresses(draft.cc), bcc_emails: addresses(draft.bcc ?? ""), subject: draft.subject,
         html: draft.html, attachment_ids: draft.attachments,
         scheduled_at: mode === "schedule" ? new Date(draft.scheduledAt).toISOString() : null,
@@ -80,12 +82,9 @@ export default function InventoryComposer({ initial, documents, workspace, recor
       {!draft.locked && <Field label="From address"><select className={inputClass} value={draft.sender}
         onChange={(event) => patch({ sender: event.target.value as Sender })}>
         <option value="workspace">Workspace{workspaceFrom ? ` · ${workspaceFrom}` : " · address required"}</option>
-        <option value="user">Signed-in user · {userFrom}</option>
-        <option value="manual">Enter manually</option>
+        <option value="user" disabled={!userSmtpConfigured}>Signed-in user · {userFrom}{!userSmtpConfigured ? " · SMTP not configured" : ""}</option>
       </select></Field>}
-      {draft.locked || draft.sender === "manual" ?
-        <TextField label={draft.locked ? "From" : "Manual From address"} type="email" value={draft.from} onChange={(value) => patch({ from: value })} /> :
-        <TextField label="Selected sender" value={from ?? ""} onChange={() => {}} disabled />}
+      <TextField label={draft.locked ? "From" : "Selected sender"} value={from ?? ""} onChange={() => {}} disabled />
       <TextField label="To" value={draft.to} onChange={(to) => patch({ to })} />
       <TextField label="Cc" value={draft.cc} onChange={(cc) => patch({ cc })} />
       {showBcc ? <TextField label="Bcc" value={draft.bcc ?? ""} onChange={(bcc) => patch({ bcc })} /> : !draft.locked && <div><button type="button" className={buttonClass} onClick={() => setShowBcc(true)}>Add Bcc</button></div>}

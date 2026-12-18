@@ -128,6 +128,8 @@ type Inventory = {
   rate: Rate | null;
   workspace_from: string | null;
   user_from: string;
+  user_smtp_configured: boolean;
+  user_smtp_from: string | null;
 };
 
 export type InventoryRecord = {

@@ -138,9 +138,9 @@ export function RecordPricing({ profile, setProfile, defaults, rate, company, pr
   </div>;
 }
 
-export function RecordProgress({ profile, setProfile, readOnly, openDocument, batchTotal }: {
+export function RecordProgress({ profile, setProfile, readOnly, openDocument, documentCodes, batchTotal }: {
   profile: Profile; setProfile: (profile: Profile) => void; readOnly: boolean;
-  openDocument: (code: string) => void; batchTotal: number;
+  openDocument: (code: string) => void; documentCodes: string[]; batchTotal: number;
 }) {
   const applicable = STEPS.filter((step) => !profile.steps[step.k]?.na);
   const done = applicable.filter((step) => profile.steps[step.k]?.done).length;
@@ -161,7 +161,7 @@ export function RecordProgress({ profile, setProfile, readOnly, openDocument, ba
                 onChange={(active) => change(step.k, { done: active, date: active ? new Date().toISOString().slice(0, 10) : "" })} />
               {step.optional && <Flag label="Not applicable" checked={Boolean(value.na)} disabled={readOnly}
                 onChange={(na) => change(step.k, { na, ...(na ? { done: false, date: "" } : {}) })} />}
-              {step.doc && <button type="button" className={buttonClass} onClick={() => openDocument(step.doc!)}>Open template</button>}
+              {step.doc && documentCodes.includes(step.doc) && <button type="button" className={buttonClass} onClick={() => openDocument(step.doc!)}>Open template</button>}
             </div>
             {value.date && <p className="text-xs text-gray-500">Completed {value.date}</p>}
             <TextField label="Note" value={value.note ?? ""} disabled={readOnly} onChange={(note) => change(step.k, { note })} />

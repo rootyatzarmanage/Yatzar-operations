@@ -13,11 +13,13 @@ from sqlalchemy import select, or_, and_, func, exists, text
 from yo.core.config import settings
 from yo.core.database import AsyncSessionLocal, engine
 from yo.core.email import send_email
+from yo.core.exceptions import AppException
 from yo.core.mail_schedule import aware, occurrence, reminder_offset
-from yo.models.calendar_event import CalendarEvent
+from yo.models.calendar_event import CalendarEvent, CalendarEventGuest
 from yo.models.call import Call
 from yo.models.contact import Contact, ContactTag
 from yo.models.email_marketing import EmailMarketing, EmailMarketingRecipient
+from yo.models.employee import Employee
 from yo.models.mail_delivery import MailDelivery
 from yo.models.inventory import InventoryMail
 from yo.services.inventory import process_inventory_mail
@@ -68,6 +70,24 @@ async def workspace_smtp(session, workspace_id):
         "username": ws.mail_username or "", "password": decrypt_secret(ws.mail_password),
         "encryption": ws.mail_encryption or "TLS", "from_address": ws.mail_from_address,
         "from_name": ws.mail_from_name or ws.name,
+    }
+
+
+async def employee_smtp(session, user_id):
+    employee = await session.scalar(select(Employee).where(
+        Employee.user_id == user_id, Employee.status == 1, Employee.deleted_at.is_(None),
+    ))
+    if not employee or employee.smtp_status != "Enabled":
+        raise AppException("Enable SMTP for this employee in Yatzar Team → Mails before using the signed-in sender.", 409)
+    password = decrypt_secret(employee.smtp_password)
+    if not all((employee.smtp_host, employee.smtp_port, employee.smtp_username, password,
+                employee.smtp_encryption, employee.smtp_from_address, employee.smtp_from_name)):
+        raise AppException("Complete this employee's SMTP settings in Yatzar Team → Mails before sending.", 409)
+    return {
+        "mailer": employee.smtp_mailer or "smtp", "host": employee.smtp_host,
+        "port": employee.smtp_port, "username": employee.smtp_username,
+        "password": password, "encryption": employee.smtp_encryption,
+        "from_address": employee.smtp_from_address, "from_name": employee.smtp_from_name,
     }
 
 

@@ -2,7 +2,7 @@ import uuid
 from datetime import date
 
 from sqlalchemy import (
-    CheckConstraint, Column, Date, ForeignKey, SmallInteger, String, Table, Text, Uuid,
+    CheckConstraint, Column, Date, ForeignKey, Integer, SmallInteger, String, Table, Text, Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -89,6 +89,15 @@ class Employee(Base, TimestampMixin, SoftDeleteMixin):
     skills: Mapped[str | None] = mapped_column(Text)
     qualifications: Mapped[str | None] = mapped_column(Text)
     remarks: Mapped[str | None] = mapped_column(Text)
+    smtp_mailer: Mapped[str | None] = mapped_column(String(20))
+    smtp_host: Mapped[str | None] = mapped_column(String(255))
+    smtp_port: Mapped[int | None] = mapped_column(Integer)
+    smtp_username: Mapped[str | None] = mapped_column(String(320))
+    smtp_password: Mapped[str | None] = mapped_column(Text)
+    smtp_encryption: Mapped[str | None] = mapped_column(String(20))
+    smtp_from_address: Mapped[str | None] = mapped_column(String(320))
+    smtp_from_name: Mapped[str | None] = mapped_column(String(150))
+    smtp_status: Mapped[str | None] = mapped_column(String(20))
 
     user: Mapped["User | None"] = relationship(back_populates="employee")
     workspaces: Mapped[list["Workspace"]] = relationship(

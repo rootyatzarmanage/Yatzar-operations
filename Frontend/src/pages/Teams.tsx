@@ -44,7 +44,7 @@ import { useTranslation } from "react-i18next";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { ApiValidationError } from "@/api/client";
 import { getStorageFileUrl } from "@/api/storage";
-import { Eye, EyeOff, Filter, Image as ImageIcon } from "lucide-react";
+import { Eye, EyeOff, Filter, Image as ImageIcon, Mail as MailIcon } from "lucide-react";
 
 type Field = {
   name: string;
@@ -53,6 +53,7 @@ type Field = {
   required?: boolean;
   options?: string[];
   description?: string;
+  placeholder?: string;
   searchable?: boolean;
 };
 type WorkspaceOption = Pick<Workspace, "id" | "name">;
@@ -277,6 +278,21 @@ const fieldGroups: {
     ],
   },
   {
+    label: "Mails",
+    icon: MailIcon,
+    fields: [
+      { name: "smtp_mailer", label: "Mailer", options: ["smtp"], searchable: false },
+      { name: "smtp_host", label: "Host" },
+      { name: "smtp_port", label: "Port", type: "number" },
+      { name: "smtp_username", label: "Username" },
+      { name: "smtp_password", label: "Password", type: "password-toggle", placeholder: "SMTP password", description: "Password is encrypted and never shown after saving. Leave blank to keep the current password." },
+      { name: "smtp_encryption", label: "Encryption", options: ["TLS", "SSL", "none"], searchable: false },
+      { name: "smtp_from_address", label: "From Address", type: "email" },
+      { name: "smtp_from_name", label: "From Name" },
+      { name: "smtp_status", label: "Status", options: ["Enabled", "Disabled"], searchable: false },
+    ],
+  },
+  {
     label: "Documents / Other",
     icon: GridIcon,
     fields: [
@@ -375,6 +391,10 @@ function employeeToFormValues(employee: EmployeeRecord): TeamFormValues {
       .flatMap((group) => group.fields)
       .map((field) => [field.name, String(employee[field.name] ?? "")]),
   );
+  values.smtp_mailer ||= "smtp";
+  values.smtp_port ||= "587";
+  values.smtp_encryption ||= "TLS";
+  values.smtp_status ||= "Disabled";
   const workspaceIds = getEmployeeWorkspaceIds(String(employee.login_email ?? ""));
   if (workspaceIds) values.workspace_ids = workspaceIds.join(",");
   return values;
@@ -900,7 +920,7 @@ function FieldControl({
     );
   return field.type === "password-toggle" ? (
     <div className="relative">
-      <input type={showPassword ? "text" : "password"} value={value} onChange={(event) => onValueChange(event.target.value)} placeholder={`Enter ${field.label.toLowerCase()}`} className={`${inputClass} ${fieldClass} pe-11`} />
+      <input type={showPassword ? "text" : "password"} autoComplete="new-password" value={value} onChange={(event) => onValueChange(event.target.value)} placeholder={field.placeholder ?? `Enter ${field.label.toLowerCase()}`} className={`${inputClass} ${fieldClass} pe-11`} />
       <button type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} className="absolute inset-y-0 end-0 flex items-center px-3 text-gray-500">
         {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
       </button>
@@ -922,6 +942,8 @@ export default function Teams() {
   const navigate = useNavigate();
   const { t } = useTranslation();
   const { user } = useAuth();
+  const canManageMail = user?.role === "Super Admin" || user?.role === "Admin";
+  const visibleFieldGroups = canManageMail ? fieldGroups : fieldGroups.filter((group) => group.label !== "Mails");
   const canView = hasPermission(user, "Teams", "view");
   const canCreate = hasPermission(user, "Teams", "create");
   const canUpdate = hasPermission(user, "Teams", "update");
@@ -1253,7 +1275,7 @@ export default function Teams() {
     if (saveLock.current) return;
     if (editingCode ? !canUpdate : !canCreate) return;
     const requiredErrors: Record<string, string> = {};
-    fieldGroups.forEach((group) => {
+    visibleFieldGroups.forEach((group) => {
       group.fields.forEach((field) => {
         if (!field.required || field.name === "employee_code") return;
         if (editingCode && field.name === "password") return;
@@ -1281,7 +1303,7 @@ export default function Teams() {
       });
     });
     setValidationErrors(requiredErrors);
-    const firstInvalidTab = fieldGroups.findIndex((group) =>
+    const firstInvalidTab = visibleFieldGroups.findIndex((group) =>
       group.fields.some((field) => requiredErrors[field.name]),
     );
     if (firstInvalidTab >= 0) {
@@ -1296,7 +1318,7 @@ export default function Teams() {
     saveLock.current = true;
     setIsSaving(true);
     try {
-      const allowedFields = new Set(fieldGroups.flatMap((group) => group.fields.map((field) => field.name)).filter((name) => name !== "employee_code" && name !== "permanent_address"));
+      const allowedFields = new Set(visibleFieldGroups.flatMap((group) => group.fields.map((field) => field.name)).filter((name) => name !== "employee_code" && name !== "permanent_address"));
       const payload: Record<string, unknown> = {
         ...Object.fromEntries(Object.entries(formValues).filter(([name]) => allowedFields.has(name))),
         is_active: formValues.is_active === "true",
@@ -1362,9 +1384,9 @@ export default function Teams() {
         const fields: Record<string, string> = {};
         const tabs = new Set<number>();
         for (const [name, message] of Object.entries(error.fields)) {
-          if (fieldGroups.some((group) => group.fields.some((field) => field.name === name))) {
+          if (visibleFieldGroups.some((group) => group.fields.some((field) => field.name === name))) {
             fields[name] = message;
-            tabs.add(fieldGroups.findIndex((group) => group.fields.some((field) => field.name === name)));
+            tabs.add(visibleFieldGroups.findIndex((group) => group.fields.some((field) => field.name === name)));
           } else {
             setApiError(`The server rejected “${name}”. Please check the form value and try again.`);
           }
@@ -1393,9 +1415,10 @@ export default function Teams() {
     saveLock.current = true;
     setIsSaving(true);
     try {
-      // Keep the password and the preview employee code out of the draft
+      // Keep secrets and the preview employee code out of the draft
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { employee_code, password, ...safeValues } = formValues;
+      const { employee_code, password, smtp_password, ...safeValues } = formValues;
+      if (!canManageMail) fieldGroups.find((group) => group.label === "Mails")?.fields.forEach((field) => { delete safeValues[field.name]; });
       Object.keys(selectedFiles).forEach((name) => delete safeValues[name]);
       const savedDraft = await saveEmployeeDraft(safeValues, draftId ?? undefined);
       setDraftId(savedDraft.id);
@@ -1426,6 +1449,10 @@ export default function Teams() {
     setEditingCode(null);
     setDraftId(draft.id);
     setFormValues({
+      smtp_mailer: "smtp",
+      smtp_port: "587",
+      smtp_encryption: "TLS",
+      smtp_status: "Disabled",
       ...draft.data,
       employee_code: nextEmployeeCode(),
     });
@@ -1528,7 +1555,7 @@ export default function Teams() {
               onClick={() => {
                 setEditingCode(null);
                 setDraftId(null);
-                setFormValues({ employee_code: nextEmployeeCode() });
+                setFormValues({ smtp_mailer: "smtp", smtp_port: "587", smtp_encryption: "TLS", smtp_status: "Disabled", employee_code: nextEmployeeCode() });
                 setIsDifferentAddress(false);
                 setValidationErrors({});
                 setSuccessMessage("");
@@ -1959,7 +1986,7 @@ export default function Teams() {
           </div>
           <div className="max-w-full overflow-x-auto border-b border-gray-200 px-4 sm:px-5 dark:border-gray-800" role="tablist" aria-label="Employee form sections">
             <div className="flex min-w-max gap-6">
-              {fieldGroups.map((group, index) => {
+              {visibleFieldGroups.map((group, index) => {
                 const Icon = group.icon;
                 return (
                   <button
@@ -1984,7 +2011,7 @@ export default function Teams() {
                   Current address
                 </h4>
               )}
-              {fieldGroups[activeTab].fields.map((field) => (
+              {visibleFieldGroups[activeTab].fields.map((field) => (
                 <div
                   key={field.name}
                   className={
@@ -2063,13 +2090,13 @@ export default function Teams() {
                 </div>
               ))}
             </div>
-            {activeTab < fieldGroups.length - 1 && (
+            {activeTab < visibleFieldGroups.length - 1 && (
               <div className="mt-6 flex justify-end">
                 <button
                   type="button"
                   onClick={() =>
                     setActiveTab((current) =>
-                      Math.min(fieldGroups.length - 1, current + 1),
+                      Math.min(visibleFieldGroups.length - 1, current + 1),
                     )
                   }
                   className="h-10 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600"
@@ -2090,7 +2117,7 @@ export default function Teams() {
             </header>
             {previewEmployee && <div className="space-y-6 p-6">
               {typeof previewEmployee.photo === "string" && previewEmployee.photo && <img src={getEmployeeFileUrl(previewEmployee.photo)} alt={`${previewEmployee.employee_name || "Employee"} profile`} className="size-24 rounded-xl border border-gray-200 object-cover dark:border-gray-700" />}
-              {fieldGroups.map((group) => <section key={group.label}><h3 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">{group.label}</h3><div className="grid gap-3 sm:grid-cols-2">{group.fields.filter((field) => field.type !== "password-toggle" && field.type !== "file").map((field) => { const rawValue = (previewEmployee as unknown as Record<string, unknown>)[field.name]; const value = typeof rawValue === "boolean" ? (rawValue ? "Yes" : "No") : typeof rawValue === "string" || typeof rawValue === "number" ? String(rawValue) : "—"; return <div key={field.name}><span className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">{field.label}</span><div className="min-h-10 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:border-gray-700 dark:bg-white/[0.02] dark:text-gray-200">{value || "—"}</div></div>; })}</div></section>)}
+              {visibleFieldGroups.map((group) => <section key={group.label}><h3 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">{group.label}</h3><div className="grid gap-3 sm:grid-cols-2">{group.fields.filter((field) => field.type !== "password-toggle" && field.type !== "file").map((field) => { const rawValue = (previewEmployee as unknown as Record<string, unknown>)[field.name]; const value = typeof rawValue === "boolean" ? (rawValue ? "Yes" : "No") : typeof rawValue === "string" || typeof rawValue === "number" ? String(rawValue) : "—"; return <div key={field.name}><span className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">{field.label}</span><div className="min-h-10 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:border-gray-700 dark:bg-white/[0.02] dark:text-gray-200">{value || "—"}</div></div>; })}</div></section>)}
               <div className="flex justify-end"><button type="button" onClick={() => { setPreviewEmployee(null); clearEmployeeActionUrl(); }} className="h-10 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5">Close</button></div>
             </div>}
           </section>

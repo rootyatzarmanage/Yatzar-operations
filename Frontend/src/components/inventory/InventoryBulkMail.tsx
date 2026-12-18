@@ -1,7 +1,7 @@
 import { ArrowLeft, CheckCircle2, ChevronRight, Clock, Eye, FileText, Mail, Paperclip, Pencil, Plus, Search, Send, Tag, X } from "lucide-react";
 import { Component, type Dispatch, type ErrorInfo, type ReactNode, type SetStateAction, useEffect, useRef, useState } from "react";
 import SummernoteEditor from "@/components/activities/SummernoteEditor";
-import { findTemplateVersion, getInventory, getInventoryRecord, saveInventoryBatch, saveInventoryProfile, saveInventorySettings, type InventoryBatchMessage, type InventoryRecord, type IssuedDocument, type Profile, type Sender, type Template } from "@/api/inventory";
+import { findTemplateVersion, getInventory, getInventoryRecord, saveInventoryBatch, saveInventoryProfile, saveInventorySettings, type InventoryBatchMessage, type InventoryRecord, type IssuedDocument, type Mail as InventoryMailType, type Profile, type Sender, type Template } from "@/api/inventory";
 import { DocumentPreview, safeDocument } from "./DocumentPreview";
 import { CLIENT_FIELD_MAP, DEFAULT_RATE, DEFAULT_SETTINGS, SETTINGS_FIELD_MAP, documentFieldKeys, renderDoc, pageHTML } from "./documentEngine";
 import { Field, InventoryMessage, TextField, buttonClass, inputClass, primaryClass } from "./InventoryFields";
@@ -56,7 +56,7 @@ const panel = "min-w-0 space-y-4 p-4 sm:p-5";
 
 type BulkMailProps = {
   workspace: string; targets: Target[]; initialSelectedIds: string[]; tagOptions?: TagOption[]; singleRecipient?: boolean;
-  initialTemplateCode?: string; initialDocumentCodes?: string[]; initialIssuedDocument?: IssuedDocument; initialTemplateVersion?: { code: string; version: number }; onClose: () => void; onSaved: (message: string) => void;
+  initialTemplateCode?: string; initialDocumentCodes?: string[]; initialIssuedDocument?: IssuedDocument; initialTemplateVersion?: { code: string; version: number }; onClose: () => void; onSaved: (message: string, mails?: InventoryMailType[]) => void;
 };
 
 class InventoryBulkMailBoundary extends Component<{ children: ReactNode; onClose: () => void }, { failed: boolean; message: string }> {
@@ -121,7 +121,6 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
     insertedLines.current.delete(code);
   };
   const [sender, setSender] = useState<Sender>("workspace");
-  const [from, setFrom] = useState("");
   const [ccRows, setCcRows] = useState<CopyRecipient[]>([]);
   const [bccRows, setBccRows] = useState<CopyRecipient[]>([]);
   const cc = ccRows.flatMap((row) => split(row.address));
@@ -410,7 +409,7 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
     setError("");
     try {
       if (template && !emailTemplate) throw new Error("The selected email template version is no longer available.");
-      const fromAddress = sender === "workspace" ? config.workspace_from : sender === "user" ? config.user_from : from.trim();
+      const fromAddress = sender === "workspace" ? config.workspace_from : config.user_smtp_from;
       const seen = new Set<string>();
       const recipients = selected.filter((target) => {
         const email = to[target.id]?.trim().toLowerCase();
@@ -440,14 +439,14 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
           });
         }
         return { record_id: target.id, issue_documents, mail: {
-          id: idFor(target.id), mode, sender, manual_from: sender === "manual" ? from.trim() || null : null,
+          id: idFor(target.id), mode, sender, manual_from: null,
           template_code: template || null, to_emails: split(to[target.id] ?? ""), cc_emails: cc, bcc_emails: bcc,
           subject: readText(render(target, { body: subject }).html), html: render(target, { body }).html,
           attachment_ids: issuedAttachment && target.id === initialSelectedIds[0] ? [issuedAttachment.id] : [], document_codes: attachments, scheduled_at: mode === "schedule" ? new Date(when).toISOString() : null,
         } };
       });
       const result = await saveInventoryBatch(workspace, messages);
-      onSaved(`${result.length} email(s) ${mode === "draft" ? "saved as drafts" : mode === "schedule" ? "scheduled" : "queued for delivery"}.`);
+      onSaved(`${result.length} email(s) ${mode === "draft" ? "saved as drafts" : mode === "schedule" ? "scheduled" : "queued for delivery"}.`, result);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not submit the emails."); }
     finally { setBusy(false); }
   };
@@ -609,7 +608,7 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
               <div className="flex items-center gap-3 border-b border-gray-100 pb-4 dark:border-gray-800">
                 <span className="rounded-full bg-brand-50 p-2 text-brand-500"><Mail size={18}/></span>
                 <div className="min-w-0 break-words text-sm">
-                  <p>{sender === "manual" ? from : sender === "user" ? config.user_from : config.workspace_from || "Choose a sender"}</p>
+                  <p>{sender === "user" ? config.user_smtp_from || config.user_from : config.workspace_from || "Choose a sender"}</p>
                   <p className="text-gray-500">To {to[active.id] || active.name}</p>
                   {!!cc.length && <p className="text-gray-500">Cc {cc.join(", ")}</p>}
                   {!!bcc.length && <p className="text-gray-500">Bcc {bcc.join(", ")}</p>}
@@ -622,14 +621,12 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="From address"><select className={inputClass} value={sender} onChange={(event) => setSender(event.target.value as Sender)}>
                 <option value="workspace">Workspace · {config.workspace_from || "Address required"}</option>
-                <option value="user">Signed-in user · {config.user_from}</option>
-                <option value="manual">Enter manually</option>
+                <option value="user" disabled={!config.user_smtp_configured}>Signed-in user · {config.user_from}{!config.user_smtp_configured ? " · SMTP not configured" : ""}</option>
               </select></Field>
               <Field label="Email template"><button type="button" className={`${buttonClass} w-full truncate text-left`} onClick={() => { setFieldSearch(""); setTemplateStage(""); setPicker("email"); }}>
                 {emailTemplate ? `${emailTemplate.name}${emailVersion === undefined ? "" : ` · Version ${emailTemplate.version}`}` : "Blank message · Choose template"}
               </button></Field>
             </div>
-            {sender === "manual" && <TextField label="Manual From address" value={from} onChange={setFrom} type="email" />}
             <div className="flex items-end gap-3">
               {singleRecipient && active && <div className="min-w-0 flex-1">
                 <TextField label="To" type="email" value={to[active.id] ?? ""} onChange={value => setTo(current => ({ ...current, [active.id]: value }))}/>

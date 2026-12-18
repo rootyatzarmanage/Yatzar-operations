@@ -48,14 +48,15 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const dirty = profile !== savedProfile;
-  const availableTemplates = config?.templates.filter((item) => item.kind === templateKind) ?? [];
+  const recordTemplates = config?.templates.filter((item) => !item.internal) ?? [];
+  const availableTemplates = recordTemplates.filter((item) => item.kind === templateKind);
   const currentTemplate = availableTemplates.find((item) => item.code === code) ?? availableTemplates[0];
   const versionValue = versionSelection?.code === currentTemplate?.code ? versionSelection?.value : undefined;
-  const template = currentTemplate && (versionValue?.startsWith("template:")
-    ? findTemplateVersion(currentTemplate, Number(versionValue.slice("template:".length))) ?? currentTemplate
-    : currentTemplate);
+  const selectedTemplate = currentTemplate && versionValue?.startsWith("template:")
+    ? findTemplateVersion(currentTemplate, Number(versionValue.slice("template:".length))) : undefined;
+  const template = selectedTemplate && !selectedTemplate.internal ? selectedTemplate : currentTemplate;
   const templateFields = useMemo(() => template ? documentFieldKeys(template) : [], [template]);
-  const historicalTemplates = currentTemplate?.history?.filter((item) => item.kind === currentTemplate.kind).slice().reverse() ?? [];
+  const historicalTemplates = currentTemplate?.history?.filter((item) => item.kind === currentTemplate.kind && !item.internal).slice().reverse() ?? [];
   const issuedVersions = entry?.documents.filter((doc) => doc.code === currentTemplate?.code && doc.status !== "Void").slice().reverse() ?? [];
   const selectedVersion = issuedVersions.find((doc) => doc.id === versionValue);
   const selectedVersionId = selectedVersion?.id;
@@ -81,7 +82,7 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
       const initial = details.profile ?? blankProfile(rate.plans.find((plan) => plan.name === "Starter")?.name ?? rate.plans[0].name, rate.years[0][0]);
       setProfile(initial);
       setSavedProfile(initial);
-      setCode((value) => value || settings.templates.find((template) => template.kind === "doc")?.code || settings.templates[0]?.code || "");
+      setCode((value) => value || settings.templates.find((template) => template.kind === "doc" && !template.internal)?.code || settings.templates.find((template) => !template.internal)?.code || "");
     }).catch((reason: unknown) => { if (current) setError(errorText(reason)); });
     return () => { current = false; };
   }, [workspace, record]);
@@ -93,8 +94,8 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
       void getInventory(workspace).then((latest) => {
         if (id !== requestId) return;
         setConfig(latest);
-        setCode((selected) => latest.templates.some((item) => item.code === selected)
-          ? selected : latest.templates.find((item) => item.kind === "doc")?.code ?? latest.templates[0]?.code ?? "");
+        setCode((selected) => latest.templates.some((item) => item.code === selected && !item.internal)
+          ? selected : latest.templates.find((item) => item.kind === "doc" && !item.internal)?.code ?? latest.templates.find((item) => !item.internal)?.code ?? "");
       }).catch(() => {});
     };
     const unsubscribe = subscribeToTemplateUpdates(workspace, refresh);
@@ -238,8 +239,9 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
     "Save these overrides and issue this document?", "Save and issue",
   );
   const openTemplate = (next: string) => {
-    const item = config.templates.find((entry) => entry.code === next);
-    if (item) setTemplateKind(item.kind);
+    const item = recordTemplates.find((entry) => entry.code === next);
+    if (!item) return;
+    setTemplateKind(item.kind);
     setCode(next);
     setTab("Documents");
   };
@@ -284,7 +286,7 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
     {tab === "Pricing" && <RecordPricing profile={{ ...profile, options: client.opt }} setProfile={setProfile}
       defaults={entry.defaults} rate={rate} company={company} products={config.products} columns={config.columns} readOnly={!canUpdate || busy} />}
     {tab === "Progress" && <RecordProgress profile={profile} setProfile={setProfile} readOnly={!canUpdate || busy}
-      openDocument={openTemplate} batchTotal={calc(client, rate, company).batches} />}
+      openDocument={openTemplate} documentCodes={recordTemplates.map((item) => item.code)} batchTotal={calc(client, rate, company).batches} />}
     {tab === "Documents" && <div className="grid items-start gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
       <aside className={`${inventoryCard} max-h-[75vh] overflow-y-auto`}>
         <TemplateTypeSelect value={templateKind} onChange={setTemplateKind} />
@@ -408,7 +410,8 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
         </table></div>
       </section>
       {composer && <InventoryComposer key={composer.id} initial={composer} documents={entry.documents} workspace={workspace} record={record}
-        workspaceFrom={config.workspace_from} userFrom={config.user_from} onClose={() => setComposer(undefined)} onSaved={(mail) => {
+        workspaceFrom={config.workspace_from} userFrom={config.user_from} userSmtpFrom={config.user_smtp_from}
+        userSmtpConfigured={config.user_smtp_configured} onClose={() => setComposer(undefined)} onSaved={(mail) => {
           setEntry({ ...entry, mails: [mail, ...entry.mails.filter((item) => item.id !== mail.id)] });
           setComposer(undefined);
           setMessage(mail.status === "Draft" ? "Draft saved." : mail.status === "Scheduled" ? "Email scheduled." : "Email queued for delivery.");

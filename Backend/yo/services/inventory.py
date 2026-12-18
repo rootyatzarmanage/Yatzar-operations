@@ -137,14 +137,15 @@ async def deliver_inventory_mail(mail_id):
         config = None
         docs = []
         try:
-            from yo.services.mail_worker import workspace_smtp
+            from yo.services.mail_worker import employee_smtp, workspace_smtp
 
             workspace = await session.get(Workspace, row.workspace_id)
             contact = await session.get(Contact, row.contact_id)
             if (not workspace or workspace.deleted_at or workspace.status != "Enabled"
                 or not contact or contact.deleted_at or contact.workspace_id != row.workspace_id):
                 raise AppException("The record or workspace is no longer available.", 409)
-            config = await workspace_smtp(session, row.workspace_id)
+            config = (await employee_smtp(session, row.created_by) if row.sender == "user"
+                      else await workspace_smtp(session, row.workspace_id))
             if config is None:
                 if workspace.mail_status != "Enabled":
                     raise AppException("Workspace mail is disabled.", 409)
@@ -154,11 +155,12 @@ async def deliver_inventory_mail(mail_id):
             config = {
                 **config,
                 "envelope_from": config["from_address"],
-                "from_address": row.from_address,
-                "from_name": "" if row.sender == "manual" else config["from_name"],
             }
-            # Some SMTP relays rewrite From to the authenticated address.
-            reply_to = row.from_address if row.sender != "workspace" else None
+
+            # Non-workspace senders keep their selected address as Reply-To
+            # while sending through the configured SMTP account.
+            reply_to = (row.from_address if row.sender != "workspace"
+                        and row.from_address.lower() != config["from_address"].lower() else None)
             if row.attachment_ids:
                 docs = list(await session.scalars(select(InventoryDocument).where(
                     InventoryDocument.id.in_([UUID(value) for value in row.attachment_ids]),
