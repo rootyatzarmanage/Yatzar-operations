@@ -490,3 +490,93 @@ class EarlyCheckoutAndPerSessionFlagTests(unittest.TestCase):
         )
         self.assertEqual(m_half_duty, ("present", None, False))
         self.assertEqual(a_half_duty, ("duty", "Client visit", True))
+
+
+class LeaveNotificationEmailTests(unittest.IsolatedAsyncioTestCase):
+    async def test_leave_requested_and_approved_mail_delivery(self):
+        from yo.services import attendance_mail
+
+        req_id = uuid4()
+        emp_id = uuid4()
+        user_id = uuid4()
+        admin_id = uuid4()
+        leave_req = SimpleNamespace(
+            id=req_id,
+            employee_id=emp_id,
+            request_type="leave",
+            request_date=date(2026, 12, 21),
+            slot="morning",
+            detail_label="Casual leave",
+            reason="Family errand",
+            status="pending",
+            review_note="Approved",
+            reviewed_by=admin_id,
+            deleted_at=None,
+        )
+        employee = SimpleNamespace(
+            id=emp_id,
+            user_id=user_id,
+            employee_code="EMP-2026-0001",
+            employee_name="Aarav Mehta",
+            display_name="Aarav Mehta",
+            email="fallback@yatzar.com",
+            deleted_at=None,
+        )
+
+        class FakeSessionCtx:
+            def __init__(self, scalar_results, scalars_results):
+                self.session = AsyncMock()
+                self.session.scalar = AsyncMock(side_effect=scalar_results)
+                self.session.scalars = AsyncMock(side_effect=scalars_results)
+
+            async def __aenter__(self):
+                return self.session
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+        # 1. Leave requested -> notifies Super Admin
+        sent_calls = []
+
+        async def fake_send_email(to, subject, html_body, **kwargs):
+            sent_calls.append((to, subject, html_body, kwargs))
+
+        ctx_req = FakeSessionCtx(
+            scalar_results=[leave_req, employee, "aarav.login@yatzar.com"],
+            scalars_results=[["admin@yatzar.com", "boss@yatzar.com"]],
+        )
+        with (
+            patch.object(attendance_mail, "smtp_configured", return_value=True),
+            patch.object(attendance_mail, "AsyncSessionLocal", return_value=ctx_req),
+            patch.object(attendance_mail, "send_email", side_effect=fake_send_email),
+        ):
+            await attendance_mail.send_leave_requested_mail(req_id)
+
+        self.assertEqual(len(sent_calls), 1)
+        to_hdr, subj, body, kw = sent_calls[0]
+        self.assertEqual(to_hdr, "admin@yatzar.com, boss@yatzar.com")
+        self.assertIn("Leave Request: Aarav Mehta", subj)
+        self.assertIn("Casual leave", body)
+        self.assertIn("Family errand", body)
+        self.assertEqual(kw.get("reply_to"), "aarav.login@yatzar.com")
+
+        # 2. Leave approved -> notifies employee
+        leave_req.status = "approved"
+        sent_calls.clear()
+        ctx_appr = FakeSessionCtx(
+            scalar_results=[leave_req, employee, "aarav.login@yatzar.com", "admin@yatzar.com"],
+            scalars_results=[],
+        )
+        with (
+            patch.object(attendance_mail, "smtp_configured", return_value=True),
+            patch.object(attendance_mail, "AsyncSessionLocal", return_value=ctx_appr),
+            patch.object(attendance_mail, "send_email", side_effect=fake_send_email),
+        ):
+            await attendance_mail.send_leave_approved_mail(req_id)
+
+        self.assertEqual(len(sent_calls), 1)
+        to_hdr2, subj2, body2, kw2 = sent_calls[0]
+        self.assertEqual(to_hdr2, "aarav.login@yatzar.com")
+        self.assertIn("Leave Approved: Casual leave", subj2)
+        self.assertIn("has been approved", body2)
+        self.assertEqual(kw2.get("reply_to"), "admin@yatzar.com")

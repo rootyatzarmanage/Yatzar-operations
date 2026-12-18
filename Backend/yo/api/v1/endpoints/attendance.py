@@ -1,7 +1,7 @@
 from datetime import date
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, status
 
 from yo.core.auth.dependencies import CurrentUser
 from yo.core.database import DatabaseSession
@@ -43,6 +43,7 @@ from yo.schemas.responses.attendance import (
 )
 from yo.repositories.employee import EmployeeRepository
 from yo.services.attendance import AttendanceService, resolve_client_ip
+from yo.services.attendance_mail import send_leave_approved_mail, send_leave_requested_mail
 
 router = APIRouter(prefix="/attendance", tags=["Attendance"])
 
@@ -293,6 +294,7 @@ async def employee_test_punch(
 )
 async def create_employee_attendance_request(
     payload: EmployeeAttendanceRequestCreate,
+    background: BackgroundTasks,
     session: DatabaseSession,
     current_user: CurrentUser,
 ):
@@ -300,6 +302,9 @@ async def create_employee_attendance_request(
     data = await AttendanceService(session).create_employee_request(
         employee, payload, actor_id=current_user.id
     )
+    if data.request_type == "leave":
+        await session.commit()
+        background.add_task(send_leave_requested_mail, data.id)
     return SuccessResponse(message="Request sent for approval", data=data)
 
 
@@ -562,6 +567,7 @@ async def list_attendance_approvals(
 async def decide_attendance_approval(
     request_id: UUID,
     payload: ApprovalDecisionRequest,
+    background: BackgroundTasks,
     session: DatabaseSession,
     current_user: CurrentUser,
 ):
@@ -569,6 +575,9 @@ async def decide_attendance_approval(
     data = await AttendanceService(session).decide_request(
         request_id, payload.decision, payload.review_note, actor_id=current_user.id
     )
+    if payload.decision == "approved" and data.request_type == "leave":
+        await session.commit()
+        background.add_task(send_leave_approved_mail, data.id)
     return SuccessResponse(
         message=f"Request {payload.decision}",
         data=data,
@@ -581,6 +590,7 @@ async def decide_attendance_approval(
 )
 async def bulk_decide_attendance_approvals(
     payload: BulkApprovalDecisionRequest,
+    background: BackgroundTasks,
     session: DatabaseSession,
     current_user: CurrentUser,
 ):
@@ -588,6 +598,15 @@ async def bulk_decide_attendance_approvals(
     data = await AttendanceService(session).bulk_decide_requests(
         payload.request_ids, payload.decision, payload.review_note, actor_id=current_user.id
     )
+    approved_leave_ids = [
+        item.id
+        for item in data
+        if payload.decision == "approved" and item.request_type == "leave"
+    ]
+    if approved_leave_ids:
+        await session.commit()
+        for req_id in approved_leave_ids:
+            background.add_task(send_leave_approved_mail, req_id)
     return SuccessResponse(
         message=f"{len(data)} request(s) {payload.decision}",
         data=data,
