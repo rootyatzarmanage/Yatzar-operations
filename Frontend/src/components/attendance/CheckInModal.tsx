@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { MapPin, RefreshCw, Wifi, X } from "lucide-react";
+import { MapPin, RefreshCw, ShieldAlert, ShieldCheck, Wifi, X } from "lucide-react";
 import {
-  getEmployeeClientIp,
+  verifyEmployeeCheckIn,
+  type AttendanceVerifyResult,
   type EmployeeAttendanceLocation,
 } from "@/api/attendance";
 
@@ -12,7 +13,7 @@ type Props = {
   submitting: boolean;
   onClose: () => void;
   onConfirm: (payload: {
-    location_id: string | null;
+    location_id: string;
     latitude: number | null;
     longitude: number | null;
   }) => Promise<void>;
@@ -49,15 +50,15 @@ export default function CheckInModal({
       );
       if (matched) return matched.id;
     }
-    return punchLocations[0]?.id ?? "outside";
+    return punchLocations[0]?.id ?? "";
   })();
 
   const [selectedPlace, setSelectedPlace] = useState<string>(defaultPlaceId);
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [gpsStatus, setGpsStatus] = useState<"fetching" | "ready" | "error">("fetching");
   const [gpsMessage, setGpsMessage] = useState("Reading your GPS location…");
-  const [detectedIp, setDetectedIp] = useState<string | null>(null);
-  const [ipLoading, setIpLoading] = useState(true);
+  const [verifying, setVerifying] = useState(false);
+  const [verdict, setVerdict] = useState<AttendanceVerifyResult | null>(null);
   const [error, setError] = useState("");
 
   const captureGps = () => {
@@ -82,7 +83,7 @@ export default function CheckInModal({
       () => {
         setCoords(null);
         setGpsStatus("error");
-        setGpsMessage("GPS permission blocked or unavailable. Punch will be flagged if GPS is required.");
+        setGpsMessage("GPS permission blocked or unavailable.");
       },
       { enableHighAccuracy: true, timeout: 8000 },
     );
@@ -90,17 +91,6 @@ export default function CheckInModal({
 
   useEffect(() => {
     let active = true;
-    getEmployeeClientIp()
-      .then((info) => {
-        if (active) setDetectedIp(info.ip_address);
-      })
-      .catch(() => {
-        if (active) setDetectedIp(null);
-      })
-      .finally(() => {
-        if (active) setIpLoading(false);
-      });
-
     if (!navigator.geolocation) {
       Promise.resolve().then(() => {
         if (!active) return;
@@ -124,25 +114,65 @@ export default function CheckInModal({
           if (!active) return;
           setCoords(null);
           setGpsStatus("error");
-          setGpsMessage(
-            "GPS permission blocked or unavailable. Punch will be flagged if GPS is required.",
-          );
+          setGpsMessage("GPS permission blocked or unavailable.");
         },
         { enableHighAccuracy: true, timeout: 8000 },
       );
     }
-
     return () => {
       active = false;
     };
   }, []);
 
+  useEffect(() => {
+    if (!selectedPlace || gpsStatus === "fetching") return;
+    let active = true;
+    Promise.resolve()
+      .then(() => {
+        if (active) setVerifying(true);
+        return verifyEmployeeCheckIn({
+          location_id: selectedPlace,
+          latitude: coords?.lat ?? null,
+          longitude: coords?.lng ?? null,
+        });
+      })
+      .then((res) => {
+        if (active) {
+          setVerdict(res);
+          setError("");
+        }
+      })
+      .catch((reason: unknown) => {
+        if (active) {
+          setVerdict(null);
+          setError(
+            reason instanceof Error
+              ? reason.message
+              : "Unable to verify office location and IP.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setVerifying(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedPlace, coords, gpsStatus]);
+
+  const canCheckIn =
+    Boolean(selectedPlace) &&
+    gpsStatus !== "fetching" &&
+    !verifying &&
+    Boolean(verdict?.is_valid);
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (!canCheckIn) return;
     setError("");
     try {
       await onConfirm({
-        location_id: selectedPlace === "outside" ? null : selectedPlace,
+        location_id: selectedPlace,
         latitude: coords?.lat ?? null,
         longitude: coords?.lng ?? null,
       });
@@ -189,71 +219,51 @@ export default function CheckInModal({
             </p>
           )}
 
-          <div className="space-y-2">
-            {punchLocations.map((loc) => {
-              const selected = selectedPlace === loc.id;
-              return (
-                <button
-                  key={loc.id}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => setSelectedPlace(loc.id)}
-                  className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition ${
-                    selected
-                      ? "border-brand-500 bg-brand-50/70 dark:border-brand-400 dark:bg-brand-500/10"
-                      : "border-gray-200 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-white/[0.02]"
-                  }`}
-                >
-                  <MapPin
-                    size={17}
-                    className={`mt-0.5 shrink-0 ${
-                      selected ? "text-brand-500" : "text-gray-400"
+          {punchLocations.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-gray-300 p-5 text-center text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">
+              No registered office or site locations configured. Ask your Super Admin to add a check-in location.
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {punchLocations.map((loc) => {
+                const selected = selectedPlace === loc.id;
+                return (
+                  <button
+                    key={loc.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setSelectedPlace(loc.id)}
+                    className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition ${
+                      selected
+                        ? "border-brand-500 bg-brand-50/70 dark:border-brand-400 dark:bg-brand-500/10"
+                        : "border-gray-200 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-white/[0.02]"
                     }`}
-                  />
-                  <span className="min-w-0">
-                    <span className="block text-sm font-semibold text-gray-800 dark:text-white/90">
-                      {loc.name}
+                  >
+                    <MapPin
+                      size={17}
+                      className={`mt-0.5 shrink-0 ${
+                        selected ? "text-brand-500" : "text-gray-400"
+                      }`}
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-gray-800 dark:text-white/90">
+                        {loc.name}
+                      </span>
+                      <span className="block text-xs text-gray-500 dark:text-gray-400">
+                        {LOCATION_LABELS[loc.location_type] ?? "Location"} · {loc.radius_meters} m area ·{" "}
+                        {MODE_LABELS[loc.verification_mode] ?? loc.verification_mode}
+                      </span>
                     </span>
-                    <span className="block text-xs text-gray-500 dark:text-gray-400">
-                      {LOCATION_LABELS[loc.location_type] ?? "Location"} · {loc.radius_meters} m area ·{" "}
-                      {MODE_LABELS[loc.verification_mode] ?? loc.verification_mode}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-
-            <button
-              type="button"
-              aria-pressed={selectedPlace === "outside"}
-              onClick={() => setSelectedPlace("outside")}
-              className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition ${
-                selectedPlace === "outside"
-                  ? "border-brand-500 bg-brand-50/70 dark:border-brand-400 dark:bg-brand-500/10"
-                  : "border-gray-200 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-white/[0.02]"
-              }`}
-            >
-              <MapPin
-                size={17}
-                className={`mt-0.5 shrink-0 ${
-                  selectedPlace === "outside" ? "text-brand-500" : "text-gray-400"
-                }`}
-              />
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold text-gray-800 dark:text-white/90">
-                  Somewhere else
-                </span>
-                <span className="block text-xs text-gray-500 dark:text-gray-400">
-                  Outside registered boundaries · flagged for Super Admin approval
-                </span>
-              </span>
-            </button>
-          </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div className="space-y-2.5 rounded-xl border border-gray-200 bg-gray-50/70 p-3.5 text-xs dark:border-gray-800 dark:bg-white/[0.02]">
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-gray-700 dark:text-gray-200">
-                Live device verification
+                Location &amp; IP verification
               </span>
               <button
                 type="button"
@@ -275,9 +285,49 @@ export default function CheckInModal({
                 Detected network IP (auto)
               </span>
               <span className="font-mono font-semibold text-gray-800 dark:text-white/90">
-                {ipLoading ? "Detecting…" : detectedIp || "Unavailable"}
+                {verifying ? "Checking…" : verdict?.detected_ip || "Unavailable"}
               </span>
             </div>
+
+            {verdict && (
+              <div
+                className={`mt-1 rounded-lg border p-2.5 ${
+                  verdict.is_valid
+                    ? "border-success-200 bg-success-50/80 text-success-800 dark:border-success-500/30 dark:bg-success-500/10 dark:text-success-200"
+                    : "border-error-200 bg-error-50/80 text-error-800 dark:border-error-500/30 dark:bg-error-500/10 dark:text-error-200"
+                }`}
+              >
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {verdict.is_valid ? (
+                    <ShieldCheck size={14} className="shrink-0" />
+                  ) : (
+                    <ShieldAlert size={14} className="shrink-0" />
+                  )}
+                  <span className="font-semibold">
+                    {verdict.is_valid
+                      ? "Eligible to check in."
+                      : "Check-in blocked: location/IP requirement not met."}
+                  </span>
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px]">
+                  <span className="rounded-full bg-white/75 px-2 py-0.5 font-medium dark:bg-black/25">
+                    GPS:{" "}
+                    {verdict.distance_meters != null
+                      ? `${verdict.distance_meters} m (limit ${verdict.radius_meters} m)`
+                      : "Unavailable"}
+                  </span>
+                  <span className="rounded-full bg-white/75 px-2 py-0.5 font-medium dark:bg-black/25">
+                    IP:{" "}
+                    {verdict.ip_matched === null
+                      ? "Not detected"
+                      : verdict.ip_matched
+                        ? "Matched"
+                        : "Not matched"}
+                  </span>
+                </div>
+              </div>
+            )}
+
             {note.trim() && (
               <div className="text-gray-500 dark:text-gray-400">
                 Note: <span className="text-gray-700 dark:text-gray-200">{note.trim()}</span>
@@ -286,7 +336,7 @@ export default function CheckInModal({
           </div>
 
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            GPS distance is verified on the server using geopy along with your detected office IP. Punches outside the rule are recorded and routed to Approvals.
+            Check-in is enabled only when the selected office&apos;s GPS/IP policy is satisfied. Late check-ins after the grace period are flagged for Super Admin approval.
           </p>
 
           <div className="flex justify-end gap-2 pt-1">
@@ -299,10 +349,10 @@ export default function CheckInModal({
             </button>
             <button
               type="submit"
-              disabled={submitting || gpsStatus === "fetching"}
-              className="h-10 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50"
+              disabled={submitting || !canCheckIn}
+              className="h-10 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {submitting ? "Checking in…" : "Check in"}
+              {submitting ? "Checking in…" : verifying ? "Verifying…" : "Check in"}
             </button>
           </div>
         </form>

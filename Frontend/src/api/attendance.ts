@@ -448,18 +448,45 @@ export function getEmployeeClientIp() {
   return request<ClientIpInfo>("/attendance/employee/client-ip");
 }
 
-export function getEmployeeAttendanceSummary(weekStart?: string) {
-  const qs = weekStart ? `?week_start=${encodeURIComponent(weekStart)}` : "";
+export function getEmployeeAttendanceSummary(weekStart?: string, testNowTime?: string) {
+  const sp = new URLSearchParams();
+  if (weekStart) sp.set("week_start", weekStart);
+  if (testNowTime) sp.set("test_now_time", testNowTime);
+  const qs = sp.toString() ? `?${sp.toString()}` : "";
   return request<AttendanceWeeklySummary>(`/attendance/employee/summary${qs}`);
 }
 
+export function verifyEmployeeCheckIn(payload: {
+  location_id: string;
+  latitude: number | null;
+  longitude: number | null;
+}) {
+  return request<AttendanceVerifyResult>("/attendance/employee/verify-checkin", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function employeeCheckIn(payload: {
-  location_id: string | null;
+  location_id: string;
   latitude: number | null;
   longitude: number | null;
   note: string | null;
 }) {
   return request<AttendanceWeeklySummary>("/attendance/employee/check-in", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function employeeTestPunch(payload: {
+  attendance_date?: string | null;
+  location_id?: string | null;
+  check_in_time?: string | null;
+  check_out_time?: string | null;
+  reset?: boolean;
+}) {
+  return request<AttendanceWeeklySummary>("/attendance/employee/test-punch", {
     method: "POST",
     body: JSON.stringify(payload),
   });
@@ -493,10 +520,34 @@ export function listAttendanceEmployees() {
   return request<AttendanceEmployeeOption[]>("/attendance/employees");
 }
 
-export function getAdminEmployeeSummary(employeeId: string, weekStart?: string) {
+export function getAdminEmployeeSummary(
+  employeeId: string,
+  weekStart?: string,
+  testNowTime?: string,
+) {
   const params = new URLSearchParams({ employee_id: employeeId });
   if (weekStart) params.set("week_start", weekStart);
+  if (testNowTime) params.set("test_now_time", testNowTime);
   return request<AttendanceWeeklySummary>(`/attendance/summary?${params.toString()}`);
+}
+
+export function adminTestPunch(
+  employeeId: string,
+  payload: {
+    attendance_date?: string | null;
+    location_id?: string | null;
+    check_in_time?: string | null;
+    check_out_time?: string | null;
+    reset?: boolean;
+  },
+) {
+  return request<AttendanceWeeklySummary>(
+    `/attendance/test-punch?employee_id=${encodeURIComponent(employeeId)}`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
 }
 
 export function listAttendanceApprovals(params: {

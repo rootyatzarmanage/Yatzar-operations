@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import {
-  AlertTriangle,
   ChevronLeft,
   ChevronRight,
   Clock,
   MapPin,
   Plus,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
+  adminTestPunch,
   employeeCheckIn,
   employeeCheckOut,
+  employeeTestPunch,
   getAdminEmployeeSummary,
   getEmployeeAttendanceSummary,
   listAttendanceEmployees,
@@ -21,6 +23,7 @@ import {
 } from "@/api/attendance";
 import CheckInModal from "@/components/attendance/CheckInModal";
 import NewRequestModal from "@/components/attendance/NewRequestModal";
+import TestPunchModal from "@/components/attendance/TestPunchModal";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 
 type Props = {
@@ -91,6 +94,14 @@ function pctOnScale(minute: number, startM: number, endM: number): number {
   return Math.max(0, Math.min(100, (offset / span) * 100));
 }
 
+function slotStyle(pending: boolean): CSSProperties | undefined {
+  if (!pending) return undefined;
+  return {
+    backgroundImage:
+      "repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, currentColor 16%, transparent) 6px 12px)",
+  };
+}
+
 function slotClasses(status: AttendanceSlot["status"], pending: boolean): string {
   const map: Record<AttendanceSlot["status"], string> = {
     present: "bg-success-100 text-success-700 dark:bg-success-500/15 dark:text-success-300",
@@ -141,6 +152,8 @@ export default function AttendanceSummaryPanel({
   const [checkingIn, setCheckingIn] = useState(false);
   const [checkingOut, setCheckingOut] = useState(false);
   const [showCheckInModal, setShowCheckInModal] = useState(false);
+  const [showTestModal, setShowTestModal] = useState(false);
+  const [testNowTime, setTestNowTime] = useState("");
   const [requestModal, setRequestModal] = useState<{
     date: string;
     type: "duty" | "leave" | "reg";
@@ -151,18 +164,19 @@ export default function AttendanceSummaryPanel({
   useAutoDismissMessage(notice, setNotice);
 
   const fetchSummary = useCallback(
-    async (empId: string, wk?: string) => {
+    async (empId: string, wk?: string, simulatedTime = testNowTime) => {
+      const clockParam = simulatedTime.trim() || undefined;
       if (mode === "admin") {
         if (!empId) return;
-        const data = await getAdminEmployeeSummary(empId, wk);
+        const data = await getAdminEmployeeSummary(empId, wk, clockParam);
         setSummary(data);
         onPendingCountChange?.(data.pending_approvals_count);
       } else {
-        const data = await getEmployeeAttendanceSummary(wk);
+        const data = await getEmployeeAttendanceSummary(wk, clockParam);
         setSummary(data);
       }
     },
-    [mode, onPendingCountChange],
+    [mode, onPendingCountChange, testNowTime],
   );
 
   useEffect(() => {
@@ -266,7 +280,7 @@ export default function AttendanceSummaryPanel({
   };
 
   const handleConfirmCheckIn = async (payload: {
-    location_id: string | null;
+    location_id: string;
     latitude: number | null;
     longitude: number | null;
   }) => {
@@ -276,13 +290,17 @@ export default function AttendanceSummaryPanel({
         ...payload,
         note: note.trim() || null,
       });
-      setSummary(updated);
+      if (testNowTime.trim()) {
+        await fetchSummary(selectedEmpId, updated.week_start, testNowTime);
+      } else {
+        setSummary(updated);
+      }
       setWeekStart(updated.week_start);
       setNote("");
       setShowCheckInModal(false);
       setNotice(
         updated.live_checkin?.is_flagged
-          ? "Checked in. Outside boundary — sent for approval."
+          ? "Late check-in flagged and sent for approval."
           : `Checked in at ${updated.live_checkin?.check_in_display ?? ""} · ${updated.live_checkin?.place_name ?? ""}`,
       );
     } finally {
@@ -295,19 +313,65 @@ export default function AttendanceSummaryPanel({
     setError("");
     try {
       const updated = await employeeCheckOut({ note: note.trim() || null });
-      setSummary(updated);
+      if (testNowTime.trim()) {
+        await fetchSummary(selectedEmpId, updated.week_start, testNowTime);
+      } else {
+        setSummary(updated);
+      }
       setNote("");
       const todayRow = updated.days.find((d) => d.is_today);
       setNotice(
-        todayRow && todayRow.worked_minutes >= updated.shift.full_day_minutes
-          ? "Checked out. Full day recorded."
-          : `Checked out after ${todayRow?.worked_display ?? "00:00"} h.`,
+        todayRow?.is_flagged && todayRow.is_early
+          ? "Early check-out flagged and sent for approval."
+          : todayRow && todayRow.worked_minutes >= updated.shift.full_day_minutes
+            ? "Checked out. Full day recorded."
+            : `Checked out after ${todayRow?.worked_display ?? "00:00"} h.`,
       );
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to check out.");
     } finally {
       setCheckingOut(false);
     }
+  };
+
+  const handleApplyClock = async (nextClock: string) => {
+    setTestNowTime(nextClock);
+    setError("");
+    await fetchSummary(selectedEmpId, weekStart, nextClock);
+    setNotice(
+      nextClock
+        ? `Simulated clock set to ${nextClock}.`
+        : "Switched back to real server clock.",
+    );
+  };
+
+  const handleApplyTestPunch = async (payload: {
+    attendance_date: string;
+    check_in_time?: string | null;
+    check_out_time?: string | null;
+    reset?: boolean;
+  }) => {
+    setError("");
+    const updated =
+      mode === "admin"
+        ? await adminTestPunch(selectedEmpId, {
+            ...payload,
+            attendance_date: payload.attendance_date,
+          })
+        : await employeeTestPunch(payload);
+    if (testNowTime.trim()) {
+      await fetchSummary(selectedEmpId, weekStart, testNowTime);
+    } else {
+      setSummary(updated);
+      if (mode === "admin") {
+        onPendingCountChange?.(updated.pending_approvals_count);
+      }
+    }
+    setNotice(
+      payload.reset
+        ? `Reset punch record for ${payload.attendance_date}.`
+        : `Updated test punch for ${payload.attendance_date}.`,
+    );
   };
 
   const liveElapsedMinutes = summary?.live_checkin
@@ -407,12 +471,6 @@ export default function AttendanceSummaryPanel({
               </option>
             ))}
           </select>
-          {summary && (
-            <span className="inline-flex items-center rounded-full bg-[#fdeed2] px-3 py-1 text-xs font-semibold text-[#b86a00] dark:bg-[#38290b] dark:text-[#fbbf24]">
-              Read only · {summary.employee_name}
-              {summary.work_location ? ` · ${summary.work_location}` : ""}
-            </span>
-          )}
         </div>
       )}
 
@@ -502,41 +560,35 @@ export default function AttendanceSummaryPanel({
               </button>
             </div>
 
-            {mode === "employee" && (
+            <div className="flex flex-wrap items-center gap-2">
+              {testNowTime && (
+                <span className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-warning-50 px-2.5 text-xs font-semibold text-warning-700 ring-1 ring-warning-200 dark:bg-warning-500/15 dark:text-warning-300 dark:ring-warning-500/30">
+                  <Clock size={13} />
+                  Sim clock: {testNowTime}
+                </span>
+              )}
               <button
                 type="button"
-                onClick={() =>
-                  setRequestModal({ date: summary.today, type: "duty" })
-                }
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white hover:bg-brand-600"
+                onClick={() => setShowTestModal(true)}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-white/5"
               >
-                <Plus size={16} />
-                New request
+                <SlidersHorizontal size={14} />
+                Testing tools
               </button>
-            )}
-          </div>
-
-          {/* Absent alert */}
-          {summary.alert && (
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-error-200 bg-error-50 px-4 py-2.5 text-sm text-gray-800 dark:border-error-500/30 dark:bg-error-500/10 dark:text-gray-100">
-              <AlertTriangle size={17} className="shrink-0 text-error-600" />
-              <div className="flex-1">{summary.alert.message}</div>
               {mode === "employee" && (
                 <button
                   type="button"
                   onClick={() =>
-                    setRequestModal({
-                      date: summary.alert!.attendance_date,
-                      type: "reg",
-                    })
+                    setRequestModal({ date: summary.today, type: "duty" })
                   }
-                  className="h-8 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-800 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white hover:bg-brand-600"
                 >
-                  Regularize
+                  <Plus size={16} />
+                  New request
                 </button>
               )}
             </div>
-          )}
+          </div>
 
           {/* Legend key */}
           <div className="rounded-xl border border-gray-200 bg-gray-50/70 px-4 py-3 text-xs text-gray-600 dark:border-gray-800 dark:bg-white/[0.02] dark:text-gray-300">
@@ -574,7 +626,10 @@ export default function AttendanceSummaryPanel({
                 Holiday / weekend
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <i className="inline-block h-2.5 w-3.5 rounded-xs border border-dashed border-gray-400 bg-gray-100 dark:bg-gray-800" />
+                <i
+                  style={slotStyle(true)}
+                  className="inline-block h-2.5 w-3.5 rounded-xs border border-dashed border-gray-400 bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+                />
                 Waiting for approval
               </span>
             </div>
@@ -689,6 +744,7 @@ export default function AttendanceSummaryPanel({
                       {sameFullBlock ? (
                         <div
                           title={slotLabelText(day.morning)}
+                          style={slotStyle(day.morning.pending)}
                           className={`absolute inset-1 flex items-center justify-center rounded-lg px-2 text-xs font-semibold ${slotClasses(
                             day.morning.status,
                             day.morning.pending,
@@ -700,7 +756,11 @@ export default function AttendanceSummaryPanel({
                         <>
                           <div
                             title={slotLabelText(day.morning)}
-                            style={{ left: "2px", width: `calc(${splitPct}% - 3px)` }}
+                            style={{
+                              left: "2px",
+                              width: `calc(${splitPct}% - 3px)`,
+                              ...slotStyle(day.morning.pending),
+                            }}
                             className={`absolute bottom-1 top-6 flex items-center rounded-md px-2 text-[11px] font-semibold ${slotClasses(
                               day.morning.status,
                               day.morning.pending,
@@ -713,6 +773,7 @@ export default function AttendanceSummaryPanel({
                             style={{
                               left: `calc(${splitPct}% + 1px)`,
                               right: "2px",
+                              ...slotStyle(day.afternoon.pending),
                             }}
                             className={`absolute bottom-1 top-6 flex items-center rounded-md px-2 text-[11px] font-semibold ${slotClasses(
                               day.afternoon.status,
@@ -938,6 +999,17 @@ export default function AttendanceSummaryPanel({
             await reloadCurrent();
             setNotice("Request sent for approval.");
           }}
+        />
+      )}
+
+      {showTestModal && summary && (
+        <TestPunchModal
+          today={summary.today}
+          shift={summary.shift}
+          currentTestNowTime={testNowTime}
+          onApplyClock={handleApplyClock}
+          onApplyTestPunch={handleApplyTestPunch}
+          onClose={() => setShowTestModal(false)}
         />
       )}
     </div>
