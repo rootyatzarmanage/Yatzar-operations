@@ -75,6 +75,11 @@ class Employee(Base, TimestampMixin, SoftDeleteMixin):
     designation: Mapped[str | None] = mapped_column(String(100), nullable=True)
     reporting_manager: Mapped[str | None] = mapped_column(String(150))
     work_location: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    default_attendance_location_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("attendance_locations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     employment_status: Mapped[str | None] = mapped_column(String(50), nullable=True)
     aadhar_number: Mapped[str | None] = mapped_column(String(30))
     pan_number: Mapped[str | None] = mapped_column(String(20))

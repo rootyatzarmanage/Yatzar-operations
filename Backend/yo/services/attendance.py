@@ -99,7 +99,11 @@ def format_duration(minutes: int) -> str:
     return f"{hours}h {mins:02d}m"
 
 
-def build_shift_response(policy: OfficeShiftPolicy, office_name: str) -> OfficeShiftPolicyResponse:
+def build_shift_response(
+    policy: OfficeShiftPolicy,
+    office_name: str,
+    is_default: bool = False,
+) -> OfficeShiftPolicyResponse:
     start_m = policy.start_minutes
     end_m = policy.end_minutes
     total_m = (end_m - start_m) if end_m > start_m else (1440 - start_m + end_m)
@@ -126,6 +130,7 @@ def build_shift_response(policy: OfficeShiftPolicy, office_name: str) -> OfficeS
         id=policy.id,
         location_id=policy.location_id,
         office_name=office_name,
+        is_default=is_default,
         start_time=format_hhmm(start_m),
         end_time=format_hhmm(end_m),
         start_display=format_clock(start_m),
@@ -282,7 +287,7 @@ class AttendanceService:
         )
         items = list(rows)
         order = {"office": 0, "site": 1, "client": 2}
-        items.sort(key=lambda loc: (order.get(loc.location_type, 9), loc.name.lower()))
+        items.sort(key=lambda loc: (order.get(loc.location_type, 9), not loc.is_default, loc.name.lower()))
         return items
 
     async def _get_active_location(self, location_id: UUID, for_update: bool = False) -> AttendanceLocation:
@@ -348,12 +353,65 @@ class AttendanceService:
             policy = policies_by_loc.get(office.id)
             if policy is None:
                 policy = await self._ensure_default_shift_policy(office, actor_id=actor_id)
-            shift_responses.append(build_shift_response(policy, office.name))
+            shift_responses.append(build_shift_response(policy, office.name, is_default=office.is_default))
 
         return ShiftAndLocationsResponse(
             offices=shift_responses,
             locations=[AttendanceLocationResponse.model_validate(loc) for loc in locations],
         )
+
+    async def set_default_location(
+        self,
+        location_id: UUID,
+        actor_id: UUID,
+    ) -> AttendanceLocationResponse:
+        location = await self._get_active_location(location_id, for_update=True)
+        if location.location_type != "office":
+            raise AppException("Only an Office location can be set as the default office.", 400)
+
+        other_defaults = list(
+            await self.session.scalars(
+                select(AttendanceLocation).where(
+                    AttendanceLocation.id != location_id,
+                    AttendanceLocation.is_default.is_(True),
+                    AttendanceLocation.deleted_at.is_(None),
+                )
+            )
+        )
+        for other in other_defaults:
+            other.is_default = False
+            other.updated_by = actor_id
+        if other_defaults:
+            await self.session.flush()
+
+        location.is_default = True
+        location.updated_by = actor_id
+        await self.session.flush()
+        return AttendanceLocationResponse.model_validate(location)
+
+    async def _ensure_fallback_default_office(self, actor_id: UUID) -> None:
+        has_default = await self.session.scalar(
+            select(AttendanceLocation.id).where(
+                AttendanceLocation.location_type == "office",
+                AttendanceLocation.is_default.is_(True),
+                AttendanceLocation.deleted_at.is_(None),
+            )
+        )
+        if has_default is not None:
+            return
+        first_office = await self.session.scalar(
+            select(AttendanceLocation)
+            .where(
+                AttendanceLocation.location_type == "office",
+                AttendanceLocation.deleted_at.is_(None),
+            )
+            .order_by(AttendanceLocation.name.asc())
+            .limit(1)
+        )
+        if first_office is not None:
+            first_office.is_default = True
+            first_office.updated_by = actor_id
+            await self.session.flush()
 
     async def create_location(
         self,
@@ -369,6 +427,17 @@ class AttendanceService:
         if existing is not None:
             raise ConflictException(f"A location named '{payload.name}' already exists.")
 
+        is_first_default_office = False
+        if payload.location_type == "office":
+            existing_default = await self.session.scalar(
+                select(AttendanceLocation.id).where(
+                    AttendanceLocation.location_type == "office",
+                    AttendanceLocation.is_default.is_(True),
+                    AttendanceLocation.deleted_at.is_(None),
+                )
+            )
+            is_first_default_office = existing_default is None
+
         location = AttendanceLocation(
             name=payload.name,
             location_type=payload.location_type,
@@ -378,6 +447,7 @@ class AttendanceService:
             longitude=payload.longitude,
             allowed_ips=payload.allowed_ips,
             verification_mode=payload.verification_mode,
+            is_default=is_first_default_office,
             created_by=actor_id,
             updated_by=actor_id,
         )
@@ -420,7 +490,10 @@ class AttendanceService:
 
         if location.location_type == "office":
             await self._ensure_default_shift_policy(location, actor_id=actor_id)
+            await self._ensure_fallback_default_office(actor_id)
         elif previous_type == "office" and location.location_type != "office":
+            location.is_default = False
+            await self.session.flush()
             existing_policy = await self.session.scalar(
                 select(OfficeShiftPolicy).where(
                     OfficeShiftPolicy.location_id == location.id,
@@ -432,12 +505,15 @@ class AttendanceService:
                 existing_policy.deleted_by = actor_id
                 existing_policy.updated_by = actor_id
                 await self.session.flush()
+            await self._ensure_fallback_default_office(actor_id)
 
         return AttendanceLocationResponse.model_validate(location)
 
     async def delete_location(self, location_id: UUID, actor_id: UUID) -> dict[str, str]:
         location = await self._get_active_location(location_id, for_update=True)
         now = _utcnow()
+        was_default = location.is_default
+        location.is_default = False
         location.deleted_at = now
         location.deleted_by = actor_id
         location.updated_by = actor_id
@@ -454,6 +530,8 @@ class AttendanceService:
             policy.updated_by = actor_id
 
         await self.session.flush()
+        if was_default:
+            await self._ensure_fallback_default_office(actor_id)
         return {"deleted_id": str(location_id)}
 
     async def update_office_shift(
@@ -499,7 +577,7 @@ class AttendanceService:
         policy.updated_by = actor_id
         await self.session.flush()
 
-        return build_shift_response(policy, location.name)
+        return build_shift_response(policy, location.name, is_default=location.is_default)
 
     async def verify_location_punch(
         self,
@@ -853,37 +931,11 @@ class AttendanceService:
             "priv": "Privilege leave",
         }.get(key, key)
 
-    async def _resolve_employee_shift(self, employee: Employee) -> AttendanceShiftScaleResponse:
-        offices = list(
-            await self.session.scalars(
-                select(AttendanceLocation)
-                .where(
-                    AttendanceLocation.location_type == "office",
-                    AttendanceLocation.deleted_at.is_(None),
-                )
-                .order_by(AttendanceLocation.name.asc())
-            )
-        )
-        matched_office: AttendanceLocation | None = None
-        work_loc = (employee.work_location or "").strip().lower()
-        if work_loc and offices:
-            matched_office = (
-                next((o for o in offices if o.name.strip().lower() == work_loc), None)
-                or next((o for o in offices if o.name.strip().lower().startswith(work_loc)), None)
-                or next((o for o in offices if work_loc in o.name.strip().lower()), None)
-            )
-        if matched_office is None and offices:
-            matched_office = offices[0]
-
-        policy: OfficeShiftPolicy | None = None
-        if matched_office is not None:
-            policy = await self.session.scalar(
-                select(OfficeShiftPolicy).where(
-                    OfficeShiftPolicy.location_id == matched_office.id,
-                    OfficeShiftPolicy.deleted_at.is_(None),
-                )
-            )
-
+    @staticmethod
+    def _build_shift_scale(
+        office_name: str,
+        policy: OfficeShiftPolicy | None,
+    ) -> AttendanceShiftScaleResponse:
         start_m = policy.start_minutes if policy else DEFAULT_START_MINUTES
         end_m = policy.end_minutes if policy else DEFAULT_END_MINUTES
         ms_m = policy.morning_start_minutes if policy else DEFAULT_MORNING_START_MINUTES
@@ -896,7 +948,7 @@ class AttendanceService:
         cutoff_m = policy.auto_absent_minutes if policy else DEFAULT_AUTO_ABSENT_MINUTES
 
         return AttendanceShiftScaleResponse(
-            office_name=matched_office.name if matched_office else "General",
+            office_name=office_name,
             start_minutes=start_m,
             end_minutes=end_m,
             start_display=format_clock(start_m),
@@ -910,6 +962,86 @@ class AttendanceService:
             late_grace_minutes=grace_m,
             auto_absent_minutes=cutoff_m,
         )
+
+    async def set_employee_default_location(
+        self,
+        employee: Employee,
+        location_id: UUID | None,
+        actor_id: UUID,
+    ) -> None:
+        if location_id is not None:
+            loc = await self._get_active_location(location_id)
+            if loc.location_type == "client":
+                raise AppException(
+                    "Client visits cannot be saved as default check-in location.",
+                    400,
+                )
+        employee.default_attendance_location_id = location_id
+        employee.updated_by = actor_id
+        await self.session.flush()
+
+    async def _resolve_employee_shift(self, employee: Employee) -> AttendanceShiftScaleResponse:
+        offices = list(
+            await self.session.scalars(
+                select(AttendanceLocation)
+                .where(
+                    AttendanceLocation.location_type == "office",
+                    AttendanceLocation.deleted_at.is_(None),
+                )
+                .order_by(AttendanceLocation.is_default.desc(), AttendanceLocation.name.asc())
+            )
+        )
+        matched_office: AttendanceLocation | None = None
+        if employee.default_attendance_location_id and offices:
+            matched_office = next(
+                (o for o in offices if o.id == employee.default_attendance_location_id),
+                None,
+            )
+        work_loc = (employee.work_location or "").strip().lower()
+        if matched_office is None and work_loc and offices:
+            matched_office = (
+                next((o for o in offices if o.name.strip().lower() == work_loc), None)
+                or next((o for o in offices if o.name.strip().lower().startswith(work_loc)), None)
+                or next((o for o in offices if work_loc in o.name.strip().lower()), None)
+            )
+        if matched_office is None and offices:
+            matched_office = next((o for o in offices if o.is_default), None) or offices[0]
+
+        policy: OfficeShiftPolicy | None = None
+        if matched_office is not None:
+            policy = await self.session.scalar(
+                select(OfficeShiftPolicy).where(
+                    OfficeShiftPolicy.location_id == matched_office.id,
+                    OfficeShiftPolicy.deleted_at.is_(None),
+                )
+            )
+
+        return self._build_shift_scale(
+            matched_office.name if matched_office else "General",
+            policy,
+        )
+
+    async def _resolve_shift_for_location(
+        self,
+        location_id: UUID | None,
+        employee: Employee,
+    ) -> AttendanceShiftScaleResponse:
+        if location_id is not None:
+            loc = await self.session.scalar(
+                select(AttendanceLocation).where(
+                    AttendanceLocation.id == location_id,
+                    AttendanceLocation.deleted_at.is_(None),
+                )
+            )
+            if loc is not None and loc.location_type == "office":
+                policy = await self.session.scalar(
+                    select(OfficeShiftPolicy).where(
+                        OfficeShiftPolicy.location_id == loc.id,
+                        OfficeShiftPolicy.deleted_at.is_(None),
+                    )
+                )
+                return self._build_shift_scale(loc.name, policy)
+        return await self._resolve_employee_shift(employee)
 
     @staticmethod
     def classify_punch_slots(
@@ -1280,7 +1412,6 @@ class AttendanceService:
         now = self.now_local()
         today = now.date()
         now_min = now.hour * 60 + now.minute
-        shift = await self._resolve_employee_shift(employee)
 
         location = await self._get_active_location(payload.location_id)
         if location.location_type == "client":
@@ -1288,6 +1419,7 @@ class AttendanceService:
                 "Client visits do not support direct geofence check-in; submit an On Duty request.",
                 400,
             )
+        shift = await self._resolve_shift_for_location(location.id, employee)
         verify_res = await self.verify_location_punch(
             location.id,
             AttendanceVerifyRequest(latitude=payload.latitude, longitude=payload.longitude),
@@ -1374,7 +1506,6 @@ class AttendanceService:
         now = self.now_local()
         today = now.date()
         now_min = now.hour * 60 + now.minute
-        shift = await self._resolve_employee_shift(employee)
 
         record = await self.session.scalar(
             select(AttendanceRecord)
@@ -1387,6 +1518,7 @@ class AttendanceService:
         )
         if record is None or record.check_in_at is None or record.check_out_at is not None:
             raise AppException("No active check-in found for today.", 400)
+        shift = await self._resolve_shift_for_location(record.location_id, employee)
 
         out_utc = now.astimezone(timezone.utc)
         worked_minutes = max(0, round((out_utc - record.check_in_at).total_seconds() / 60))
@@ -1481,7 +1613,6 @@ class AttendanceService:
         today = now.date()
         now_min = now.hour * 60 + now.minute
         target_date = payload.attendance_date or today
-        shift = await self._resolve_employee_shift(employee)
 
         existing_record = await self.session.scalar(
             select(AttendanceRecord)
@@ -1492,6 +1623,8 @@ class AttendanceService:
             )
             .with_for_update()
         )
+        effective_loc_id = payload.location_id or (existing_record.location_id if existing_record else None)
+        shift = await self._resolve_shift_for_location(effective_loc_id, employee)
 
         # Clear any prior flag requests for this date so test state stays clean
         prior_flags = list(
@@ -1674,7 +1807,7 @@ class AttendanceService:
                 AttendanceHoliday.deleted_at.is_(None),
             )
         )
-        is_weekend = req_date.weekday() in (5, 6)
+        is_weekend = req_date.weekday() == 6
 
         if payload.request_type in {"duty", "leave"}:
             if req_date < today:
@@ -1845,9 +1978,14 @@ class AttendanceService:
         )
         self.session.add(req)
         await self.session.flush()
-        return self._serialize_request(req, employee)
+        return self._serialize_request(req, employee, record)
 
-    def _serialize_request(self, req: AttendanceRequest, emp: Employee) -> AttendanceRequestItemResponse:
+    def _serialize_request(
+        self,
+        req: AttendanceRequest,
+        emp: Employee,
+        record: AttendanceRecord | None = None,
+    ) -> AttendanceRequestItemResponse:
         return AttendanceRequestItemResponse(
             id=req.id,
             employee_id=emp.id,
@@ -1862,6 +2000,9 @@ class AttendanceService:
             detail_label=req.detail_label,
             reason=req.reason,
             detail_summary=req.detail_summary,
+            location_name=record.location_name if record is not None else None,
+            check_in_note=record.check_in_note if record is not None else None,
+            check_out_note=record.check_out_note if record is not None else None,
             requested_in_minutes=req.requested_in_minutes,
             requested_out_minutes=req.requested_out_minutes,
             status=req.status,
@@ -1901,6 +2042,7 @@ class AttendanceService:
                     Employee.employee_code.ilike(pat),
                     AttendanceRequest.detail_summary.ilike(pat),
                     AttendanceRequest.detail_label.ilike(pat),
+                    AttendanceRequest.reason.ilike(pat),
                 )
             )
 
@@ -1941,8 +2083,26 @@ class AttendanceService:
             )
         ).all()
 
+        rec_ids = [req.attendance_record_id for req, _ in rows if req.attendance_record_id is not None]
+        rec_map: dict[UUID, AttendanceRecord] = {}
+        if rec_ids:
+            rec_rows = await self.session.scalars(
+                select(AttendanceRecord).where(
+                    AttendanceRecord.id.in_(rec_ids),
+                    AttendanceRecord.deleted_at.is_(None),
+                )
+            )
+            rec_map = {rec.id: rec for rec in rec_rows}
+
         return AttendanceApprovalListResponse(
-            items=[self._serialize_request(req, emp) for req, emp in rows],
+            items=[
+                self._serialize_request(
+                    req,
+                    emp,
+                    rec_map.get(req.attendance_record_id) if req.attendance_record_id else None,
+                )
+                for req, emp in rows
+            ],
             total=total,
             page=page,
             per_page=per_page,
@@ -1970,11 +2130,11 @@ class AttendanceService:
             raise ConflictException(f"Request has already been {req.status}.")
 
         employee = await self.get_employee_or_404(req.employee_id)
-        shift = await self._resolve_employee_shift(employee)
         today = self.now_local().date()
         approved = decision == "approved"
 
         record = await self._get_or_create_record(employee.id, req.request_date, actor_id, for_update=True)
+        shift = await self._resolve_shift_for_location(record.location_id, employee)
 
         if req.request_type in {"duty", "leave"}:
             covered = {"morning", "afternoon"} if req.slot == "full" else {req.slot}
@@ -2092,7 +2252,7 @@ class AttendanceService:
         req.reviewed_at = _utcnow()
         req.updated_by = actor_id
         await self.session.flush()
-        return self._serialize_request(req, employee)
+        return self._serialize_request(req, employee, record)
 
     async def bulk_decide_requests(
         self,
@@ -2125,7 +2285,29 @@ class AttendanceService:
         )
         week_start = self._sunday_of_week(week_date or today)
         week_end = week_start + timedelta(days=6)
-        shift = await self._resolve_employee_shift(employee)
+        default_shift = await self._resolve_employee_shift(employee)
+
+        office_locations = list(
+            await self.session.scalars(
+                select(AttendanceLocation).where(
+                    AttendanceLocation.location_type == "office",
+                    AttendanceLocation.deleted_at.is_(None),
+                )
+            )
+        )
+        office_shift_map: dict[UUID, AttendanceShiftScaleResponse] = {}
+        if office_locations:
+            office_pols = {
+                p.location_id: p
+                for p in await self.session.scalars(
+                    select(OfficeShiftPolicy).where(
+                        OfficeShiftPolicy.location_id.in_([o.id for o in office_locations]),
+                        OfficeShiftPolicy.deleted_at.is_(None),
+                    )
+                )
+            }
+            for o in office_locations:
+                office_shift_map[o.id] = self._build_shift_scale(o.name, office_pols.get(o.id))
 
         holidays = list(
             await self.session.scalars(
@@ -2149,6 +2331,12 @@ class AttendanceService:
             )
         )
         record_map = {r.attendance_date: r for r in records}
+        today_rec = record_map.get(today)
+        shift = (
+            office_shift_map.get(today_rec.location_id, default_shift)
+            if (today_rec and today_rec.location_id)
+            else default_shift
+        )
         record_ids = [r.id for r in records]
         pending_slot_reqs = list(
             await self.session.scalars(
@@ -2209,16 +2397,21 @@ class AttendanceService:
         c_present = c_duty = c_leave = c_hol = c_wk = c_absent = c_pend = 0.0
         total_worked = total_duty_credit = total_expected = 0
         dow_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-        slot_credit_m = shift.full_day_minutes // 2
 
         for offset in range(7):
             d = week_start + timedelta(days=offset)
             is_today = d == today
-            is_weekend = d.weekday() in (5, 6)
+            is_weekend = d.weekday() == 6
             holiday_name = holiday_map.get(d)
             is_holiday = holiday_name is not None
             before_joining = employee.date_of_joining is not None and d < employee.date_of_joining
             rec = record_map.get(d)
+            day_shift = (
+                office_shift_map.get(rec.location_id, shift)
+                if (rec and rec.location_id)
+                else shift
+            )
+            slot_credit_m = day_shift.full_day_minutes // 2
 
             in_min: int | None = None
             out_min: int | None = None
@@ -2235,8 +2428,8 @@ class AttendanceService:
 
             if rec and rec.check_in_at is not None:
                 in_min = self.dt_to_local_minutes(rec.check_in_at)
-                late_diff = in_min - shift.start_minutes
-                if late_diff > shift.late_grace_minutes:
+                late_diff = in_min - day_shift.start_minutes
+                if late_diff > day_shift.late_grace_minutes:
                     is_late = True
                     in_status_text = f"Late by {format_duration(late_diff)}"
                 else:
@@ -2245,7 +2438,7 @@ class AttendanceService:
                 if rec.check_out_at is not None:
                     out_min = self.dt_to_local_minutes(rec.check_out_at)
                     worked_min = rec.worked_minutes
-                    early_diff = shift.end_minutes - out_min
+                    early_diff = day_shift.end_minutes - out_min
                     if early_diff > 0:
                         is_early = True
                         out_status_text = f"Early by {format_duration(early_diff)}"
@@ -2264,7 +2457,7 @@ class AttendanceService:
                         check_in_at=rec.check_in_at,
                         check_in_minutes=in_min,
                         check_in_display=format_clock(in_min),
-                        place_name=rec.location_name or shift.office_name,
+                        place_name=rec.location_name or day_shift.office_name,
                         is_flagged=rec.is_flagged,
                         note=rec.check_in_note,
                     )
@@ -2304,12 +2497,12 @@ class AttendanceService:
                             in_minutes=in_min,
                             out_minutes=out_min,
                             worked_minutes=worked_min,
-                            shift=shift,
+                            shift=day_shift,
                             current_morning=(m_st, m_lb or None, m_pd),
                             current_afternoon=(a_st, a_lb or None, a_pd),
                             morning_flags=rec_flags["morning"],
                             afternoon_flags=rec_flags["afternoon"],
-                            pre_cutoff=now_min < shift.auto_absent_minutes,
+                            pre_cutoff=now_min < day_shift.auto_absent_minutes,
                             is_past_day=False,
                             legacy_is_flagged=rec.is_flagged,
                         )
@@ -2318,16 +2511,16 @@ class AttendanceService:
                     else:
                         if "rejected" in rec_flags["morning"] and not (m_st in {"duty", "leave"} and not m_pd):
                             m_st, m_lb, m_pd = "absent", "", False
-                        elif now_min >= shift.auto_absent_minutes and m_st == "none":
+                        elif now_min >= day_shift.auto_absent_minutes and m_st == "none":
                             m_st = "absent"
-                        elif now_min < shift.auto_absent_minutes and m_st == "absent":
+                        elif now_min < day_shift.auto_absent_minutes and m_st == "absent":
                             m_st = "none"
 
                         if "rejected" in rec_flags["afternoon"] and not (a_st in {"duty", "leave"} and not a_pd):
                             a_st, a_lb, a_pd = "absent", "", False
-                        elif now_min >= shift.auto_absent_minutes and a_st == "none":
+                        elif now_min >= day_shift.auto_absent_minutes and a_st == "none":
                             a_st = "absent"
-                        elif now_min < shift.auto_absent_minutes and a_st == "absent":
+                        elif now_min < day_shift.auto_absent_minutes and a_st == "absent":
                             a_st = "none"
 
                 day_pend = pending_slot_map.get(d, {})
@@ -2342,7 +2535,7 @@ class AttendanceService:
                 a_slot = AttendanceSlotResponse(status=a_st, label=a_lb, pending=a_pd)
             else:
                 day_pend = pending_slot_map.get(d, {})
-                default_st = "absent" if (d < today or (is_today and now_min >= shift.auto_absent_minutes)) else "none"
+                default_st = "absent" if (d < today or (is_today and now_min >= day_shift.auto_absent_minutes)) else "none"
                 if "morning" in day_pend:
                     m_slot = AttendanceSlotResponse(status=day_pend["morning"][0], label=day_pend["morning"][1], pending=True)
                 else:
@@ -2373,7 +2566,7 @@ class AttendanceService:
                 counted = (d < today) or (
                     is_today
                     and not is_live
-                    and (now_min >= shift.auto_absent_minutes or sl.status == "present")
+                    and (now_min >= day_shift.auto_absent_minutes or sl.status == "present")
                 )
                 if counted and not sl.pending and sl.status in {"present", "absent", "duty"}:
                     total_expected += slot_credit_m
@@ -2456,11 +2649,13 @@ class AttendanceService:
                     is_flagged=is_flagged,
                     flag_reason=flag_reason,
                     location_name=location_name,
+                    check_in_note=rec.check_in_note if rec else None,
+                    check_out_note=rec.check_out_note if rec else None,
                     caption=caption,
                 )
             )
 
-        payable = round(c_present + c_duty + c_leave + c_hol + c_wk, 1)
+        payable = round(c_present + c_duty + c_leave + c_hol, 1)
         totals = AttendanceWeekTotalsResponse(
             payable_days=payable,
             present_days=round(c_present, 1),

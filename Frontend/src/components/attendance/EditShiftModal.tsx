@@ -4,6 +4,7 @@ import type {
   OfficeShiftPolicy,
   OfficeShiftPolicyUpdatePayload,
 } from "@/api/attendance";
+import TimeSelect from "@/components/attendance/TimeSelect";
 
 type Props = {
   policy: OfficeShiftPolicy;
@@ -268,13 +269,10 @@ export default function EditShiftModal({ policy, saving, onClose, onSave }: Prop
                 >
                   Start time
                 </label>
-                <input
+                <TimeSelect
                   id="modal-shift-start"
-                  type="time"
                   value={startTime}
-                  onChange={(event) =>
-                    handleWorkingHoursChange(event.target.value, endTime)
-                  }
+                  onChange={(val) => handleWorkingHoursChange(val, endTime)}
                   className={inputClass}
                 />
               </div>
@@ -285,13 +283,10 @@ export default function EditShiftModal({ policy, saving, onClose, onSave }: Prop
                 >
                   End time
                 </label>
-                <input
+                <TimeSelect
                   id="modal-shift-end"
-                  type="time"
                   value={endTime}
-                  onChange={(event) =>
-                    handleWorkingHoursChange(startTime, event.target.value)
-                  }
+                  onChange={(val) => handleWorkingHoursChange(startTime, val)}
                   className={inputClass}
                 />
               </div>
@@ -331,11 +326,10 @@ export default function EditShiftModal({ policy, saving, onClose, onSave }: Prop
                   >
                     From
                   </label>
-                  <input
+                  <TimeSelect
                     id="modal-morning-start"
-                    type="time"
                     value={morningStart}
-                    onChange={(event) => setMorningStart(event.target.value)}
+                    onChange={setMorningStart}
                     className={inputClass}
                   />
                 </div>
@@ -346,11 +340,10 @@ export default function EditShiftModal({ policy, saving, onClose, onSave }: Prop
                   >
                     To
                   </label>
-                  <input
+                  <TimeSelect
                     id="modal-morning-end"
-                    type="time"
                     value={morningEnd}
-                    onChange={(event) => setMorningEnd(event.target.value)}
+                    onChange={setMorningEnd}
                     className={inputClass}
                   />
                 </div>
@@ -374,11 +367,10 @@ export default function EditShiftModal({ policy, saving, onClose, onSave }: Prop
                   >
                     From
                   </label>
-                  <input
+                  <TimeSelect
                     id="modal-afternoon-start"
-                    type="time"
                     value={afternoonStart}
-                    onChange={(event) => setAfternoonStart(event.target.value)}
+                    onChange={setAfternoonStart}
                     className={inputClass}
                   />
                 </div>
@@ -389,11 +381,10 @@ export default function EditShiftModal({ policy, saving, onClose, onSave }: Prop
                   >
                     To
                   </label>
-                  <input
+                  <TimeSelect
                     id="modal-afternoon-end"
-                    type="time"
                     value={afternoonEnd}
-                    onChange={(event) => setAfternoonEnd(event.target.value)}
+                    onChange={setAfternoonEnd}
                     className={inputClass}
                   />
                 </div>
@@ -469,11 +460,10 @@ export default function EditShiftModal({ policy, saving, onClose, onSave }: Prop
               >
                 Auto-absent cut-off
               </label>
-              <input
+              <TimeSelect
                 id="modal-auto-absent"
-                type="time"
                 value={autoAbsentTime}
-                onChange={(event) => setAutoAbsentTime(event.target.value)}
+                onChange={setAutoAbsentTime}
                 className={inputClass}
               />
               <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">

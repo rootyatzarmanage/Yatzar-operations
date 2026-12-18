@@ -14,6 +14,7 @@ class AttendanceLocationResponse(BaseModel):
     longitude: float | None = None
     allowed_ips: list[str] = Field(default_factory=list)
     verification_mode: str
+    is_default: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -24,6 +25,7 @@ class OfficeShiftPolicyResponse(BaseModel):
     id: UUID
     location_id: UUID
     office_name: str
+    is_default: bool = False
     start_time: str
     end_time: str
     start_display: str
@@ -78,12 +80,17 @@ class EmployeeAttendanceLocationResponse(BaseModel):
     longitude: float | None = None
     allowed_ip_count: int
     verification_mode: str
+    is_default: bool = False
+    shift_start_display: str | None = None
+    shift_end_display: str | None = None
+    late_grace_minutes: int | None = None
 
     model_config = {"from_attributes": True}
 
 
 class EmployeeAttendanceSettingsResponse(BaseModel):
     employee_work_location: str | None = None
+    default_location_id: UUID | None = None
     offices: list[OfficeShiftPolicyResponse] = Field(default_factory=list)
     locations: list[EmployeeAttendanceLocationResponse] = Field(default_factory=list)
 
@@ -200,6 +207,8 @@ class AttendanceDaySummaryResponse(BaseModel):
     is_flagged: bool = False
     flag_reason: str | None = None
     location_name: str | None = None
+    check_in_note: str | None = None
+    check_out_note: str | None = None
     caption: str
 
 
@@ -282,6 +291,9 @@ class AttendanceRequestItemResponse(BaseModel):
     detail_label: str
     reason: str | None = None
     detail_summary: str
+    location_name: str | None = None
+    check_in_note: str | None = None
+    check_out_note: str | None = None
     requested_in_minutes: int | None = None
     requested_out_minutes: int | None = None
     status: str

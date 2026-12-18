@@ -7,6 +7,7 @@ import {
   type EmployeeAttendanceLocation,
   type EmployeeLeavePolicy,
 } from "@/api/attendance";
+import TimeSelect from "@/components/attendance/TimeSelect";
 
 type RequestType = "duty" | "leave" | "reg";
 type SlotType = "full" | "morning" | "afternoon";
@@ -329,11 +330,10 @@ export default function NewRequestModal({
                 >
                   Check-in
                 </label>
-                <input
+                <TimeSelect
                   id="req-checkin"
-                  type="time"
                   value={checkInTime}
-                  onChange={(event) => setCheckInTime(event.target.value)}
+                  onChange={setCheckInTime}
                   className={inputClass}
                 />
               </div>
@@ -344,11 +344,10 @@ export default function NewRequestModal({
                 >
                   Check-out
                 </label>
-                <input
+                <TimeSelect
                   id="req-checkout"
-                  type="time"
                   value={checkOutTime}
-                  onChange={(event) => setCheckOutTime(event.target.value)}
+                  onChange={setCheckOutTime}
                   className={inputClass}
                 />
               </div>

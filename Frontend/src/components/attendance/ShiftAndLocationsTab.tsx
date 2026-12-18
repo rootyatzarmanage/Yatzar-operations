@@ -245,7 +245,7 @@ export default function ShiftAndLocationsTab() {
 
       <div className="grid gap-6 xl:grid-cols-2">
         {/* Left card: General shift as reference-style list with Office dropdown + Edit popup icon */}
-        <section className="flex flex-col rounded-xl border border-gray-200 p-5 dark:border-gray-800">
+        <section className="flex flex-col rounded-xl border border-gray-200 p-4 dark:border-gray-800 sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3 pb-3">
             <div>
               <h3 className="flex items-center gap-2 text-base font-semibold text-gray-800 dark:text-white/90">
@@ -335,7 +335,7 @@ export default function ShiftAndLocationsTab() {
         </section>
 
         {/* Right card: Places where a punch is valid */}
-        <section className="flex flex-col rounded-xl border border-gray-200 p-5 dark:border-gray-800">
+        <section className="flex flex-col rounded-xl border border-gray-200 p-4 dark:border-gray-800 sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gray-200 pb-4 dark:border-gray-800">
             <div>
               <h3 className="flex items-center gap-2 text-base font-semibold text-gray-800 dark:text-white/90">
@@ -383,7 +383,7 @@ export default function ShiftAndLocationsTab() {
                 return (
                   <div
                     key={loc.id}
-                    className="flex items-center justify-between gap-3 py-3.5 first:pt-0 last:pb-0"
+                    className="flex flex-col gap-3 py-3.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">

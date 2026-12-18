@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { MapPin, RefreshCw, ShieldAlert, ShieldCheck, Wifi, X } from "lucide-react";
+import { MapPin, RefreshCw, ShieldAlert, ShieldCheck, Star, Wifi, X } from "lucide-react";
 import {
   verifyEmployeeCheckIn,
   type AttendanceVerifyResult,
@@ -12,6 +12,7 @@ type Props = {
   note: string;
   submitting: boolean;
   onClose: () => void;
+  onSetDefaultLocation?: (locationId: string) => Promise<void>;
   onConfirm: (payload: {
     location_id: string;
     latitude: number | null;
@@ -37,10 +38,13 @@ export default function CheckInModal({
   note,
   submitting,
   onClose,
+  onSetDefaultLocation,
   onConfirm,
 }: Props) {
   const punchLocations = locations.filter((l) => l.location_type !== "client");
   const defaultPlaceId = (() => {
+    const flaggedDefault = punchLocations.find((l) => l.is_default);
+    if (flaggedDefault) return flaggedDefault.id;
     const work = preferredWorkLocation?.trim().toLowerCase();
     if (work) {
       const matched = punchLocations.find(
@@ -54,6 +58,7 @@ export default function CheckInModal({
   })();
 
   const [selectedPlace, setSelectedPlace] = useState<string>(defaultPlaceId);
+  const [savingDefaultId, setSavingDefaultId] = useState<string | null>(null);
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [gpsStatus, setGpsStatus] = useState<"fetching" | "ready" | "error">("fetching");
   const [gpsMessage, setGpsMessage] = useState("Reading your GPS location…");
@@ -228,33 +233,85 @@ export default function CheckInModal({
               {punchLocations.map((loc) => {
                 const selected = selectedPlace === loc.id;
                 return (
-                  <button
+                  <div
                     key={loc.id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setSelectedPlace(loc.id)}
-                    className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition ${
+                    className={`flex w-full items-start gap-2 rounded-xl border p-3 transition ${
                       selected
                         ? "border-brand-500 bg-brand-50/70 dark:border-brand-400 dark:bg-brand-500/10"
                         : "border-gray-200 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-white/[0.02]"
                     }`}
                   >
-                    <MapPin
-                      size={17}
-                      className={`mt-0.5 shrink-0 ${
-                        selected ? "text-brand-500" : "text-gray-400"
-                      }`}
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-semibold text-gray-800 dark:text-white/90">
-                        {loc.name}
+                    <button
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => {
+                        setSelectedPlace(loc.id);
+                        setVerdict(null);
+                        setError("");
+                      }}
+                      className="flex min-w-0 flex-1 items-start gap-3 text-left"
+                    >
+                      <MapPin
+                        size={17}
+                        className={`mt-0.5 shrink-0 ${
+                          selected ? "text-brand-500" : "text-gray-400"
+                        }`}
+                      />
+                      <span className="min-w-0">
+                        <span className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-gray-800 dark:text-white/90">
+                          <span>{loc.name}</span>
+                          {loc.is_default && (
+                            <span className="rounded-full bg-warning-50 px-2 py-0.5 text-[10px] font-semibold text-warning-700 dark:bg-warning-500/15 dark:text-warning-300">
+                              My default
+                            </span>
+                          )}
+                        </span>
+                        <span className="block text-xs text-gray-500 dark:text-gray-400">
+                          {LOCATION_LABELS[loc.location_type] ?? "Location"}
+                          {loc.shift_start_display && loc.shift_end_display
+                            ? ` · ${loc.shift_start_display} – ${loc.shift_end_display}`
+                            : ""}
+                          {" · "}
+                          {loc.radius_meters} m area ·{" "}
+                          {MODE_LABELS[loc.verification_mode] ?? loc.verification_mode}
+                        </span>
                       </span>
-                      <span className="block text-xs text-gray-500 dark:text-gray-400">
-                        {LOCATION_LABELS[loc.location_type] ?? "Location"} · {loc.radius_meters} m area ·{" "}
-                        {MODE_LABELS[loc.verification_mode] ?? loc.verification_mode}
-                      </span>
-                    </span>
-                  </button>
+                    </button>
+                    {onSetDefaultLocation && (
+                      <button
+                        type="button"
+                        disabled={loc.is_default || savingDefaultId === loc.id}
+                        title={
+                          loc.is_default
+                            ? `${loc.name} is your default location`
+                            : `Set ${loc.name} as my default location`
+                        }
+                        aria-label={
+                          loc.is_default
+                            ? `${loc.name} is your default location`
+                            : `Set ${loc.name} as my default location`
+                        }
+                        onClick={async () => {
+                          setSavingDefaultId(loc.id);
+                          try {
+                            await onSetDefaultLocation(loc.id);
+                          } finally {
+                            setSavingDefaultId(null);
+                          }
+                        }}
+                        className={`grid size-8 shrink-0 place-items-center rounded-lg border transition ${
+                          loc.is_default
+                            ? "border-warning-200 bg-warning-50 text-warning-600 dark:border-warning-500/30 dark:bg-warning-500/15 dark:text-warning-300"
+                            : "border-gray-200 text-gray-400 hover:bg-white hover:text-warning-600 dark:border-gray-700 dark:hover:bg-white/10"
+                        } disabled:cursor-default`}
+                      >
+                        <Star
+                          size={14}
+                          className={loc.is_default ? "fill-current" : ""}
+                        />
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>

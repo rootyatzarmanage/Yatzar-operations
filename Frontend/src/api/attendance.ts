@@ -13,6 +13,7 @@ export type AttendanceLocation = {
   longitude: number | null;
   allowed_ips: string[];
   verification_mode: VerificationMode;
+  is_default: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -21,6 +22,7 @@ export type OfficeShiftPolicy = {
   id: string;
   location_id: string;
   office_name: string;
+  is_default: boolean;
   start_time: string;
   end_time: string;
   start_display: string;
@@ -70,10 +72,14 @@ export type EmployeeAttendanceLocation = Omit<
   "allowed_ips" | "created_at" | "updated_at"
 > & {
   allowed_ip_count: number;
+  shift_start_display: string | null;
+  shift_end_display: string | null;
+  late_grace_minutes: number | null;
 };
 
 export type EmployeeAttendanceSettings = {
   employee_work_location: string | null;
+  default_location_id: string | null;
   offices: OfficeShiftPolicy[];
   locations: EmployeeAttendanceLocation[];
 };
@@ -232,6 +238,8 @@ export type AttendanceDaySummary = {
   is_flagged: boolean;
   flag_reason: string | null;
   location_name: string | null;
+  check_in_note: string | null;
+  check_out_note: string | null;
   caption: string;
 };
 
@@ -314,6 +322,9 @@ export type AttendanceRequestItem = {
   detail_label: string;
   reason: string | null;
   detail_summary: string;
+  location_name: string | null;
+  check_in_note: string | null;
+  check_out_note: string | null;
   requested_in_minutes: number | null;
   requested_out_minutes: number | null;
   status: "pending" | "approved" | "rejected";
@@ -346,6 +357,13 @@ export function getEmployeeAttendanceSettings() {
   );
 }
 
+export function setEmployeeDefaultLocation(locationId: string | null) {
+  return request<EmployeeAttendanceSettings>("/attendance/employee/default-location", {
+    method: "PUT",
+    body: JSON.stringify({ location_id: locationId }),
+  });
+}
+
 export function getEmployeeLeavePolicy(year: number, month: number) {
   return request<EmployeeLeavePolicy>(
     `/attendance/employee/leave-policy?year=${year}&month=${month}`,
@@ -369,6 +387,12 @@ export function updateAttendanceLocation(id: string, payload: AttendanceLocation
 export function deleteAttendanceLocation(id: string) {
   return request<{ deleted_id: string }>(`/attendance/locations/${id}`, {
     method: "DELETE",
+  });
+}
+
+export function setDefaultAttendanceLocation(id: string) {
+  return request<AttendanceLocation>(`/attendance/locations/${id}/default`, {
+    method: "POST",
   });
 }
 

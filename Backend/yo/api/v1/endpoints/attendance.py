@@ -16,6 +16,7 @@ from yo.schemas.requests.attendance import (
     EmployeeCheckInRequest,
     EmployeeCheckInVerifyRequest,
     EmployeeCheckOutRequest,
+    EmployeeDefaultLocationRequest,
     EmployeeTestPunchRequest,
     MonthlyLeavePolicyRequest,
     OfficeShiftPolicyUpdateRequest,
@@ -61,10 +62,16 @@ async def get_shift_and_locations(session: DatabaseSession, current_user: Curren
 def serialize_employee_attendance_settings(
     settings: ShiftAndLocationsResponse,
     employee_work_location: str | None,
+    default_location_id: UUID | None = None,
 ) -> EmployeeAttendanceSettingsResponse:
+    shift_by_loc = {office.location_id: office for office in settings.offices}
     return EmployeeAttendanceSettingsResponse(
         employee_work_location=employee_work_location,
-        offices=settings.offices,
+        default_location_id=default_location_id,
+        offices=[
+            office.model_copy(update={"is_default": office.location_id == default_location_id})
+            for office in settings.offices
+        ],
         locations=[
             EmployeeAttendanceLocationResponse(
                 id=location.id,
@@ -76,6 +83,22 @@ def serialize_employee_attendance_settings(
                 longitude=location.longitude,
                 allowed_ip_count=len(location.allowed_ips),
                 verification_mode=location.verification_mode,
+                is_default=location.id == default_location_id,
+                shift_start_display=(
+                    shift_by_loc[location.id].start_display
+                    if location.id in shift_by_loc
+                    else None
+                ),
+                shift_end_display=(
+                    shift_by_loc[location.id].end_display
+                    if location.id in shift_by_loc
+                    else None
+                ),
+                late_grace_minutes=(
+                    shift_by_loc[location.id].late_grace_minutes
+                    if location.id in shift_by_loc
+                    else None
+                ),
             )
             for location in settings.locations
         ],
@@ -102,8 +125,34 @@ async def get_employee_shift_and_locations(
     data = serialize_employee_attendance_settings(
         settings,
         employee.work_location,
+        default_location_id=employee.default_attendance_location_id,
     )
     return SuccessResponse(data=data)
+
+
+@router.put(
+    "/employee/default-location",
+    response_model=SuccessResponse[EmployeeAttendanceSettingsResponse],
+)
+async def update_employee_default_location(
+    payload: EmployeeDefaultLocationRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    employee = await _require_active_employee(session, current_user)
+    service = AttendanceService(session)
+    await service.set_employee_default_location(
+        employee,
+        payload.location_id,
+        actor_id=current_user.id,
+    )
+    settings = await service.get_shift_and_locations()
+    data = serialize_employee_attendance_settings(
+        settings,
+        employee.work_location,
+        default_location_id=employee.default_attendance_location_id,
+    )
+    return SuccessResponse(message="Default location updated", data=data)
 
 
 @router.get(
@@ -290,6 +339,17 @@ async def delete_attendance_location(
     require_super_admin(current_user)
     data = await AttendanceService(session).delete_location(location_id, actor_id=current_user.id)
     return SuccessResponse(message="Location removed", data=data)
+
+
+@router.post("/locations/{location_id}/default", response_model=SuccessResponse[AttendanceLocationResponse])
+async def set_default_attendance_location(
+    location_id: UUID,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).set_default_location(location_id, actor_id=current_user.id)
+    return SuccessResponse(message=f"{data.name} set as default office", data=data)
 
 
 @router.put("/shifts/{location_id}", response_model=SuccessResponse[OfficeShiftPolicyResponse])

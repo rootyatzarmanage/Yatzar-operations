@@ -1,14 +1,20 @@
 import { useState, type FormEvent } from "react";
 import { Clock, RotateCcw, Trash2, X } from "lucide-react";
-import type { AttendanceShiftScale } from "@/api/attendance";
+import type {
+  AttendanceShiftScale,
+  EmployeeAttendanceLocation,
+} from "@/api/attendance";
+import TimeSelect from "@/components/attendance/TimeSelect";
 
 type Props = {
   today: string;
   shift: AttendanceShiftScale;
+  locations?: EmployeeAttendanceLocation[];
   currentTestNowTime: string;
   onApplyClock: (time: string) => Promise<void>;
   onApplyTestPunch: (payload: {
     attendance_date: string;
+    location_id?: string | null;
     check_in_time?: string | null;
     check_out_time?: string | null;
     reset?: boolean;
@@ -27,12 +33,22 @@ function formatHHMM(minutes: number): string {
 export default function TestPunchModal({
   today,
   shift,
+  locations = [],
   currentTestNowTime,
   onApplyClock,
   onApplyTestPunch,
   onClose,
 }: Props) {
+  const punchLocations = locations.filter((l) => l.location_type !== "client");
+  const initialLocId =
+    punchLocations.find(
+      (l) => l.name.trim().toLowerCase() === shift.office_name.trim().toLowerCase(),
+    )?.id ??
+    punchLocations.find((l) => l.is_default)?.id ??
+    punchLocations[0]?.id ??
+    "";
   const [targetDate, setTargetDate] = useState(today);
+  const [selectedLocId, setSelectedLocId] = useState(initialLocId);
   const [checkInTime, setCheckInTime] = useState(formatHHMM(shift.start_minutes));
   const [checkOutTime, setCheckOutTime] = useState("");
   const [testNow, setTestNow] = useState(currentTestNowTime);
@@ -54,6 +70,7 @@ export default function TestPunchModal({
     try {
       await onApplyTestPunch({
         attendance_date: targetDate,
+        location_id: selectedLocId || null,
         check_in_time: checkInTime,
         check_out_time: checkOutTime || null,
         reset: false,
@@ -193,11 +210,11 @@ export default function TestPunchModal({
                 >
                   Custom simulated time
                 </label>
-                <input
+                <TimeSelect
                   id="test-clock-input"
-                  type="time"
                   value={testNow}
-                  onChange={(event) => setTestNow(event.target.value)}
+                  onChange={setTestNow}
+                  emptyLabel="Use real clock"
                   className={inputClass}
                 />
               </div>
@@ -221,20 +238,47 @@ export default function TestPunchModal({
               Set or reset punch times
             </h3>
 
-            <div>
-              <label
-                htmlFor="test-punch-date"
-                className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
-              >
-                Date
-              </label>
-              <input
-                id="test-punch-date"
-                type="date"
-                value={targetDate}
-                onChange={(event) => setTargetDate(event.target.value)}
-                className={inputClass}
-              />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="test-punch-date"
+                  className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
+                >
+                  Date
+                </label>
+                <input
+                  id="test-punch-date"
+                  type="date"
+                  value={targetDate}
+                  onChange={(event) => setTargetDate(event.target.value)}
+                  className={inputClass}
+                />
+              </div>
+              {punchLocations.length > 0 && (
+                <div>
+                  <label
+                    htmlFor="test-punch-location"
+                    className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
+                  >
+                    Office / Location
+                  </label>
+                  <select
+                    id="test-punch-location"
+                    value={selectedLocId}
+                    onChange={(event) => setSelectedLocId(event.target.value)}
+                    className={inputClass}
+                  >
+                    {punchLocations.map((loc) => (
+                      <option key={loc.id} value={loc.id}>
+                        {loc.name}
+                        {loc.shift_start_display && loc.shift_end_display
+                          ? ` (${loc.shift_start_display}–${loc.shift_end_display})`
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -245,11 +289,10 @@ export default function TestPunchModal({
                 >
                   Check-in time
                 </label>
-                <input
+                <TimeSelect
                   id="test-punch-in"
-                  type="time"
                   value={checkInTime}
-                  onChange={(event) => setCheckInTime(event.target.value)}
+                  onChange={setCheckInTime}
                   className={inputClass}
                 />
                 <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
@@ -261,13 +304,13 @@ export default function TestPunchModal({
                   htmlFor="test-punch-out"
                   className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
                 >
-                  Check-out time (blank = live)
+                  Check-out time
                 </label>
-                <input
+                <TimeSelect
                   id="test-punch-out"
-                  type="time"
                   value={checkOutTime}
-                  onChange={(event) => setCheckOutTime(event.target.value)}
+                  onChange={setCheckOutTime}
+                  emptyLabel="Not set (live check-in)"
                   className={inputClass}
                 />
               </div>

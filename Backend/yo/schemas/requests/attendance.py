@@ -259,6 +259,12 @@ class EmployeeCheckInVerifyRequest(BaseModel):
         return self
 
 
+class EmployeeDefaultLocationRequest(BaseModel):
+    location_id: UUID | None = None
+
+    model_config = ConfigDict(extra="forbid")
+
+
 class EmployeeTestPunchRequest(BaseModel):
     attendance_date: date | None = None
     location_id: UUID | None = None
