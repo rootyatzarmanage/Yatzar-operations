@@ -126,9 +126,13 @@ function AttendanceRoute() {
   return <Navigate to="/" replace />;
 }
 
-function PayrollRoute() {
+function PayrollRoute({ screen }: { screen?: "payroll" | "payments" }) {
   const { user } = useAuth();
-  return user?.role === "Super Admin" ? <Payroll /> : <Navigate to="/" replace />;
+  return user?.role === "Super Admin" ? (
+    <Payroll screen={screen} />
+  ) : (
+    <Navigate to="/" replace />
+  );
 }
 
 function MenuPermissionRoute({ menu, children, requireWorkspace = false }: { menu: string; children: ReactNode; requireWorkspace?: boolean }) {
@@ -195,6 +199,7 @@ export default function App() {
             <Route path="/control-panel" element={<PermissionRoute menu="Teams" role="Super Admin"><ControlPanel /></PermissionRoute>} />
             <Route path="/attendance" element={<AttendanceRoute />} />
             <Route path="/payroll" element={<PayrollRoute />} />
+            <Route path="/payments" element={<PayrollRoute screen="payments" />} />
             <Route path="/announcements" element={<PermissionRoute menu="Teams" role="Super Admin"><Announcements /></PermissionRoute>} />
             <Route path="/activity-logs" element={<PermissionRoute menu="Teams" role="Super Admin"><ActivityLogs /></PermissionRoute>} />
             <Route path="/notifications" element={<Notifications />} />

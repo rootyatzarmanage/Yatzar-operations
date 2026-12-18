@@ -612,6 +612,10 @@ button.bg-blue-light-500 {
   }
 }
 
+.app-sidebar .sidebar-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
 .dark .custom-scrollbar::-webkit-scrollbar-thumb {
   background-color: #344054;
 }

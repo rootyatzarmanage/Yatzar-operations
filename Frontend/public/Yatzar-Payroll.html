@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Yatzar Operations | Payrolls</title>
+<style>
+body{margin:0}
+#yop .grid{min-height:100vh}
+@media print{#yop .grid{min-height:0}}
+</style>
+</head>
+<body>
+<div id="yop"></div>
+<script>
+(function yatzar(){
+'use strict';
+const css=document.createElement('style');css.textContent="@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400..700&display=swap');\n#yop{--sky:#00a6f4;--link:#0877ad;--pick:#cceafa;--ink:#111827;--mute:#667085;--edge:#e4e7ec;--bg:#f9fafb;--paper:#fff;--tint:#eff9ff;--ok:#067647;--bad:#b42318;--side:250px;color-scheme:light;background:var(--bg);color:var(--ink);font:400 14px/1.5 Inter,\"Segoe UI\",Arial,sans-serif;text-align:left;min-width:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;isolation:isolate}\n#yop.night{--sky:#028fcf;--link:#66ceff;--pick:#113f57;--ink:#edf1f7;--mute:#b3c0d1;--edge:#354255;--bg:#101826;--paper:#192536;--tint:#163247;--ok:#70d8a6;--bad:#ff9a91;color-scheme:dark}\n#yop *{box-sizing:border-box}\n#yop :is(h1,h2,h3,p,ul,figure,fieldset,table){margin:0;padding:0;letter-spacing:normal;color:inherit;line-height:1.5}\n#yop h1{font-size:18px;font-weight:700}\n#yop h2{font-size:16px;font-weight:500}\n#yop h3,#yop b,#yop strong{font-size:inherit;font-weight:600}\n#yop small,#yop .mini{font-size:12px;color:var(--mute);display:block}\n#yop .muted{color:var(--mute)}\n#yop .grid{display:grid;grid-template-columns:var(--side) minmax(0,1fr);min-height:715px}\n#yop .grid>*{min-width:0}\n#yop aside{background:var(--paper);border-right:1px solid var(--edge);padding:16px}\n#yop .brand{font-size:14px;color:var(--ink);font-weight:700;white-space:nowrap;display:flex;align-items:center;gap:12px;min-height:30px}\n#yop .group{margin:17px 0;font-size:12px;color:var(--mute)}\n#yop .row,#yop .bar,#yop .heading,#yop .end,#yop .tool,#yop .trail{display:flex;align-items:center;gap:12px;flex-wrap:wrap}\n#yop .bar{padding:16px 24px;min-height:77px;background:var(--paper);border-bottom:1px solid var(--edge);gap:16px;flex-wrap:nowrap}\n#yop .push,#yop .end{margin-left:auto}\n#yop .end{justify-content:flex-end}\n#yop button,#yop input,#yop select{font:inherit;color:inherit;border:1px solid var(--edge);border-radius:8px;background:var(--paper);box-shadow:0 1px 3px #10182808;min-height:40px;padding:8px 15px;margin:0;max-width:100%;line-height:1.4}\n#yop button{display:inline-flex;justify-content:center;align-items:center;gap:8px;font-weight:500;cursor:pointer;white-space:normal}\n#yop button:hover{background:var(--bg);border-color:var(--sky);color:var(--link)}\n#yop button:disabled{opacity:.48;cursor:default}\n#yop button.main{background:var(--sky);border-color:var(--sky);color:white;font-weight:600}\n#yop button.main:hover{filter:brightness(.92)}\n#yop button.out{color:var(--link);border-color:var(--sky)}\n#yop button.flat,#yop .menu button,#yop .tabs button{background:transparent;border:0;box-shadow:none;padding:5px 0;color:var(--link);min-height:32px}\n#yop .menu button{color:var(--ink);display:flex;justify-content:flex-start;gap:14px;min-height:36px;padding:7px 12px;margin-bottom:4px;width:100%;border-radius:6px;font-weight:450;text-align:left}\n#yop .menu button:hover,#yop .menu .on{background:var(--pick);color:var(--link)}\n#yop .ico{display:inline-flex;align-items:center;justify-content:center;font:19px/1 'Segoe UI Symbol',sans-serif;width:20px;height:20px;flex:none;color:var(--mute)}\n#yop .ico svg{width:100%;height:100%;stroke-width:1.65}\n#yop button:hover .ico,#yop .on .ico{color:inherit}\n#yop .square,#yop .round{padding:0;width:44px;height:44px;flex:none}\n#yop .round,#yop .avatar{border-radius:50%}\n#yop .avatar{background:var(--tint);color:var(--link);width:38px;height:38px;display:inline-grid;place-items:center;flex:none;font-size:13px;font-weight:600}\n#yop .rose{background:#fce8e7;color:#a42726}\n#yop .mint{background:#e4f7ef;color:#117356}\n#yop .violet{background:#eeeafd;color:#6948b7}\n#yop .find{position:relative;display:flex;align-items:center;width:min(40%,430px);min-width:0;margin-right:auto}\n#yop .find input{padding-left:44px;padding-right:52px}\n#yop .find .ico{position:absolute;left:14px}\n#yop kbd{position:absolute;right:10px;white-space:nowrap;font:12px Inter,Arial;color:var(--mute);padding:4px 6px;border:1px solid var(--edge);border-radius:6px;background:var(--bg)}\n#yop .wrap{max-width:1536px;margin:auto;padding:0 24px 44px}\n#yop .trail{min-height:74px;justify-content:space-between}\n#yop .panel{background:var(--paper);border:1px solid var(--edge);border-radius:16px;box-shadow:0 1px 3px #10182818;overflow:hidden}\n#yop .heading{padding:20px;border-bottom:1px solid var(--edge);min-height:80px}\n#yop .tabs{display:flex;flex-wrap:wrap;padding:0 20px;gap:0 24px;border-bottom:1px solid var(--edge)}\n#yop .tabs button{height:48px;border-bottom:2px solid transparent;border-radius:0;color:var(--mute);padding:0;gap:8px;font-weight:450}\n#yop .tabs .ico{width:15px;height:15px;font-size:14px}\n#yop .tabs .on,#yop .tabs button:hover{color:var(--link);border-color:var(--sky)}\n#yop .pad{padding:28px;display:grid;gap:22px;grid-template-columns:minmax(0,1fr)}\n#yop .two,#yop .three,#yop .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}\n#yop .three{grid-template-columns:repeat(3,minmax(0,1fr))}\n#yop .stats{grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:16px;background:var(--tint);border-radius:9px;padding:18px 20px}\n#yop .stats strong{display:block;font-size:18px;line-height:1.6}\n#yop .stats small{color:var(--ink);font-size:13px}\n#yop label{display:block;font:450 14px/1.5 Inter,\"Segoe UI\",Arial,sans-serif}\n#yop input,#yop select{min-height:44px;width:100%;padding:10px 12px;font-weight:400;min-width:0}\n#yop select{appearance:none;padding-right:35px;background-image:linear-gradient(45deg,transparent 50%,var(--mute) 50%),linear-gradient(135deg,var(--mute) 50%,transparent 50%);background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;background-size:5px 5px;background-repeat:no-repeat}\n#yop label input,#yop label select{display:block;margin:7px 0 4px}\n#yop input[readonly]{background:var(--bg);color:var(--mute)}\n#yop .check{display:flex;align-items:center;gap:10px;cursor:pointer}\n#yop .check input{accent-color:var(--sky);width:17px;height:17px;min-height:0;flex:none;margin:0}\n#yop .period{width:auto;min-height:40px;padding-block:8px}\n#yop .warn,#yop .error{color:var(--bad)}\n#yop .error:empty,#yop [hidden]{display:none!important}\n#yop .notice{display:flex;align-items:flex-start;gap:10px;padding:12px 16px;background:var(--tint);border-radius:8px}\n#yop .ok{color:var(--ok)}\n#yop .flag{font-weight:500;font-size:13px;display:inline-flex;align-items:center;gap:6px}\n#yop .flag:before{content:\"\";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor}\n#yop .list{border:1px solid var(--edge);border-radius:10px;overflow:hidden}\n#yop .person{display:grid;grid-template-columns:minmax(170px,1.5fr) 1fr .8fr .8fr auto;align-items:center;gap:16px;padding:16px 18px;border-bottom:1px solid var(--edge)}\n#yop .person:last-child{border-bottom:0}\n#yop .caption{background:var(--bg);padding-block:12px;font-size:13px;color:var(--mute);font-weight:500}\n#yop .cta{width:100px;justify-self:end}\n#yop .sum{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:18px;border-top:1px solid var(--edge)}\n#yop .split{display:flex;align-items:center;justify-content:space-between;gap:14px}\n#yop .num{text-align:right}\n#yop .foot{display:flex;align-items:center;justify-content:space-between;padding:8px 22px;gap:8px;background:var(--paper);border-top:1px solid var(--edge);color:var(--mute);font-size:12px;flex-wrap:wrap}\n#yop .slip{display:grid;gap:18px;padding:24px;border:1px solid var(--edge);border-radius:10px;margin:auto;max-width:900px;width:100%}\n#yop .sheet{display:grid;gap:12px;align-content:start}\n#yop .line{padding-block:9px;border-bottom:1px solid var(--edge)}\n#yop table{border-collapse:collapse;width:100%;font-size:14px}\n#yop th,#yop td{font-weight:400;border:0;border-bottom:1px solid var(--edge);padding:10px 8px;text-align:right;color:inherit}\n#yop th{background:var(--bg);font-weight:500}\n#yop th:first-child,#yop td:first-child{text-align:left}\n#yop .log{padding:14px 0;border-bottom:1px solid var(--edge)}\n#yop .compact{display:none}\n#yop .shut .grid{grid-template-columns:0 minmax(0,1fr)}\n#yop .shut aside{visibility:hidden;overflow:hidden;padding:0}\n#yop .shut .compact{display:flex}\n#yop .compact{margin-bottom:16px}\n#yop summary{cursor:pointer;color:var(--link);font-weight:500}\n#yop details[open] summary{margin-bottom:12px}\n#yop .smallOnly{display:none}\n@media(max-width:1250px){#yop{--side:216px}#yop aside{padding:12px}#yop .brand{font-size:13px;gap:7px}#yop .person{gap:10px;padding:14px}#yop .wrap{padding-inline:20px}#yop .pad{padding:22px}}\n@media(max-width:860px){#yop{--side:0px}#yop aside{display:none}#yop .grid{display:block;min-height:0}#yop .compact{display:flex}#yop .opened aside{display:block;border:0;border-bottom:1px solid var(--edge)}#yop .opened .menu{display:flex;flex-wrap:wrap}#yop .opened .menu button{width:auto}#yop .opened .group{display:none}#yop .opened .compact{display:none}#yop .bar{min-height:64px;padding:10px 16px}#yop .trail{min-height:58px}#yop .wrap{padding:0 16px 24px}}\n@media(max-width:825px){#yop .person{grid-template-columns:1.5fr .8fr .9fr auto}#yop .extra{display:none}#yop .heading,#yop .pad{padding:17px}#yop .heading{min-height:0}#yop .pad{gap:16px}#yop .tabs{gap:0 15px;padding:0 16px}#yop .bar{gap:10px}#yop .two{gap:14px}#yop .cta{width:auto}#yop .heading .end{gap:8px}#yop button{padding-inline:12px}}\n@media(max-width:650px){#yop .two,#yop .three{grid-template-columns:minmax(0,1fr);gap:14px}#yop .person{grid-template-columns:minmax(0,1fr) auto}#yop .caption,#yop .crumb,#yop kbd,#yop .bigOnly,#yop .tabs .ico{display:none}#yop .smallOnly{display:block}#yop .bar{padding:9px;gap:6px}#yop .find{flex:1}#yop .find input{padding:8px 5px 8px 33px}#yop .find .ico{left:7px}#yop .wrap{padding:0 8px 16px}#yop .pad,#yop .heading,#yop .slip{padding:14px}#yop .person .avatar{display:none}#yop .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px}#yop .stats strong{font-size:16px}#yop .tabs{padding:0 12px;gap:0 12px}#yop .tabs button{height:42px;font-size:13px}#yop .trail{padding:0 6px}#yop th,#yop td{padding:7px 3px;font-size:13px}#yop .foot{padding-inline:12px}#yop .row,#yop .end{gap:8px}#yop .heading .end{margin-left:0}#yop .split{flex-wrap:wrap;gap:4px}#yop .sum .end{margin:0}#yop .round,#yop .square{width:38px}#yop .brand{font-size:12px}}\n@media print{body{margin:0}#yop{--ink:#111827;--bg:#fff;--paper:#fff;--mute:#444;--tint:#f0f9ff;--edge:#ddd;color-scheme:light;background:white;font-size:12px}#yop :is(aside,.bar,.trail,.heading,.foot,.tabs,.compact,button,.noprint){display:none!important}#yop .grid,#yop .pad{display:block;min-height:0}#yop .wrap,#yop .pad,#yop .panel,#yop .slip{border:0;padding:0;box-shadow:none}#yop .slip{gap:12px;break-inside:avoid}#yop .two{grid-template-columns:1fr 1fr}#yop .stats{grid-template-columns:repeat(4,1fr)}@page{size:A4;margin:14mm}}\n#yop .foot .row{gap:14px}#yop .foot button{font-size:13px}\n#yop .notice{margin-bottom:12px}\n#yop .pad>.notice{margin-bottom:0}\n#yop .person .row{flex-wrap:nowrap;gap:10px}\n#yop .person div{min-width:0}\n#yop .bar input:disabled{opacity:.7}\n#yop .menu .on{box-shadow:none}\n@media(min-width:861px) and (max-width:1090px){#yop .extra{display:none}#yop .person{grid-template-columns:1.45fr .85fr .8fr auto}}\n@media(max-width:450px){#yop .compact select{width:118px}#yop .compact .brand{font-size:11px}#yop .compact .symbol{width:20px;height:22px}#yop .compact{gap:8px}#yop .tabs button{font-size:12px}#yop .heading .end{justify-content:flex-start}#yop .pad{gap:14px}#yop .bar .round{width:34px}#yop input,#yop select{font-size:16px}#yop .stats{padding-inline:8px}#yop .split .avatar{display:none}}\n@media(pointer:coarse){#yop button{min-height:44px}}\n\n#yop .brandIcon,#yop .brandIcon .ico{display:flex;width:26px;height:26px;color:inherit;align-items:center}\n#yop .brandIcon svg{stroke-width:1.8}\n#yop aside .brand{gap:10px;padding-left:7px}\n#yop .menu button{gap:11px;padding:7px 10px;min-height:38px;border-radius:10px;margin-bottom:2px;font-size:14px}\n#yop .menu .on{font-weight:600}\n#yop .menu .ico{width:18px;height:18px;color:inherit}\n#yop aside .group{padding-left:8px;letter-spacing:.02em;margin:24px 0 11px}\n#yop .menu .group{margin-top:26px}\n#yop .visuallyHidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}\n#yop .lines{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}\n#yop .matrix{border:1px solid var(--edge);border-radius:10px;overflow:hidden}\n#yop .matrix table{table-layout:fixed}\n#yop .matrix th,#yop .matrix td{padding:10px 14px}\n#yop .matrix tr>:nth-child(2){width:32%}\n#yop .matrix tr>:last-child:not([colspan]){width:64px;padding:7px 10px;text-align:center}\n#yop .matrix input[type=number]{text-align:right;appearance:textfield}\n#yop .matrix input[type=number]::-webkit-inner-spin-button{appearance:none}\n#yop .matrix input{min-height:40px}\n#yop .matrix .remove{width:36px;min-height:36px;padding:6px;border:0;box-shadow:none}\n#yop .matrix .remove:hover .ico{color:var(--bad)}\n#yop .matrix tfoot td{border:0;background:var(--bg);padding-block:15px}\n#yop .matrix .empty{color:var(--mute);text-align:center;padding:24px}\n#yop .monthGrid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}\n#yop .monthGrid>*{padding:10px 1px;border-radius:7px}\n#yop .monthGrid b{background:var(--bg)}\n#yop .monthGrid .closing{color:var(--link);background:var(--pick);font-weight:600}\n#yop input:focus-visible,#yop button:focus-visible,#yop select:focus-visible{outline:2px solid var(--link);outline-offset:1px}\n#yop input:focus-visible,#yop select:focus-visible{border-color:var(--sky)}\n@media(min-width:1251px){#yop aside{padding:18px 10px 24px 28px}#yop .brand{font-size:14px}#yop .menu button{padding-left:10px}}\n@media(min-width:861px) and (max-width:1090px){#yop .person{grid-template-columns:1.65fr 1fr .9fr auto;gap:8px;padding-inline:10px}#yop .person .avatar{display:none}#yop .pad{padding:16px}#yop .cta{width:auto}#yop .wrap{padding-inline:14px}}\n@media(max-width:860px){#yop .opened .menu .group{display:block;width:100%;margin:14px 0 4px}#yop .opened aside>.group{display:block;margin:10px 0 4px}}\n@media(max-width:540px){#yop .matrix th,#yop .matrix td{padding:8px 5px}#yop .matrix tr>:nth-child(2){width:36%}#yop .matrix tr>:last-child:not([colspan]){width:42px;padding:3px}#yop .matrix input{padding:6px 4px}#yop .monthGrid{font-size:12px}#yop .brandIcon,#yop .brandIcon .ico{width:20px;height:20px}#yop .lines .split{gap:10px}}\n@media print{#yop .slip{break-inside:auto}#yop tr,#yop .split{break-inside:avoid}#yop .matrix{overflow:visible}}\n";document.head.appendChild(css);
+
+
+const root=document.getElementById('yop'), $=q=>root.querySelector(q), all=q=>Array.from(root.querySelectorAll(q))
+const clone=x=>JSON.parse(JSON.stringify(x)), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const monthName=m=>new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'})
+const money=n=>'₹'+(n/100).toLocaleString('en-IN',{minimumFractionDigits:n%100?2:0,maximumFractionDigits:2})
+const day=s=>s?new Date(s+'T12:00:00Z').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'}):'—'
+const days=m=>new Date(Date.UTC(+m.slice(0,4),+m.slice(5),0)).getUTCDate()
+const cents=v=>Math.round(Number(v)*100), add=a=>a.reduce((s,n)=>s+n,0)
+const earn=['Basic','House rent allowance (HRA)','Other allowance'], ded=['Employee PF','ESI','Professional tax','Income tax (TDS)','Other deduction']
+const structures=[['Engineering',30000,15000,10000],['Operations',14000,5000,3000],['Standard',15000,9000,6000]]
+const start='2026-11', states=['Draft','Reviewed','Approved','Published']
+function seed(){
+ const people=[
+ ['Ananya Raman','Software Engineer','Engineering','2025-06-17','1997-09-08','Coimbatore Main','DEMO0000123','4812','2031','','700P','3648',[1800,0,200,1500,0]],
+ ['Kavin Selvan','Operations Associate','Operations','2026-11-06','1999-04-12','Peelamedu','DEMO0000456','2819','4480','1734','911K','6083',[1400,125,100,0,0]],
+ ['Meera Nair','UI Designer','Design','2026-02-01','1998-03-10','Gandhipuram','DEMO0000789','1922','8019','','394R','7590',[1000,0,0,0,0]]
+ ].map(([name,role,dept,join,dob,branch,ifsc,account,uan,esi,pan,aadhaar,d],i)=>({name,role,dept,join,dob,branch,ifsc,account,uan,esi,pan,aadhaar,d,code:'EMP-000'+(i+1),bank:'Sample Bank',location:'Coimbatore',exit:'',plans:[{from:join.slice(0,7),pay:structures[i].slice(1)}]}))
+ return {people,runs:{},history:[],logs:[],paid:{},company:{name:'Yatzar Creations Pvt. Ltd.',cin:'DEMO-CIN',sign:'Payroll Administrator'}}
+}
+let db=seed(), month=start, screen=new URLSearchParams(location.search).get('screen')==='payments'?'payments':'home', current=0, work, step=0, view=0, notice='', nav='', night=false, pending=null, edit=null, previous='home', filter='', search='', temp=false, focusPage=false
+const storageKey='yatzar.payroll.v5'
+const rowsFrom=(values,names)=>values.map((v,i)=>typeof v==='object'?v:{name:names[i]||'',amount:v})
+const rowTotal=rows=>add(rows.map(row=>cents(row.amount)))
+const tidy=rows=>rows.map(row=>({name:row.name.trim().replace(/\s+/g,' '),amount:cents(row.amount)/100}))
+function lineError(rows,required){
+ const seen=new Set()
+ for(const row of rows){
+  const title=row.name.trim().replace(/\s+/g,' ').toLowerCase()
+  if(!title||title.length>64)return 'Component names must contain 1 to 64 characters.'
+  if(seen.has(title))return 'Each component must have a unique name.'
+  if(!validMoney(row.amount))return 'Amounts must be non-negative with up to two decimal places.'
+  seen.add(title)
+ }
+ return required&&rowTotal(rows)<=0?'Monthly gross must be greater than zero.':''
+}
+function normalize(data){
+ const migrate=p=>{for(let q of p.plans)q.pay=rowsFrom(q.pay,earn)}
+ for(let p of data.people)migrate(p)
+ for(let r of [...Object.values(data.runs).flat(),...data.history]){
+  migrate(r.p);r.pay=rowsFrom(r.pay,earn);r.d=rowsFrom(r.d,ded)
+ }
+ return data
+}
+try{
+ const raw=localStorage.getItem(storageKey)||localStorage.getItem('yatzar.demo.flow.v4')
+ const saved=JSON.parse(raw)
+ if(saved?.people?.length&&saved.runs&&saved.history)db=saved
+}catch{temp=true}
+db=normalize(db)
+function persist(){try{localStorage.setItem(storageKey,JSON.stringify(db))}catch{temp=true}}
+function log(msg,m=month){db.logs.unshift({msg,m,time:new Date().toLocaleString('en-IN')});persist()}
+function plan(p,m){return p.plans.filter(q=>q.from<=m).sort((a,b)=>b.from.localeCompare(a.from))[0]}
+function active(p,m){return p.join.slice(0,7)<=m&&(!p.exit||p.exit.slice(0,7)>=m)&&!!plan(p,m)}
+function make(p,m){
+ let a=m===start?({'EMP-0001':[1,1,.5],'EMP-0002':[0,.5,0],'EMP-0003':[0,1,0]}[p.code]||[0,0,0]):[0,0,0]
+ return {p:clone(p),co:clone(db.company),m,v:1,state:0,pay:clone(plan(p,m).pay),a,d:rowsFrom(m===start?clone(p.d).slice(0,4):[0,0,0,0],ded),bonus:0,adj:0,note:'',check:false,verify:false}
+}
+const id=r=>r.m+'-'+r.p.code+'-v'+r.v, key=r=>r.m+'-'+r.p.code
+function run(m=month){
+ let list=db.runs[m]??=[]
+ for(let p of db.people)if(active(p,m)&&!list.some(r=>r.p.code===p.code))list.push(make(p,m))
+ return list
+}
+function calc(r){
+ const n=days(r.m), first=r.p.join.slice(0,7)===r.m?+r.p.join.slice(-2):1, last=r.p.exit?.slice(0,7)===r.m?+r.p.exit.slice(-2):n
+ const eligible=last-first+1, loss=+r.a[1]+ +r.a[2], payable=eligible-loss, base=r.pay.map(row=>cents(row.amount)), prorated=base.map(x=>Math.round((x*payable*2)/(2*n))), total=add(base), fixed=add(prorated), gross=fixed+cents(r.bonus)+cents(r.adj), cuts=rowTotal(r.d), net=gross-cuts
+ return {n,first,last,eligible,loss,payable,base,prorated,total,fixed,gross,cuts,net}
+}
+const validMoney=(v,min=0)=>v!==''&&Number.isFinite(+v)&&+v>=min&&+v<=9999999&&Math.abs(+v*100-cents(v))<0.000001
+function issue(r,k=2,confirm=true){
+ let c=calc(r)
+ if(r.p.join.slice(0,7)>r.m||c.eligible<=0)return 'Check the employee’s joining and exit dates.'
+ if(r.a.some(x=>x===''||+x<0||!Number.isInteger(x*2)))return 'Use whole or half days, starting at zero.'
+ if(add(r.a.map(Number))>c.eligible)return 'Leave and absence together cannot exceed '+c.eligible+' eligible days.'
+ if(confirm&&!r.check)return 'Attendance verification is required.'
+ if(k===0)return ''
+ const rowIssue=lineError(r.pay,true)||lineError(r.d,false);if(rowIssue)return rowIssue
+ if(!validMoney(r.bonus)||!validMoney(r.adj,-9999999)||!c.total)return 'Enter valid amounts with up to two decimal places and a positive salary.'
+ if(c.net<0||c.gross<0)return 'Net pay cannot be negative. Check the deductions and adjustments.'
+ if(confirm&&(+r.bonus||+r.adj||r.v>1||r.changed)&&!r.note.trim())return 'Reason for changes is required.'
+ if(confirm&&!r.verify)return 'Pay verification is required.'
+ return ''
+}
+function refresh(p){
+ for(const [m,rows] of Object.entries(db.runs)){
+  for(let r of rows)if(r.state<2&&r.v===1&&(!p||r.p.code===p.code)){
+   let person=p||db.people.find(x=>x.code===r.p.code)
+   if(!active(person,m))continue
+   let next=plan(person,m).pay
+   if(JSON.stringify([{...person,plans:null},next,db.company])!==JSON.stringify([{...r.p,plans:null},r.pay,r.co])){
+     r.p=clone(person);r.co=clone(db.company);r.pay=clone(next);r.state=0;r.verify=false;r.check=false
+   }
+  }
+  db.runs[m]=rows.filter(r=>r.state>=2||r.v>1||active(db.people.find(p=>p.code===r.p.code),m))
+ }
+}
+function publish(r){if(r.state!==2||db.history.some(x=>id(x)===id(r)))return;r.state=3;db.history.unshift(clone(r))}
+function correct(r){
+ const copy=clone(r);copy.v++;copy.state=0;copy.note='';copy.verify=copy.check=false;copy.changed=true
+ const list=run(r.m);list[list.findIndex(x=>key(x)===key(r))]=copy;log('Opened correction for '+id(r),r.m);return copy
+}
+function latest(person){return db.history.filter((r,i,a)=>r.p.code===person.code&&a.findIndex(x=>key(x)===key(r))===i).sort((a,b)=>b.m.localeCompare(a.m))}
+function seedDemoPayments(){
+ const demoCodes=['EMP-0002','EMP-0001']
+ if(db.history.length||Object.keys(db.runs).length||db.people.length!==3||!demoCodes.every(code=>db.people.some(p=>p.code===code)))return
+ const published=demoCodes.map(code=>{
+  const record=make(db.people.find(p=>p.code===code),start)
+  record.state=3;record.check=true;record.verify=true
+  return record
+ })
+ db.runs[start]=published.map(clone)
+ db.history.unshift(...published.map(clone))
+ persist()
+}
+seedDemoPayments()
+
+const outlines={
+ cube:'M12 2 22 7.5V17L12 22 2 17V7.5Z M2 7.5 12 13 22 7.5 M12 13V22',
+ users:'M15 21v-1a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v1 M12 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0 M16 4.5a3.5 3.5 0 0 1 0 6.5 M17 15a5 5 0 0 1 5 5v1',
+ person:'M20 21a8 7 0 0 0-16 0 M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+ badge:'M12 2 20 6V12Q20 19 12 22 4 19 4 12V6Z',
+ workspace:'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2 M3 9H21 M9 9V21',
+ clock:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6V12L16 14',
+ settings:'M3 6H6 M10 6H21 M3 12H14 M18 12H21 M3 18H8 M12 18H21 M10 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M18 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M12 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+ announce:'M3 9H8L21 4V18L8 14H3Z M8 9V14L10 21H6L4 14',
+ grid:'M3 3H10V10H3Z M14 3H21V10H14Z M3 14H10V21H3Z M14 14H21V21H14Z',
+ bell:'M5 10a7 7 0 0 1 14 0q0 5 2 7H3Q5 15 5 10 M10 21Q12 23 14 21',
+ calendar:'M5 5H19Q21 5 21 7V19Q21 21 19 21H5Q3 21 3 19V7Q3 5 5 5 M7 3V7 M17 3V7 M3 10H21',
+ wallet:'M4 3H18V7 M21 12V7H5a2 2 0 0 1 0-4 M3 5V19Q3 21 5 21H21V16 M22 12H16a2 2 0 0 0 0 4H22Z',
+ bank:'M2 9 12 3 22 9Z M5 12V18 M12 12V18 M19 12V18 M2 21H22',
+ file:'M5 2H14L20 8V22H5Z M14 2V8H20 M9 12H16 M9 16H16',
+ activity:'M2 12H7L10 4 14 20 17 12H22',
+ menu:'M4 6H20 M4 12H13 M4 18H20',search:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0 M16 16 21 21',
+ moon:'M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z',sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 2V4M12 20V22M2 12H4M20 12H22M5 5 6 6M18 18 19 19M5 19 6 18M18 6 19 5',
+ plus:'M12 5V19M5 12H19',trash:'M3 6H21 M9 6V3H15V6 M5 6 6 21H18L19 6 M10 10V17 M14 10V17',
+ check:'M4 12 10 18 20 6',print:'M6 8V3H18V8 M6 18H3V8H21V18H18 M6 14H18V22H6Z'
+}
+function icon(name){return `<span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="${outlines[name]||outlines.file}"/></svg></span>`}
+const btn=(a,label,cls='',ic='',attr='')=>`<button type="button" class="cursor-interaction ${cls}" data-a="${a}" ${attr}>${ic?icon(ic):''}${label}</button>`
+const ib=(a,ic,label,cls='round')=>btn(a,'',cls,ic,`aria-label="${label}"`)
+const logo=`<div class="brand"><span class="brandIcon" aria-hidden="true">${icon("cube")}</span>YATZAR OPERATIONS</div>`
+const flag=r=>`<span class="flag ${r.state>0?'ok':'muted'}">${states[r.state]}${r.v>1?' · v'+r.v:''}</span>`
+const av=(p,i)=>`<span aria-hidden="true" class="avatar ${['','mint','violet','rose'][i%4]}">${esc(p.name.split(/\s+/).slice(0,2).map(s=>s[0]).join(''))}</span>`
+const who=(p,i)=>`<div class="row">${av(p,i)}<div><b>${esc(p.name)}</b><small>${esc(p.code)} · ${esc(p.dept)}</small></div></div>`
+const stats=items=>`<div class="stats">${items.map(([l,v])=>`<div><small>${l}</small><strong>${v}</strong></div>`).join('')}</div>`
+
+const error=`<div class="error" role="alert"></div>`
+const head=(title,buttons='')=>`<div class="heading"><h2>${title}</h2><div class="end">${buttons}</div></div>`
+const tabs=(items,active)=>`<div class="tabs">${items.map(([a,l,i])=>btn(a,l,a===active?'on':'',i,a===active?'aria-current="step"':'')).join('')}</div>`
+const footer=(msg,buttons)=>`<div class="sum"><span class="muted">${msg}</span><div class="end">${buttons}</div></div>`
+const field=(name,l,v,type='text',desc='',attr='')=>`<label>${l}<input autocomplete="off" data-k="${name}" type="${type}" value="${esc(v)}" ${type==='number'?'step="0.01" min="0" max="9999999"':`maxlength="64"`} ${attr}>${desc?`<small>${desc}</small>`:''}</label>`
+const check=(k,l,v)=>`<label class="check"><input data-k="${k}" type="checkbox" ${v?'checked':''}>${l}</label>`
+const opt=(val,txt,sel)=>`<option value="${esc(val)}" ${val===sel?'selected':''}>${esc(txt)}</option>`
+const picker=()=>`<input class="period" type="month" min="2020-01" max="2040-12" aria-label="Payroll month" data-k="month" value="${month}">`
+const table=(headers,rows)=>`<table><thead><tr>${headers.map(s=>`<th scope="col">${s}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(s=>`<td>${s}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+function payTabs(){
+ return tabs([['home','Payroll','wallet'],['archive','Payslip','file']],screen)
+}
+function dashboard(){
+ const list=run(),counts=states.map((_,i)=>list.filter(r=>r.state===i).length)
+ return head('Monthly payroll',picker()+(counts[1]?btn('bulk:1','Approve reviewed ('+counts[1]+')','main'):'')+(counts[2]?btn('bulk:2','Publish approved ('+counts[2]+')','main'):''))+payTabs()+
+ `<div class="pad"><div class="split"><h2>${monthName(month)}</h2><span class="muted">${counts[0]} drafts · ${counts[1]} reviewed · ${counts[2]} approved · ${counts[3]} published</span></div>
+ ${list.length?`<div class="list"><div class="person caption"><span>Employee</span><span class="extra">Payable days</span><span>Net pay</span><span>Status</span><span class="cta num">Action</span></div>${list.map((r,i)=>{
+ let c=calc(r),invalid=issue(r,2,false)
+ return `<div class="person" data-find="${esc((r.p.name+' '+r.p.code+' '+r.p.dept).toLowerCase())}">${who(r.p,i)}<div class="extra">${c.payable} / ${c.n}<small>${c.loss?c.loss+' unpaid':'No unpaid days'}${c.eligible!==c.n?' · Partial month':''}</small></div><div><b>${invalid?'Check inputs':money(c.net)}</b><small class="smallOnly">${c.payable} / ${c.n} days</small></div>${flag(r)}${btn('open:'+i,['Review','Approve','Publish','View'][r.state],'cta '+(!r.state?'out':r.state===3?'flat':'main'))}</div>`
+ }).join('')}<div class="pad" id="nomatch" hidden>No matching employee.</div></div>
+ ${footer(`${list.length} employees · ${counts[3]} published`,`<div class="num"><small>Total net pay · all employees</small><h1>${list.some(r=>issue(r,2,false))?'Pending review':money(add(list.map(r=>calc(r).net)))}</h1></div>`)}`:'<p class="muted">No eligible employees.</p>'}</div>`
+}
+function entriesTable(kind,rows){
+ const sal=kind==='pay', singular=sal?'earning':'deduction',title=sal?'Salary components':'Employee deductions'
+ return `<section class="lines"><div class="split"><h3>${title}</h3>${btn('append:'+kind,'Add '+singular,'out','plus')}</div>
+ <div class="matrix"><table aria-label="${title}"><thead><tr><th>${sal?'Earning':'Deduction'} name</th><th>Amount (₹)</th><th><span class="visuallyHidden">Actions</span></th></tr></thead><tbody>
+ ${rows.map((row,i)=>`<tr><td><input aria-label="${singular} ${i+1} name" data-k="${kind}-name-${i}" value="${esc(row.name)}" maxlength="64" placeholder="Component name" autocomplete="off"></td>
+ <td><input type="number" aria-label="${singular} ${i+1} amount" data-k="${kind}-amount-${i}" value="${esc(row.amount)}" step="0.01" min="0" max="9999999" placeholder="0.00"></td><td>${ib('remove:'+i,'trash','Remove '+singular+' '+(i+1),'remove')}</td></tr>`).join('')||`<tr><td colspan="3" class="empty">No ${singular}s</td></tr>`}
+ </tbody><tfoot><tr><td><b>${sal?'Monthly gross':'Total deductions'}</b></td><td><b id="componentTotal" aria-live="polite">${money(rowTotal(rows))}</b></td><td></td></tr></tfoot></table></div></section>`
+}
+function updateLines(kind){
+ const rows=kind==='pay'?edit.pay:work.d
+ $('#componentTotal').textContent=rows.some(r=>!validMoney(r.amount))?'—':money(rowTotal(rows))
+ if(kind==='d'){
+  work.changed=true;work.verify=false
+  $('[data-k="verify"]').checked=false
+  $('#live').innerHTML=live()
+ }else{
+  const template=$('[data-k="template"]');if(template)template.value=''
+ }
+ dirty=true
+}
+function modifyRows(addRow,i){
+ const isPay=screen==='profile'&&step===2
+ if(!isPay&&!(screen==='edit'&&step===1))return
+ const arr=isPay?edit.pay:work.d
+ if(addRow)arr.push({name:'',amount:''})
+ else if(i>=0&&i<arr.length)arr.splice(i,1)
+ else return
+ if(!isPay){work.changed=true;work.verify=false}
+ dirty=true
+ render()
+ if(addRow)$('[data-k="'+(isPay?'pay':'d')+'-name-'+(arr.length-1)+'"]')?.focus()
+}
+function live(){
+ const r=work,c=calc(r), bad=issue(r,step,false)
+ if(bad)return `<div class="warn" role="alert">${esc(bad)}</div>`
+ if(step===0)return stats([['Days in month',c.n],['Eligible days',c.eligible],['Loss of pay (days)',c.loss],['Payable days',c.payable]])
+ return stats([['Monthly gross',money(c.total)],['Earned gross',money(c.gross)],['Deductions',money(c.cuts)],['Net pay',money(c.net)]])
+}
+function editor(){
+ const r=work,c=calc(r)
+ const bar=head('Review payslip',btn('home','Back to payroll')+btn('save','Save draft','out'))+
+ tabs([['step:0','Attendance','calendar'],['step:1','Pay details','wallet'],['step:2','Preview','file']],'step:'+step)
+ let form=''
+ if(step===0)form=`<div class="two">${['Paid leave','Unpaid leave','Unpaid absence'].map((s,i)=>`<label>${s} (days)<input type="number" data-k="a${i}" min="0" step="0.5" max="${c.eligible}" value="${esc(r.a[i])}"></label>`).join('')}
+ ${field('employment','Employment period',c.first+'–'+c.last+' '+monthName(month),'text','','readonly')}</div>
+ <div id="live" aria-live="polite">${live()}</div>${check('check','Attendance verified',r.check)}`
+ if(step===1)form=`${table(['Earnings','Monthly','Earned'],r.pay.map((row,i)=>[esc(row.name),money(c.base[i]),money(c.prorated[i])]).concat([['<b>Fixed earnings</b>',money(c.total),'<b>'+money(c.fixed)+'</b>']]))}
+ <div class="two">${field('bonus','One-time bonus (₹)',r.bonus,'number')}<label>Other adjustment (₹)<input data-k="adj" type="number" min="-9999999" max="9999999" step="0.01" value="${esc(r.adj)}"></label></div>
+ ${entriesTable('d',r.d)}
+ ${field('note','Reason for changes'+(r.v>1||r.changed||+r.adj||+r.bonus?' *':''),r.note)}
+ <div id="live" aria-live="polite">${live()}</div>${check('verify','Earnings and deductions verified',r.verify)}`
+ if(step===2)form=slip(r)+(r.note?`<div class="noprint">Admin note · ${esc(r.note)}</div>`:'')
+ return bar+`<div class="pad"><div class="split">${who(r.p,current)}<b>${monthName(month)} · v${r.v}</b></div>${form}${error}${footer('',(step?btn('step:'+(step-1),'Back'):'')+btn(step===2?'review':'step:'+(step+1),['Next','Preview payslip','Mark as reviewed'][step],'main'))}</div>`
+}
+function slip(r){
+ const p=r.p,c=calc(r)
+ const mask=s=>s?'•••• '+esc(s.slice(-4)):'—'
+ const meta=rows=>`<div class="sheet">${rows.map(([l,v])=>`<div class="split"><span class="muted">${l}</span><b>${v}</b></div>`).join('')}</div>`
+ let entries=r.pay.map((row,i)=>[esc(row.name),money(c.base[i]),money(c.prorated[i])])
+ if(+r.bonus)entries.push(['Bonus','—',money(cents(r.bonus))])
+ if(+r.adj)entries.push(['Adjustment','—',money(cents(r.adj))])
+ return `<section class="slip"><div class="split line"><div><h1>${esc(r.co.name)}</h1><small>CIN · ${esc(r.co.cin)}</small></div><div><h2>Payslip · ${monthName(r.m)}</h2><small>${states[r.state]} · v${r.v}</small></div></div>
+ <div class="payslip-details">${meta([['Employee',esc(p.name)],['Code',esc(p.code)],['Designation',esc(p.role)],['Department',esc(p.dept)],['Joined',day(p.join)],['Location',esc(p.location)]])}${meta([['Bank',esc(p.bank)],['Branch',esc(p.branch)],['Account',mask(p.account)],['IFSC',esc(p.ifsc)],['UAN',mask(p.uan)],['ESI no.',mask(p.esi)],['PAN',mask(p.pan)]])}</div>
+ ${stats([['Month days',c.n],['Eligible',c.eligible],['Unpaid (LOP)',c.loss],['Earned days',c.payable]])}
+ <small>${r.a[0]} paid leave · ${r.a[1]} unpaid leave · ${r.a[2]} unpaid absence</small>
+ ${table(['Earnings','Monthly','Earned'],[...entries,['<b>Gross earnings</b>',money(c.total),'<b>'+money(c.gross)+'</b>']])}
+ ${table(['Deductions','Amount'],[...r.d.map(row=>[esc(row.name),money(cents(row.amount))]),['<b>Total deductions</b>','<b>'+money(c.cuts)+'</b>']])}
+ <div class="split"><h2>Net pay</h2><h1>${money(c.net)}</h1></div>
+ <div class="split"><small>${esc(id(r))}</small><small>Prepared by ${esc(r.co.sign)}</small></div></section>`
+}
+const primaryMenu=[['teams','Teams','users'],['permission','App Permission','badge'],['workspace','Workspace','workspace'],['attendance','Attendance','clock'],['account','Profile','person'],['setup','Control Panel','settings'],['announcements','Announcements','announce'],['others','Others','grid'],['notifications','Notifications','bell'],['calendar','Calendar','calendar']]
+const paymentMenu=[['home','Payrolls','wallet'],['payments','Payments','bank']]
+const navItems=primaryMenu.concat(paymentMenu)
+function secondary(){
+ const list=run()
+ const build=(h,b,tools='')=>head(h,tools)+`<div class="pad">${b}</div>`
+ const logList=logs=>logs.length?logs.map(l=>`<div class="log"><b>${esc(l.msg)}</b><small>${monthName(l.m)} · superadmin · ${esc(l.time)}</small></div>`).join(''):'<p class="muted">No recent activity</p>'
+ switch(screen){
+ case 'permission':return build('Payroll access',table(['Role','Salary records','Approval','Payslips'],[['Superadmin','All employees','Yes','All versions'],['Employee','Own payslips','No','Published only']]),btn('employee','Employee view','out'))
+ case 'workspace':return build(esc(db.company.name),stats([['Employees',db.people.length],['Departments',new Set(db.people.map(p=>p.dept)).size],['Published versions',db.history.length]]),btn('teams','Teams','out'))
+ case 'attendance':return build('Attendance register',list.length?table(['Employee','Paid leave','Unpaid leave','Absence','Payable'],list.map((r,i)=>[btn('open:'+i,esc(r.p.name),'flat'),...r.a.map(Number),calc(r).payable])):'No eligible employees.',picker())
+ case 'account':return build('Profile',`<div class="row"><span class="avatar rose">SA</span><div><b>superadmin</b><small>${esc(db.company.name)}</small></div></div>`,btn('employee','Employee view','out'))
+ case 'announcements':return build('Announcements',logList(db.logs.filter(l=>l.msg.startsWith('Published ')).map(l=>({msg:'Payslips published · '+monthName(l.m),m:l.m,time:l.time})).filter((l,i,a)=>i===a.findIndex(x=>x.m===l.m))))
+ case 'others':return build('Others',`<div class="row">${btn('logs','Activity Logs','','activity')}${btn('employee','Employee view','','person')}</div>`)
+ case 'logs':return build('Activity Logs',logList(db.logs),btn('others','Back'))
+ case 'notifications':return build('Payroll notifications',list.filter(r=>r.state!==3).map(r=>`<div class="split line">${who(r.p,list.indexOf(r))}${btn('open:'+list.indexOf(r),['Review','Approve','Publish'][r.state],'out')}</div>`).join('')||'No pending reviews.',picker())
+ case 'calendar':{
+  let ix=+month.slice(5)-1,year=+month.slice(0,4),offset=new Date(Date.UTC(year,ix,1)).getUTCDay()
+  return build(monthName(month),`<div class="monthGrid">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(n=>`<b>${n}</b>`).join('')}${Array.from({length:days(month)},(_,i)=>`<span style="${i===0?'grid-column:'+(offset+1):''}" class="${i+1===days(month)?'closing':''}">${i+1}</span>`).join('')}</div>${footer('Period end · '+day(month+'-'+days(month)),btn('home','Payroll','out'))}`,picker())
+ }
+ default:return dashboard()
+ }
+}
+function detail(){
+ let r=work, i=current,employee=screen==='mine',old=screen==='old'
+ let next=employee||old?'':r.state===1?btn('revise','Edit draft')+btn('approve','Approve & lock','main'):r.state===2?btn('revise','Reopen')+btn('publish','Publish payslip','main'):btn('correct','Create correction','out')
+ return head(employee?'My payslip':states[r.state]+' payslip',btn(employee?'employee':old?'archive':'home','Back')+(r.state===3?btn('print','Print / Save PDF','out','print'):'')+next)+
+ `<div class="pad">${slip(r)}${employee?'':r.note?'<div class="noprint">Admin note · '+esc(r.note)+'</div>':''}${error}</div>`
+}
+function archive(){
+ let staff=screen==='employee', payment=screen==='payments'
+ let rows=staff?latest(db.people[view]):db.history.filter(r=>r.m===month&&(!payment||latest(r.p).some(x=>id(x)===id(r))))
+ let select=staff?`<select class="period" data-k="employee" aria-label="Employee">${db.people.map((p,i)=>opt(i,p.name,view)).join('')}</select>`:picker()
+ return head(staff?'My payslips':payment?'Payment register':'Published payslips',select+(staff?btn('home','Exit employee view','out'):''))+
+ (staff||payment?'':payTabs())+
+ `<div class="pad">
+ ${rows.length?`<div class="list">${rows.map(r=>{
+ let old=db.history.find(x=>key(x)===key(r)&&x.v<r.v&&db.paid[id(x)]), paid=db.paid[id(r)]
+ let delta=old?calc(r).net-calc(old).net:0
+ let prior=latest(r.p).some(x=>id(x)===id(r))?'Published':'Superseded'
+ return `<div class="person">${staff?`<b>${monthName(r.m)} · v${r.v}</b>`:who(r.p,db.people.findIndex(p=>p.code===r.p.code))}<small class="extra">${r.p.code} · v${r.v}</small><b>${money(calc(r).net)}</b><div>${payment?paid?'Recorded':old?'Reconcile':'Pending':prior}${payment&&old?`<small>v${old.v} paid · difference ${money(delta)}</small>`:''}</div>${payment?(paid?'<span class="cta num ok">Confirmed</span>':btn('pay:'+db.history.indexOf(r),old?'Reconcile':'Record','out')):btn((staff?'mine:':'old:')+db.history.indexOf(r),'View','out cta')}</div>`
+ }).join('')}</div>`:`<div class="sheet"><h3>No published payslips ${staff?'for '+esc(db.people[view].name):'for '+monthName(month)}</h3><div>${btn('home',staff?'Return to superadmin':'Open payroll','out')}</div></div>`}</div>`
+}
+function team(){
+ return head('Employee salaries',picker()+btn('profile:new','Add employee','main'))+`<div class="pad"><div class="list">${db.people.map((p,i)=>`<div class="person" data-find="${esc((p.name+' '+p.code+' '+p.dept).toLowerCase())}">${who(p,i)}<span class="extra">${esc(p.role)}</span><b>${active(p,month)?money(rowTotal(plan(p,month).pay)):'—'}</b><span>${active(p,month)?'Eligible':'Outside period'}</span>${btn('profile:'+i,'Edit','out cta')}</div>`).join('')}<div class="pad" id="nomatch" hidden>No matching employee.</div></div>${footer('Monthly gross',btn('home','Open pay run','out'))}</div>`
+}
+function profile(){
+ let p=edit, fresh=current===-1
+ const f=(k,l,t='text',h='')=>field(k,l,p[k]||'',t,h,k==='code'?'readonly':'')
+ let arr=[['name','Employee name *'],['code','Employee code'],['role','Designation *'],['dept','Department *'],['join','Date of joining *','date'],['exit','Last working day','date'],['location','Work location *'],['dob','Date of birth','date']]
+ const fields=a=>`<div class="two">${a.map(item=>f(...item)).join('')}</div>`
+ return head(fresh?'Add employee':'Edit employee',btn('teams','Cancel')+btn('saveProfile','Save employee','main'))+
+ tabs([['tab:0','Identity & employment','users'],['tab:1','Statutory / Compliance','badge'],['tab:2','Payment Structure','wallet']],'tab:'+step)+
+ `<div class="pad">${step===0?fields(arr):step===1?`${fields([['bank','Bank name'],['branch','Branch name'],['ifsc','IFSC code'],['account','Account ending'],['uan','UAN ending'],['esi','ESI number ending'],['pan','PAN ending'],['aadhaar','Aadhaar ending']])}`:
+ `<div class="two"><label>Salary template<select data-k="template">${opt('','Custom','')+structures.map(([s,...amounts],i)=>opt(i,s+' · '+money(add(amounts.map(cents))),-1)).join('')}</select></label>${f('from','Effective month *','month')}</div>
+ ${entriesTable('pay',p.pay)}
+ ${p.plans.length?`<details><summary>Salary history</summary>${table(['Effective from','Monthly gross'],p.plans.map(q=>[monthName(q.from),money(rowTotal(q.pay))]))}</details>`:''}`}
+ ${error}${footer('',(step?btn('tab:'+(step-1),'Back'):'')+(step<2?btn('tab:'+(step+1),'Next','main'):''))}</div>`
+}
+function setup(){
+ return head('Payroll settings',btn('home','Cancel')+btn('saveCo','Save settings','main'))+`<div class="pad"><div class="two">${field('name','Company name *',edit.name)}${field('cin','CIN *',edit.cin)}${field('sign','Prepared by *',edit.sign)}${field('policy','Proration policy','Calendar days','text','','readonly')}</div>${error}</div>`
+}
+function render(){
+ let page=screen==='edit'?editor():['detail','old','mine'].includes(screen)?detail():['archive','employee','payments'].includes(screen)?archive():screen==='teams'?team():screen==='profile'?profile():screen==='setup'?setup():secondary()
+ let active=({profile:'teams',mine:'employee',old:'home',archive:'home',detail:'home',edit:'home',logs:'others'})[screen]||screen
+ let emp=active==='employee', label=emp?'My payslips':navItems.find(n=>n[0]===active)?.[1]||'Payrolls'
+ const group=items=>items.map(([a,l,i])=>btn(a,l,a===active?'on':'',i,a===active?'aria-current="page"':'')).join('')
+ let navButtons=group(primaryMenu)+'<div class="group">PAYMENTS</div>'+group(paymentMenu)
+ let conf=pending?`<div class="pad"><h2>${esc(pending.title)}</h2><p>${esc(pending.text)}</p>${pending.reason?field('reason','Reason *','','text'):''}${error}<div class="end">${btn('cancel','Cancel')+btn('yes',esc(pending.label),'main')}</div></div>`:''
+ root.className=night?'night':''
+ root.innerHTML=`<div class="${nav}"><div class="grid"><aside>${logo}<div class="group">MAIN MENU</div><nav class="menu">${emp?btn('employee','My payslips','on','file')+btn('home','Exit employee view','','person'):navButtons}</nav></aside><main><div class="bar">${ib('menu','menu','Toggle menu','square')}
+ ${emp?'<div class="push"></div>':`<div class="find">${icon('search')}<input type="search" data-k="search" aria-label="Search employees" ${pending||['setup','profile','edit'].includes(screen)?'disabled placeholder="Editing"':'placeholder="Search employees"'} value="${esc(search)}"><kbd>⌘ K</kbd></div>`}
+ ${ib('night',night?'sun':'moon','Change theme')}${emp?'':ib('alerts','bell','Payroll notifications')}
+ <div class="row"><span class="avatar rose">${emp?esc(db.people[view].name.slice(0,1)):'SA'}</span><span class="bigOnly">${emp?esc(db.people[view].name):'superadmin'}</span></div></div>
+ <div class="wrap"><div class="trail"><h1>${label}</h1><span class="crumb muted">Home　›　${label}</span></div>
+ <div class="compact split">${logo}${emp?btn('home','Exit view','out'):`<select aria-label="Main menu" class="period" data-k="nav" ${pending?'disabled':''}><optgroup label="MAIN MENU">${primaryMenu.map(([a,l])=>opt(a,l,active)).join('')}</optgroup><optgroup label="PAYMENTS">${paymentMenu.map(([a,l])=>opt(a,l,active)).join('')}</optgroup></select>`}</div>
+ ${notice?`<div class="notice" role="status">${icon('check')}<div>${esc(notice)}</div>${btn('dismiss','×','flat push','','aria-label="Close message"')}</div>`:''}
+ <div class="panel">${conf||page}</div></div></main></div></div>`
+ if(search)applySearch()
+}
+function applySearch(){
+ let rows=all('[data-find]'),count=0
+ rows.forEach(row=>{row.hidden=!row.dataset.find.includes(search.toLowerCase().trim());if(!row.hidden)count++})
+ if($('#nomatch'))$('#nomatch').hidden=!!count
+}
+function go(s,msg=''){dirty=false;screen=s;nav='';search='';notice=msg;pending=null;render()}
+function fail(msg){let box=$('.error');if(box){box.textContent=msg;box.scrollIntoView?.({block:'nearest'})}else{notice=msg;render()}}
+function ask(title,text,label,fn,reason=false){pending={title,text,label,fn,reason};render()}
+function saveDraft(review=false){
+ let err=issue(work,2,review)
+ if(err)return fail(err)
+ work.d=tidy(work.d);work.state=review?1:0
+ run()[current]=clone(work)
+ log((review?'Reviewed ':'Saved draft ')+id(work)+(work.note?' · '+work.note:''))
+ go('home',review?'Payslip reviewed.':'Draft saved.')
+}
+function saveProfile(){
+ let p=clone(edit)
+ for(let k of ['name','role','dept','location'])if(!p[k]?.trim()){step=0;render();return fail('Enter a name, designation, department and location.')}
+ if(!p.join||p.join<'1900-01-01'||p.join>'2040-12-31'||(p.exit&&p.exit<p.join)||(p.dob&&p.dob>=p.join)){step=0;render();return fail('Check birth, joining and last working dates.')}
+ for(let k of ['account','uan','esi','pan','aadhaar'])if(p[k]&&!/^[a-zA-Z0-9]{4}$/.test(p[k])){step=1;render();return fail('Use only the final four characters for each identifier.')}
+ let err=lineError(p.pay,true);if(err){step=2;render();return fail(err)}
+ p.pay=tidy(p.pay)
+ if(!p.from||p.from> '2040-12'||p.from<'1900-01'){step=2;render();return fail('Choose an effective month and enter a positive monthly salary.')}
+ let old=current<0?null:db.people[current]
+ if(!old||p.from!==edit.was||JSON.stringify(p.pay)!==JSON.stringify(plan(old,edit.was)?.pay)){
+ p.plans=p.plans.filter(q=>q.from!==p.from).concat({from:p.from,pay:p.pay}).sort((a,b)=>a.from.localeCompare(b.from))
+ }
+ if(!p.plans.length||p.exit&&p.plans[0].from>p.exit.slice(0,7)){step=2;render();return fail('Choose a salary month within employment.')}
+ delete p.pay;delete p.from;delete p.was
+ if(current===-1)db.people.push(p);else db.people[current]=p
+ refresh(p);log('Saved employee and salary · '+p.code);go('teams','Employee saved.')
+}
+function action(a){
+ let [cmd,x]=a.split(':'),i=+x
+ if(cmd==='yes'&&pending){
+  let reason=$('[data-k="reason"]')?.value.trim()
+  if(pending.reason&&!reason)return fail('Enter the reason for reopening this payslip.')
+  let fn=pending.fn;pending=null;fn(reason);return
+ }
+ if(cmd==='cancel'){pending=null;render();return}
+ if(cmd==='night'){night=!night;root.className=night?'night':'';return}
+ if(cmd==='menu'){nav=nav?'':(window.innerWidth<=860?'opened':'shut');root.firstElementChild.className=nav;return}
+ if(cmd==='dismiss'){notice='';$('.notice')?.remove();return}
+ if(pending)return
+ if(cmd==='append'||cmd==='remove'){modifyRows(cmd==='append',i);return}
+ if(cmd==='alerts')return action('notifications')
+ if(navItems.some(n=>n[0]===cmd)||['archive','employee','logs'].includes(cmd)){
+ const open=()=>{if(cmd==='setup')edit=clone(db.company);go(cmd)}
+ if(['edit','profile','setup'].includes(screen)&&dirty)return ask('Leave without saving?','Your unsaved edits on this form will be discarded.','Discard changes',()=>{dirty=false;open()})
+ dirty=false;open();return
+ }
+ if(cmd==='profile'){
+  current=x==='new'?-1:i;edit=i>=0?clone(db.people[i]):{code:'EMP-'+String(db.people.length+1).padStart(4,'0'),join:month+'-01',d:[0,0,0,0,0],plans:[]}
+  edit.from=month;edit.was=month;edit.pay=clone(plan(edit,month)?.pay||rowsFrom([0,0,0],earn));step=0;dirty=false;go('profile');return
+ }
+ if(cmd==='tab'){step=i;render();return}
+ if(cmd==='saveProfile'){saveProfile();return}
+ if(cmd==='saveCo'){
+  if(!edit.name.trim()||!edit.cin.trim()||!edit.sign.trim())return fail('Enter company name, CIN and preparer.')
+  db.company=clone(edit);refresh();log('Updated payroll settings');go('home','Settings saved.');return
+ }
+ if(cmd==='open'){
+ current=i;work=clone(run()[i]);step=0;dirty=false;go(work.state?'detail':'edit');return
+ }
+ if(cmd==='step'){
+  if(i>step){let err=issue(work,i-1,true);if(err){if(i===2&&step===0&&work.check){step=1;render()}return fail(err)}}
+  step=i;render();return
+ }
+ if(cmd==='save'||cmd==='review'){saveDraft(cmd==='review');return}
+ if(cmd==='revise'){
+ let fn=reason=>{work.state=0;work.check=work.verify=false;work.changed=true;work.note=reason||work.note;run()[current]=clone(work);log('Reopened '+id(work)+(reason?' · '+reason:''));step=0;dirty=false;go('edit')}
+ if(work.state===2)ask('Reopen approved payslip?','The current approval will be cleared.','Reopen',fn,true);else fn()
+ return
+ }
+ if(cmd==='approve'||cmd==='publish'||cmd==='bulk'){
+ let stage=cmd==='bulk'?i:cmd==='approve'?1:2, list=run().filter((r,j)=>r.state===stage&&(cmd==='bulk'||j===current))
+ if(!list.length||list.some(r=>issue(r)))return fail('Reopen the draft and verify all amounts.')
+ let amount=money(add(list.map(r=>calc(r).net))), label=stage===1?'Approve & lock':'Publish'
+ ask(label+' · '+monthName(month),list.map(r=>r.p.name).join(', ')+' · '+amount+' net. '+(stage===1?'Amounts will be locked. Employees cannot see them yet.':'Release to employee accounts?'),label,()=>{
+ for(let r of list){if(stage===1)r.state=2;else publish(r);log((stage===1?'Approved ':'Published ')+id(r)+' · '+money(calc(r).net))}
+ if(stage===2)view=db.people.findIndex(p=>p.code===list[0].p.code)
+ go('home',stage===1?'Approved and locked.':'Payslip published.')
+ });return
+ }
+ if(cmd==='correct'){
+ ask('Create a corrected version?','The original remains visible until you publish the correction.','Create draft',()=>{work=clone(correct(work));step=0;dirty=false;go('edit','Correction draft created.')});return
+ }
+ if(cmd==='old'||cmd==='mine'){
+  let r=db.history[i];if(!r||cmd==='mine'&&!latest(db.people[view]).includes(r))return
+  work=clone(r);go(cmd);return
+ }
+ if(cmd==='pay'){
+  let r=db.history[i],old=db.history.find(x=>key(x)===key(r)&&db.paid[id(x)])
+  if(!r||db.paid[id(r)])return
+  ask('Record payment check',`${r.p.name} · ${money(calc(r).net)} net. `+(old?`Previously recorded ${money(calc(old).net)}. Confirm that the difference of ${money(calc(r).net-calc(old).net)} has been reconciled.`:'Record as paid? This does not initiate a transfer.'),'Confirm record',()=>{db.paid[id(r)]=true;log('Recorded payment check · '+id(r));go('payments','Payment recorded.')});return
+ }
+ if(cmd==='print'){try{window.print()}catch{fail('Printing unavailable.')}}
+}
+let dirty=false
+root.addEventListener('click',e=>{let b=e.target.closest('button[data-a]');if(!b||b.disabled)return;let before=$('.panel');action(b.dataset.a);if(!/^(append|remove):/.test(b.dataset.a)&&before!==$('.panel')&&root.getBoundingClientRect().top<0)root.scrollIntoView({block:'start'})})
+root.addEventListener('input',e=>{
+ let n=e.target,k=n.dataset.k,v=n.value
+ if(!k||n.readOnly||['month','nav','employee','reason','template'].includes(k))return
+ if(k==='search'){
+  search=v
+  if(!['home','teams'].includes(screen)&&!pending&&!dirty){screen='home';notice='';render();let t=$('[data-k="search"]');t.focus();t.setSelectionRange(v.length,v.length)}
+  applySearch();return
+ }
+ if(pending)return
+ dirty=true
+ if($('.error'))$('.error').textContent=''
+ const matched=k.match(/^(pay|d)-(name|amount)-(\d+)$/)
+ if(matched){
+  const [,kind,prop,index]=matched
+  const rows=kind==='pay'?edit.pay:work.d
+  rows[+index][prop]=v;updateLines(kind);return
+ }
+ if(screen==='edit'){
+ if(k==='check'||k==='verify')work[k]=n.checked
+ else if(k==='note')work.note=v
+ else{
+  if(/^a\d$/.test(k))work[k[0]][+k[1]]=v
+  else work[k]=v
+  work.changed=true;work.verify=false
+  if(step===0)work.check=false
+  all('input[type="checkbox"]').forEach(b=>b.checked=false)
+  if($('#live'))$('#live').innerHTML=live()
+ }
+ }else if(screen==='profile'||screen==='setup'){
+  edit[k]=v
+ }
+})
+root.addEventListener('change',e=>{
+ let n=e.target,k=n.dataset.k,v=n.value
+ if(k==='nav'){action(v);return}
+ if(pending)return
+ if(k==='month'){if(v>='2020-01'&&v<='2040-12'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(v)){month=v;go(screen)}else n.value=month}
+ if(k==='employee'){view=+v;render()}
+ if(k==='template'&&v!==''){edit.pay=rowsFrom(structures[+v].slice(1),earn);dirty=true;render();$('[data-k="template"]').value=v}
+})
+root.addEventListener('keydown',e=>{if(e.key==='Escape'&&pending)action('cancel')})
+document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&$('[data-k="search"]')){e.preventDefault();$('[data-k="search"]').focus()}})
+render()
+
+})();
+</script>
+<script>(()=>{const yop=document.getElementById("yop");if(!yop)return;for(const selector of [".bar",".compact"]){for(const element of yop.querySelectorAll(selector))element.style.display="none"}const aside=yop.querySelector("aside");if(aside){aside.style.display="block";aside.style.width="0";aside.style.padding="0";aside.style.overflow="hidden";aside.style.visibility="hidden";aside.style.border="0"}const grid=yop.querySelector(".grid");if(grid){grid.style.display="grid";grid.style.gridTemplateColumns="0 minmax(0,1fr)"}const main=grid?.querySelector("main");if(main){main.style.minWidth="0";main.style.width="100%"}const wrap=yop.querySelector(".wrap");if(wrap){wrap.style.minWidth="0";wrap.style.width="100%";wrap.style.maxWidth="none";wrap.style.padding="0 24px 44px"}const slip=yop.querySelector(".slip");if(slip){slip.style.maxWidth="none";slip.style.width="100%";slip.style.overflow="visible"}for(const sheet of yop.querySelectorAll(".slip .sheet"))sheet.style.minWidth="0"}document.documentElement.style.overflow="visible";document.body.style.overflow="visible"})();</script>
+<style>
+#yop .payslip-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+#yop .payslip-details .sheet{min-width:0}
+@media(max-width:650px){#yop .payslip-details{grid-template-columns:minmax(0,1fr)}}
+@media print{
+ @page{size:A4;margin:14mm}
+ html,body{margin:0!important;background:#fff!important}
+ #yop{background:#fff!important;color:#111827!important;font-size:12px!important}
+ #yop :is(aside,.bar,.trail,.heading,.foot,.tabs,.compact,button,.noprint){display:none!important}
+ #yop .grid,#yop .pad{display:block!important;min-height:0!important}
+ #yop .wrap,#yop .pad,#yop .panel,#yop .slip{border:0!important;padding:0!important;box-shadow:none!important}
+ #yop .slip{gap:12px!important;break-inside:auto!important}
+ #yop .payslip-details{display:grid!important;grid-template-columns:1fr 1fr!important;gap:16px!important}
+ #yop .payslip-details .sheet{min-width:0!important}
+ #yop .payslip-details .split{gap:10px!important}
+ #yop .stats{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+ #yop .slip table{font-size:12px!important}
+ #yop .slip th,#yop .slip td{padding:8px!important}
+ #yop .slip .split{break-inside:avoid!important}
+}
+</style>
+</body>
+</html>
