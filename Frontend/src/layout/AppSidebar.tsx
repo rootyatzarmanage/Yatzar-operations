@@ -11,7 +11,7 @@ import {
   UsersIcon,
   WorkspaceIcon,
 } from "../icons";
-import { CalendarDays, Volume1, Calendar1, Tag, Bell, Activity, ChartNoAxesColumn, Clock } from 'lucide-react'
+import { CalendarDays, Volume1, Calendar1, Tag, Bell, Activity, ChartNoAxesColumn, Clock, WalletCards, Landmark } from 'lucide-react'
 import { ChevronLeft, MessageSquare, User, UsersRound, UserRoundPlus, UserRoundCheck, Trash2, ClipboardList, CalendarClock, Phone, Megaphone, Mail, Image, } from "lucide-react"
 import { Package, Settings2 } from "lucide-react"
 import { cn } from "../utils";
@@ -122,6 +122,19 @@ const navItems: NavItem[] = [
   },
   { icon: <Bell size={24} />, name: "Notifications", path: "/notifications" },
   { icon: <CalendarDays size={24} />, name: "Calendar", path: "/calendar-overview" },
+];
+
+const paymentsNavItems: NavItem[] = [
+  {
+    icon: <WalletCards size={24} />,
+    name: "Payrolls",
+    path: "/payroll",
+  },
+  {
+    icon: <Landmark size={24} />,
+    name: "Payments",
+    path: "/payments",
+  },
 ];
 
 const workspaceNavItems: NavItem[] = [
@@ -236,6 +249,10 @@ const AppSidebar: React.FC = () => {
           user?.role !== "Super Admin" &&
           user?.role !== "Employee"
         ) return false;
+        if (
+          item.path === "/payroll" &&
+          user?.role !== "Super Admin"
+        ) return false;
         if (!activeWorkspace && item.path === "/control-panel" && user?.role !== "Super Admin") return false;
         if (!activeWorkspace && item.path === "/announcements" && user?.role !== "Super Admin") return false;
         return item.subItems
@@ -318,7 +335,10 @@ const AppSidebar: React.FC = () => {
     });
   }, [openSubmenus, isExpanded, isMobileOpen, activeWorkspace]);
 
-  const handleSubmenuToggle = (index: number, menuType: "main" | "others") => {
+  const handleSubmenuToggle = (
+    index: number,
+    menuType: "main" | "others" | "payments",
+  ) => {
     const key = `${menuType}-${index}`;
 
     setOpenSubmenus((current) =>
@@ -328,7 +348,10 @@ const AppSidebar: React.FC = () => {
     );
   };
 
-  const renderMenuItems = (items: NavItem[], menuType: "main" | "others") => (
+  const renderMenuItems = (
+    items: NavItem[],
+    menuType: "main" | "others" | "payments",
+  ) => (
     <ul className="flex flex-col gap-1">
       {items.map((nav, index) => (
         <li key={nav.name}>
@@ -578,7 +601,7 @@ const AppSidebar: React.FC = () => {
         )}
       </div>
 
-      <div className="no-scrollbar flex flex-col overflow-y-auto duration-300 ease-linear">
+      <div className="sidebar-scroll custom-scrollbar min-h-0 flex flex-1 flex-col overflow-y-auto pb-16 duration-300 ease-linear">
         <nav className="mb-6">
           <div className="flex flex-col gap-4">
             <div>
@@ -621,6 +644,20 @@ const AppSidebar: React.FC = () => {
                 </div>
               )}
               {renderMenuItems(activeNavItems, "main")}
+              {!activeWorkspace && user?.role === "Super Admin" && (
+                <div className="mt-4">
+                  <h2
+                    className={`mb-4 flex text-xs leading-5 text-gray-400 uppercase ${
+                      !sidebarContentVisible
+                        ? "xl:justify-center"
+                        : "justify-start"
+                    }`}
+                  >
+                    {sidebarContentVisible ? "PAYMENTS" : <HorizontaLDots className="size-6" />}
+                  </h2>
+                  {renderMenuItems(paymentsNavItems, "payments")}
+                </div>
+              )}
             </div>
           </div>
         </nav>
