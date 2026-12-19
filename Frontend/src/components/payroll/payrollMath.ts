@@ -5,6 +5,7 @@ import type {
   PayrollRun,
   PayrollRunDetails,
 } from "@/api/payroll";
+import type { DropdownOption } from "@/api/options";
 
 export type ComputedPaySummary = {
   daysInMonth: number;
@@ -98,12 +99,160 @@ export function maskIdentifier(value: string | null | undefined): string {
   return `•••• ${trimmed.slice(-4)}`;
 }
 
+export const SALARY_TEMPLATES: {
+  id: string;
+  label: string;
+  items: PayrollLineItem[];
+}[] = [
+  {
+    id: "engineering",
+    label: "Engineering · ₹55,000",
+    items: [
+      { name: "Basic", amount: 30000 },
+      { name: "House rent allowance (HRA)", amount: 15000 },
+      { name: "Other allowance", amount: 10000 },
+    ],
+  },
+  {
+    id: "operations",
+    label: "Operations · ₹22,000",
+    items: [
+      { name: "Basic", amount: 14000 },
+      { name: "House rent allowance (HRA)", amount: 5000 },
+      { name: "Other allowance", amount: 3000 },
+    ],
+  },
+  {
+    id: "standard",
+    label: "Standard · ₹30,000",
+    items: [
+      { name: "Basic", amount: 15000 },
+      { name: "House rent allowance (HRA)", amount: 9000 },
+      { name: "Other allowance", amount: 6000 },
+    ],
+  },
+];
+
+export type SalaryTemplateOption = {
+  id: string;
+  name: string;
+  label: string;
+  items: PayrollLineItem[];
+  monthlyGross: number;
+};
+
+export function parseSalaryTemplateItems(
+  description: string | null | undefined,
+): PayrollLineItem[] {
+  if (!description) return [];
+  try {
+    const parsed: unknown = JSON.parse(description);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is { name?: unknown; amount?: unknown } =>
+          Boolean(item && typeof item === "object"),
+      )
+      .map((item) => ({
+        name: String(item.name ?? "").trim(),
+        amount: round2(Number(item.amount ?? 0)),
+      }))
+      .filter((item) => item.name.length > 0 && item.amount >= 0);
+  } catch {
+    return [];
+  }
+}
+
+export function buildSalaryTemplateOptions(
+  options: DropdownOption[],
+): SalaryTemplateOption[] {
+  return options.map((opt) => {
+    const items = parseSalaryTemplateItems(opt.description);
+    const monthlyGross = round2(
+      items.reduce((sum, item) => sum + item.amount, 0),
+    );
+    return {
+      id: opt.value,
+      name: opt.value,
+      label: `${opt.value} · ${formatMoney(monthlyGross)}`,
+      items,
+      monthlyGross,
+    };
+  });
+}
+
+export function matchSalaryTemplateName(
+  earnings: PayrollLineItem[],
+  templates: SalaryTemplateOption[],
+): string {
+  const norm = (rows: PayrollLineItem[]) =>
+    rows
+      .map((r) => `${r.name.trim().toLowerCase()}:${round2(r.amount)}`)
+      .join("|");
+  const currentKey = norm(earnings);
+  if (!currentKey) return "";
+  const found = templates.find(
+    (tpl) => tpl.items.length > 0 && norm(tpl.items) === currentKey,
+  );
+  return found?.name ?? "";
+}
+
 export function defaultEarningsFromProfile(profile: PayrollProfile): PayrollLineItem[] {
+  if (Array.isArray(profile.earnings) && profile.earnings.length > 0) {
+    return profile.earnings.map((row) => ({
+      name: String(row.name ?? ""),
+      amount: round2(Number(row.amount ?? 0)),
+    }));
+  }
   return [
     { name: "Basic", amount: round2(profile.basic) },
     { name: "House rent allowance (HRA)", amount: round2(profile.hra) },
     { name: "Other allowance", amount: round2(profile.allowance) },
   ];
+}
+
+export function validatePayrollLines(
+  rows: PayrollLineItem[],
+  requirePositiveTotal = false,
+): string | null {
+  const seen = new Set<string>();
+  let total = 0;
+  for (const row of rows) {
+    const clean = row.name.trim().replace(/\s+/g, " ");
+    if (!clean || clean.length > 64) {
+      return "Component names must contain 1 to 64 characters.";
+    }
+    const key = clean.toLowerCase();
+    if (seen.has(key)) {
+      return "Each component must have a unique name.";
+    }
+    seen.add(key);
+    if (!Number.isFinite(row.amount) || row.amount < 0) {
+      return "Amounts must be non-negative.";
+    }
+    total += round2(row.amount);
+  }
+  if (requirePositiveTotal && round2(total) <= 0) {
+    return "Monthly gross must be greater than zero.";
+  }
+  return null;
+}
+
+export function formatEmploymentPeriod(
+  dateOfJoining: string | null | undefined,
+  attendance: PayrollAttendance,
+  payrollMonth: string,
+): string {
+  if (attendance.eligible_days <= 0) {
+    return `Outside ${formatMonthLabel(payrollMonth)}`;
+  }
+  const monthPrefix = payrollMonth.slice(0, 7);
+  const firstDay =
+    dateOfJoining && dateOfJoining.slice(0, 7) === monthPrefix
+      ? Number(dateOfJoining.slice(8, 10)) || 1
+      : 1;
+  const lastDay = attendance.days_in_month;
+  return `${firstDay}–${lastDay} ${formatMonthLabel(payrollMonth)}`;
 }
 
 export function defaultDeductionsFromProfile(profile: PayrollProfile): PayrollLineItem[] {
@@ -157,11 +306,13 @@ export function buildInitialRunDetails(
     bonus: round2(Number(details.bonus ?? 0)),
     adjustment: round2(Number(details.adjustment ?? 0)),
     paid_leave_days:
-      typeof details.paid_leave_days === "number" ? details.paid_leave_days : 0,
+      typeof details.paid_leave_days === "number"
+        ? details.paid_leave_days
+        : attendance.leave_days,
     unpaid_leave_days:
       typeof details.unpaid_leave_days === "number"
         ? details.unpaid_leave_days
-        : attendance.leave_days,
+        : 0,
     unpaid_absence_days:
       typeof details.unpaid_absence_days === "number"
         ? details.unpaid_absence_days
@@ -178,10 +329,13 @@ export function computePaySummary(
 ): ComputedPaySummary {
   const daysInMonth = Math.max(1, attendance.days_in_month);
   const eligibleDays = Math.max(0, attendance.eligible_days);
-  const paidLeaveDays = Math.max(0, Number(details.paid_leave_days ?? 0));
+  const paidLeaveDays = Math.max(
+    0,
+    Number(details.paid_leave_days ?? attendance.leave_days),
+  );
   const unpaidLeaveDays = Math.max(
     0,
-    Number(details.unpaid_leave_days ?? attendance.leave_days),
+    Number(details.unpaid_leave_days ?? 0),
   );
   const unpaidAbsenceDays = Math.max(
     0,

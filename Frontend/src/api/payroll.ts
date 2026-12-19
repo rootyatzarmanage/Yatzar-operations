@@ -1,4 +1,5 @@
 import { request } from "@/api/client";
+import type { AttendanceDaySummary } from "@/api/attendance";
 
 export type PayrollRunStatus = "draft" | "reviewed" | "approved" | "published";
 
@@ -15,12 +16,19 @@ export type PayrollEmployee = {
   date_of_joining: string | null;
   designation: string | null;
   department: string | null;
+  work_location?: string | null;
   bank_name: string | null;
   account_number: string | null;
   ifsc_code: string | null;
   pan_number: string | null;
   aadhar_number: string | null;
   uan_number: string | null;
+};
+
+export type PayrollSalaryHistoryItem = {
+  effective_month: string;
+  earnings: PayrollLineItem[];
+  monthly_gross: number;
 };
 
 export type PayrollProfile = {
@@ -35,6 +43,10 @@ export type PayrollProfile = {
   esi: number;
   pt: number;
   tds: number;
+  effective_month?: string | null;
+  salary_template?: string | null;
+  earnings?: PayrollLineItem[];
+  salary_history?: PayrollSalaryHistoryItem[];
 };
 
 export type PayrollAttendance = {
@@ -49,6 +61,7 @@ export type PayrollAttendance = {
   holiday_days: number;
   weekend_days: number;
   pending_days: number;
+  days?: AttendanceDaySummary[];
 };
 
 export type PayrollRunDetails = {
@@ -105,6 +118,10 @@ export type PayrollRunPayload = {
   net_pay: number;
   details: PayrollRunDetails;
 };
+
+export function listMyPublishedPayslips() {
+  return request<PayrollEmployeeMonth[]>("/payroll/my-payslips");
+}
 
 export function listPayrollEmployees() {
   return request<PayrollEmployee[]>("/payroll/employees");

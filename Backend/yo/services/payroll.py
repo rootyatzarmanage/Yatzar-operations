@@ -17,9 +17,11 @@ from yo.schemas.responses.payroll import (
     PayrollAttendanceResponse,
     PayrollEmployeeMonthResponse,
     PayrollEmployeeResponse,
+    PayrollLineItemResponse,
     PayrollPaymentItemResponse,
     PayrollProfileResponse,
     PayrollRunResponse,
+    PayrollSalaryHistoryResponse,
 )
 from yo.services.attendance import AttendanceService
 
@@ -60,7 +62,7 @@ class PayrollService:
         payroll_month: str,
     ) -> PayrollEmployeeMonthResponse:
         employee = await self.get_employee_or_404(employee_id)
-        profile = await self._get_profile(employee_id)
+        profile = self._profile_for_month(await self._get_profile(employee_id), payroll_month)
         attendance = await self._monthly_attendance(employee, payroll_month)
         month_date = date.fromisoformat(f"{payroll_month}-01")
         run = await self.session.scalar(
@@ -115,12 +117,14 @@ class PayrollService:
         result: list[PayrollEmployeeMonthResponse] = []
         for employee in employees:
             attendance = await self._monthly_attendance(employee, payroll_month)
+            emp_profile = self._profile_for_month(
+                profile_by_emp.get(employee.id, self._default_profile_response()),
+                payroll_month,
+            )
             result.append(
                 PayrollEmployeeMonthResponse(
                     employee=self._employee_response(employee),
-                    profile=profile_by_emp.get(
-                        employee.id, self._default_profile_response()
-                    ),
+                    profile=emp_profile,
                     attendance=attendance,
                     run=run_by_emp.get(employee.id),
                 )
@@ -140,7 +144,109 @@ class PayrollService:
                 PayrollProfile.deleted_at.is_(None),
             )
         )
-        values = payload.model_dump()
+
+        if payload.earnings:
+            seen_names: set[str] = set()
+            normalized_earnings: list[dict] = []
+            for item in payload.earnings:
+                clean_name = " ".join(item.name.split())
+                if not clean_name:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Each salary component must have a name",
+                    )
+                key = clean_name.lower()
+                if key in seen_names:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Each salary component must have a unique name",
+                    )
+                seen_names.add(key)
+                normalized_earnings.append(
+                    {"name": clean_name, "amount": round(float(item.amount), 2)}
+                )
+            basic = 0.0
+            hra = 0.0
+            allowance = 0.0
+            for item in normalized_earnings:
+                lower = item["name"].lower()
+                if lower == "basic":
+                    basic += item["amount"]
+                elif lower in {"hra", "house rent allowance (hra)", "house rent allowance"}:
+                    hra += item["amount"]
+                else:
+                    allowance += item["amount"]
+            basic = round(basic, 2)
+            hra = round(hra, 2)
+            allowance = round(allowance, 2)
+        else:
+            basic = round(float(payload.basic), 2)
+            hra = round(float(payload.hra), 2)
+            allowance = round(float(payload.allowance), 2)
+            normalized_earnings = [
+                {"name": "Basic", "amount": basic},
+                {"name": "House rent allowance (HRA)", "amount": hra},
+                {"name": "Other allowance", "amount": allowance},
+            ]
+
+        existing_history = (
+            list(profile.salary_history or [])
+            if profile is not None
+            else []
+        )
+        history_by_month: dict[str, dict] = {}
+        base_history = (
+            [item.model_dump() for item in payload.salary_history]
+            if payload.salary_history
+            else existing_history
+        )
+        for entry in base_history:
+            eff = entry.get("effective_month")
+            if isinstance(eff, str) and eff:
+                history_by_month[eff] = {
+                    "effective_month": eff,
+                    "earnings": list(entry.get("earnings") or []),
+                    "monthly_gross": round(float(entry.get("monthly_gross") or 0), 2),
+                }
+
+        effective_month = payload.effective_month or (
+            profile.effective_month if profile is not None else None
+        )
+        if effective_month:
+            monthly_gross = round(
+                sum(float(item["amount"]) for item in normalized_earnings), 2
+            )
+            history_by_month[effective_month] = {
+                "effective_month": effective_month,
+                "earnings": normalized_earnings,
+                "monthly_gross": monthly_gross,
+            }
+
+        sorted_history = [
+            history_by_month[key] for key in sorted(history_by_month.keys())
+        ]
+
+        values = {
+            "company": payload.company,
+            "cin": payload.cin,
+            "signatory": payload.signatory,
+            "signature": payload.signature,
+            "basic": basic,
+            "hra": hra,
+            "allowance": allowance,
+            "epf": round(float(payload.epf), 2),
+            "esi": round(float(payload.esi), 2),
+            "pt": round(float(payload.pt), 2),
+            "tds": round(float(payload.tds), 2),
+            "effective_month": effective_month,
+            "salary_template": (
+                payload.salary_template.strip()
+                if payload.salary_template and payload.salary_template.strip()
+                else None
+            ),
+            "earnings": normalized_earnings,
+            "salary_history": sorted_history,
+        }
         if profile is None:
             profile = PayrollProfile(employee_id=employee_id, **values)
             profile.created_by = actor_id
@@ -273,6 +379,41 @@ class PayrollService:
             )
         return items
 
+    async def list_my_published_payslips(
+        self,
+        employee: Employee,
+    ) -> list[PayrollEmployeeMonthResponse]:
+        runs = list(
+            await self.session.scalars(
+                select(PayrollRun)
+                .where(
+                    PayrollRun.employee_id == employee.id,
+                    PayrollRun.status == "published",
+                    PayrollRun.deleted_at.is_(None),
+                )
+                .order_by(PayrollRun.payroll_month.desc())
+            )
+        )
+        if not runs:
+            return []
+
+        base_profile = await self._get_profile(employee.id)
+        emp_resp = self._employee_response(employee)
+        result: list[PayrollEmployeeMonthResponse] = []
+        for run in runs:
+            month_str = run.payroll_month.strftime("%Y-%m")
+            month_profile = self._profile_for_month(base_profile, month_str)
+            attendance = await self._monthly_attendance(employee, month_str)
+            result.append(
+                PayrollEmployeeMonthResponse(
+                    employee=emp_resp,
+                    profile=month_profile,
+                    attendance=attendance,
+                    run=self._run_response(run),
+                )
+            )
+        return result
+
     async def record_payment(
         self,
         run_id: UUID,
@@ -316,6 +457,57 @@ class PayrollService:
             esi=0,
             pt=0,
             tds=0,
+            effective_month=None,
+            salary_template=None,
+            earnings=[
+                PayrollLineItemResponse(name="Basic", amount=0),
+                PayrollLineItemResponse(name="House rent allowance (HRA)", amount=0),
+                PayrollLineItemResponse(name="Other allowance", amount=0),
+            ],
+            salary_history=[],
+        )
+
+    @staticmethod
+    def _profile_for_month(
+        profile: PayrollProfileResponse,
+        payroll_month: str,
+    ) -> PayrollProfileResponse:
+        if not profile.salary_history:
+            return profile
+        matching = [
+            entry
+            for entry in profile.salary_history
+            if entry.effective_month <= payroll_month
+        ]
+        if not matching:
+            return profile.model_copy(
+                update={
+                    "basic": 0.0,
+                    "hra": 0.0,
+                    "allowance": 0.0,
+                    "earnings": [],
+                }
+            )
+        latest = max(matching, key=lambda entry: entry.effective_month)
+        basic = 0.0
+        hra = 0.0
+        allowance = 0.0
+        for item in latest.earnings:
+            lower = item.name.strip().lower()
+            if lower == "basic":
+                basic += item.amount
+            elif lower in {"hra", "house rent allowance (hra)", "house rent allowance"}:
+                hra += item.amount
+            else:
+                allowance += item.amount
+        return profile.model_copy(
+            update={
+                "basic": round(basic, 2),
+                "hra": round(hra, 2),
+                "allowance": round(allowance, 2),
+                "effective_month": latest.effective_month,
+                "earnings": list(latest.earnings),
+            }
         )
 
     async def _get_profile(self, employee_id: UUID) -> PayrollProfileResponse:
@@ -348,43 +540,27 @@ class PayrollService:
             eligible = days_in_month - employee.date_of_joining.day + 1
 
         attendance = AttendanceService(self.session)
-        absent = leave = present = duty = holiday = weekend = pending = 0.0
-        week_date = first - timedelta(days=(first.weekday() + 1) % 7)
-        while week_date <= last:
-            summary = await attendance.get_weekly_summary(employee, week_date)
-            for day in summary.days:
-                if first <= day.attendance_date <= last:
-                    for slot in (day.morning, day.afternoon):
-                        if slot.pending:
-                            pending += 0.5
-                        elif slot.status == "absent":
-                            absent += 0.5
-                        elif slot.status == "leave":
-                            leave += 0.5
-                        elif slot.status == "present":
-                            present += 0.5
-                        elif slot.status == "duty":
-                            duty += 0.5
-                        elif slot.status == "holiday":
-                            holiday += 0.5
-                        elif slot.status == "weekend":
-                            weekend += 0.5
-            week_date += timedelta(days=7)
-
-        loss = absent + leave
+        monthly_summary = await attendance.get_monthly_summary(
+            employee,
+            year=year,
+            month=month,
+        )
+        totals = monthly_summary.totals
+        loss = totals.absent_days
         earned = max(0.0, eligible - loss)
         return PayrollAttendanceResponse(
             days_in_month=days_in_month,
             eligible_days=eligible,
             earned_days=earned,
-            absent_days=absent,
-            leave_days=leave,
+            absent_days=totals.absent_days,
+            leave_days=totals.leave_days,
             loss_of_pay_days=loss,
-            present_days=present,
-            duty_days=duty,
-            holiday_days=holiday,
-            weekend_days=weekend,
-            pending_days=pending,
+            present_days=totals.present_days,
+            duty_days=totals.duty_days,
+            holiday_days=totals.holiday_days,
+            weekend_days=totals.weekend_days,
+            pending_days=totals.pending_days,
+            days=monthly_summary.days,
         )
 
     @staticmethod
@@ -397,6 +573,7 @@ class PayrollService:
             date_of_joining=employee.date_of_joining,
             designation=employee.designation,
             department=employee.department,
+            work_location=getattr(employee, "work_location", None),
             bank_name=employee.bank_name,
             account_number=employee.account_number,
             ifsc_code=employee.ifsc_code,
@@ -425,6 +602,53 @@ class PayrollService:
 
     @staticmethod
     def _profile_response(profile: PayrollProfile) -> PayrollProfileResponse:
+        raw_earnings = getattr(profile, "earnings", None) or []
+        if raw_earnings:
+            earnings = [
+                PayrollLineItemResponse(
+                    name=str(item.get("name", "")),
+                    amount=float(item.get("amount", 0)),
+                )
+                for item in raw_earnings
+                if isinstance(item, dict)
+            ]
+        else:
+            earnings = [
+                PayrollLineItemResponse(name="Basic", amount=float(profile.basic or 0)),
+                PayrollLineItemResponse(
+                    name="House rent allowance (HRA)",
+                    amount=float(profile.hra or 0),
+                ),
+                PayrollLineItemResponse(
+                    name="Other allowance",
+                    amount=float(profile.allowance or 0),
+                ),
+            ]
+
+        raw_history = getattr(profile, "salary_history", None) or []
+        history: list[PayrollSalaryHistoryResponse] = []
+        for entry in raw_history:
+            if not isinstance(entry, dict) or not entry.get("effective_month"):
+                continue
+            entry_earnings = [
+                PayrollLineItemResponse(
+                    name=str(item.get("name", "")),
+                    amount=float(item.get("amount", 0)),
+                )
+                for item in (entry.get("earnings") or [])
+                if isinstance(item, dict)
+            ]
+            gross = entry.get("monthly_gross")
+            if gross is None:
+                gross = sum(item.amount for item in entry_earnings)
+            history.append(
+                PayrollSalaryHistoryResponse(
+                    effective_month=str(entry["effective_month"]),
+                    earnings=entry_earnings,
+                    monthly_gross=round(float(gross), 2),
+                )
+            )
+
         return PayrollProfileResponse(
             company=profile.company,
             cin=profile.cin,
@@ -437,4 +661,8 @@ class PayrollService:
             esi=profile.esi,
             pt=profile.pt,
             tds=profile.tds,
+            effective_month=getattr(profile, "effective_month", None),
+            salary_template=getattr(profile, "salary_template", None),
+            earnings=earnings,
+            salary_history=history,
         )

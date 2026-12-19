@@ -3,6 +3,19 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from yo.schemas.responses.attendance import AttendanceDaySummaryResponse
+
+
+class PayrollLineItemResponse(BaseModel):
+    name: str
+    amount: float
+
+
+class PayrollSalaryHistoryResponse(BaseModel):
+    effective_month: str
+    earnings: list[PayrollLineItemResponse] = Field(default_factory=list)
+    monthly_gross: float
+
 
 class PayrollProfileResponse(BaseModel):
     company: str
@@ -16,6 +29,10 @@ class PayrollProfileResponse(BaseModel):
     esi: float
     pt: float
     tds: float
+    effective_month: str | None = None
+    salary_template: str | None = None
+    earnings: list[PayrollLineItemResponse] = Field(default_factory=list)
+    salary_history: list[PayrollSalaryHistoryResponse] = Field(default_factory=list)
 
 
 class PayrollEmployeeResponse(BaseModel):
@@ -26,6 +43,7 @@ class PayrollEmployeeResponse(BaseModel):
     date_of_joining: date | None = None
     designation: str | None = None
     department: str | None = None
+    work_location: str | None = None
     bank_name: str | None = None
     account_number: str | None = None
     ifsc_code: str | None = None
@@ -46,6 +64,7 @@ class PayrollAttendanceResponse(BaseModel):
     holiday_days: float
     weekend_days: float
     pending_days: float
+    days: list[AttendanceDaySummaryResponse] = Field(default_factory=list)
 
 
 class PayrollRunResponse(BaseModel):

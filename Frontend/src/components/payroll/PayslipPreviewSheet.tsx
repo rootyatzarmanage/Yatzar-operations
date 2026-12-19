@@ -37,13 +37,13 @@ export function PayslipPreviewSheet({
 
   return (
     <div className="payslip-print-sheet rounded-xl border border-gray-200 bg-white p-5 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-gray-200 pb-4 dark:border-gray-700">
+      <div className="payslip-print-avoid-break flex flex-wrap items-start justify-between gap-4 border-b border-gray-200 pb-4 dark:border-gray-700">
         <div>
           <h3 className="text-lg font-bold text-gray-900 dark:text-white">
             {profile.company}
           </h3>
           {profile.cin ? (
-            <p className="text-xs text-gray-500 dark:text-gray-400">
+            <p className="payslip-muted text-xs text-gray-500 dark:text-gray-400">
               CIN · {profile.cin}
             </p>
           ) : null}
@@ -52,70 +52,76 @@ export function PayslipPreviewSheet({
           <div className="text-base font-semibold text-gray-900 dark:text-white">
             Payslip · {formatMonthLabel(payrollMonth)}
           </div>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
+          <p className="payslip-muted text-xs text-gray-500 dark:text-gray-400">
             {statusLabel} · v{version}
             {run?.is_paid ? " · Payment Recorded" : ""}
           </p>
         </div>
       </div>
 
-      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="space-y-1.5 rounded-lg border border-gray-100 bg-gray-50/70 p-3.5 dark:border-gray-800 dark:bg-white/[0.02]">
+      <div className="payslip-print-avoid-break mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="payslip-meta-card space-y-1.5 rounded-lg border border-gray-100 bg-gray-50/70 p-3.5 dark:border-gray-800 dark:bg-white/[0.02]">
           <div className="flex justify-between gap-3">
-            <span className="text-gray-500 dark:text-gray-400">Employee</span>
+            <span className="payslip-muted text-gray-500 dark:text-gray-400">Employee</span>
             <span className="font-medium text-right">{employee.employee_name}</span>
           </div>
           <div className="flex justify-between gap-3">
-            <span className="text-gray-500 dark:text-gray-400">Code</span>
+            <span className="payslip-muted text-gray-500 dark:text-gray-400">Code</span>
             <span className="font-medium text-right">{employee.employee_code}</span>
           </div>
           <div className="flex justify-between gap-3">
-            <span className="text-gray-500 dark:text-gray-400">Designation</span>
+            <span className="payslip-muted text-gray-500 dark:text-gray-400">Designation</span>
             <span className="font-medium text-right">
               {employee.designation || "—"}
             </span>
           </div>
           <div className="flex justify-between gap-3">
-            <span className="text-gray-500 dark:text-gray-400">Department</span>
+            <span className="payslip-muted text-gray-500 dark:text-gray-400">Department</span>
             <span className="font-medium text-right">
               {employee.department || "—"}
             </span>
           </div>
           <div className="flex justify-between gap-3">
-            <span className="text-gray-500 dark:text-gray-400">Date of joining</span>
+            <span className="payslip-muted text-gray-500 dark:text-gray-400">Date of joining</span>
             <span className="font-medium text-right">
               {formatShortDate(employee.date_of_joining)}
             </span>
           </div>
+          <div className="flex justify-between gap-3">
+            <span className="payslip-muted text-gray-500 dark:text-gray-400">Location</span>
+            <span className="font-medium text-right">
+              {employee.work_location || "—"}
+            </span>
+          </div>
         </div>
 
-        <div className="space-y-1.5 rounded-lg border border-gray-100 bg-gray-50/70 p-3.5 dark:border-gray-800 dark:bg-white/[0.02]">
+        <div className="payslip-meta-card space-y-1.5 rounded-lg border border-gray-100 bg-gray-50/70 p-3.5 dark:border-gray-800 dark:bg-white/[0.02]">
           <div className="flex justify-between gap-3">
-            <span className="text-gray-500 dark:text-gray-400">Bank</span>
+            <span className="payslip-muted text-gray-500 dark:text-gray-400">Bank</span>
             <span className="font-medium text-right">
               {employee.bank_name || "—"}
             </span>
           </div>
           <div className="flex justify-between gap-3">
-            <span className="text-gray-500 dark:text-gray-400">Account</span>
+            <span className="payslip-muted text-gray-500 dark:text-gray-400">Account</span>
             <span className="font-medium text-right">
               {maskIdentifier(employee.account_number)}
             </span>
           </div>
           <div className="flex justify-between gap-3">
-            <span className="text-gray-500 dark:text-gray-400">IFSC</span>
+            <span className="payslip-muted text-gray-500 dark:text-gray-400">IFSC</span>
             <span className="font-medium text-right">
               {employee.ifsc_code || "—"}
             </span>
           </div>
           <div className="flex justify-between gap-3">
-            <span className="text-gray-500 dark:text-gray-400">UAN</span>
+            <span className="payslip-muted text-gray-500 dark:text-gray-400">UAN</span>
             <span className="font-medium text-right">
               {maskIdentifier(employee.uan_number)}
             </span>
           </div>
           <div className="flex justify-between gap-3">
-            <span className="text-gray-500 dark:text-gray-400">PAN</span>
+            <span className="payslip-muted text-gray-500 dark:text-gray-400">PAN</span>
             <span className="font-medium text-right">
               {maskIdentifier(employee.pan_number)}
             </span>
@@ -123,26 +129,26 @@ export function PayslipPreviewSheet({
         </div>
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-3 rounded-lg bg-[#eff9ff] p-3.5 dark:bg-[#00a6f4]/10 sm:grid-cols-4">
+      <div className="payslip-stats-box payslip-print-avoid-break mt-4 grid grid-cols-2 gap-3 rounded-lg bg-[#eff9ff] p-3.5 dark:bg-[#00a6f4]/10 sm:grid-cols-4">
         <div>
-          <div className="text-xs text-gray-500 dark:text-gray-400">Month days</div>
+          <div className="payslip-muted text-xs text-gray-500 dark:text-gray-400">Month days</div>
           <div className="text-base font-semibold">{summary.daysInMonth}</div>
         </div>
         <div>
-          <div className="text-xs text-gray-500 dark:text-gray-400">Eligible</div>
+          <div className="payslip-muted text-xs text-gray-500 dark:text-gray-400">Eligible</div>
           <div className="text-base font-semibold">{summary.eligibleDays}</div>
         </div>
         <div>
-          <div className="text-xs text-gray-500 dark:text-gray-400">Unpaid (LOP)</div>
+          <div className="payslip-muted text-xs text-gray-500 dark:text-gray-400">Unpaid (LOP)</div>
           <div className="text-base font-semibold">{summary.lossDays}</div>
         </div>
         <div>
-          <div className="text-xs text-gray-500 dark:text-gray-400">Payable days</div>
+          <div className="payslip-muted text-xs text-gray-500 dark:text-gray-400">Payable days</div>
           <div className="text-base font-semibold">{summary.payableDays}</div>
         </div>
       </div>
 
-      <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+      <p className="payslip-muted mt-2 text-xs text-gray-500 dark:text-gray-400">
         {summary.paidLeaveDays} paid leave · {summary.unpaidLeaveDays} unpaid leave ·{" "}
         {summary.unpaidAbsenceDays} unpaid absence
       </p>
@@ -189,7 +195,7 @@ export function PayslipPreviewSheet({
                 </td>
               </tr>
             ) : null}
-            <tr className="bg-gray-50/70 font-semibold dark:bg-gray-800/40">
+            <tr className="payslip-total-row bg-gray-50/70 font-semibold dark:bg-gray-800/40">
               <td className="px-3 py-2">Gross earnings</td>
               <td className="px-3 py-2 text-right tabular-nums">
                 {formatMoney(summary.monthlyFixedTotal)}
@@ -230,7 +236,7 @@ export function PayslipPreviewSheet({
                 </tr>
               ))
             )}
-            <tr className="bg-gray-50/70 font-semibold dark:bg-gray-800/40">
+            <tr className="payslip-total-row bg-gray-50/70 font-semibold dark:bg-gray-800/40">
               <td className="px-3 py-2">Total deductions</td>
               <td className="px-3 py-2 text-right tabular-nums">
                 {formatMoney(summary.totalDeductions)}
@@ -240,7 +246,7 @@ export function PayslipPreviewSheet({
         </table>
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-4 dark:border-gray-700">
+      <div className="payslip-print-avoid-break mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-4 dark:border-gray-700">
         <span className="text-base font-semibold text-gray-700 dark:text-gray-200">
           Net pay
         </span>
@@ -249,7 +255,7 @@ export function PayslipPreviewSheet({
         </span>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400">
+      <div className="payslip-muted payslip-print-avoid-break mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400">
         <span>
           {payrollMonth}-{employee.employee_code}-v{version}
         </span>

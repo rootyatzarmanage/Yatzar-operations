@@ -308,6 +308,25 @@ export type AttendanceWeeklySummary = {
   pending_approvals_count: number;
 };
 
+export type AttendanceMonthlySummary = {
+  employee_id: string;
+  employee_name: string;
+  employee_code: string;
+  work_location: string | null;
+  date_of_joining: string | null;
+  today: string;
+  now_minutes: number;
+  month: string;
+  month_start: string;
+  month_end: string;
+  shift: AttendanceShiftScale;
+  live_checkin: AttendanceLiveCheckin | null;
+  alert: AttendanceAlert | null;
+  days: AttendanceDaySummary[];
+  totals: AttendanceWeekTotals;
+  pending_approvals_count: number;
+};
+
 export type AttendanceRequestItem = {
   id: string;
   employee_id: string;
@@ -479,6 +498,13 @@ export function getEmployeeAttendanceSummary(weekStart?: string) {
   return request<AttendanceWeeklySummary>(`/attendance/employee/summary${qs}`);
 }
 
+export function getEmployeeAttendanceMonthlySummary(month?: string) {
+  const sp = new URLSearchParams();
+  if (month) sp.set("month", month);
+  const qs = sp.toString() ? `?${sp.toString()}` : "";
+  return request<AttendanceMonthlySummary>(`/attendance/employee/monthly-summary${qs}`);
+}
+
 export function verifyEmployeeCheckIn(payload: {
   location_id: string;
   latitude: number | null;
@@ -537,6 +563,15 @@ export function getAdminEmployeeSummary(
   const params = new URLSearchParams({ employee_id: employeeId });
   if (weekStart) params.set("week_start", weekStart);
   return request<AttendanceWeeklySummary>(`/attendance/summary?${params.toString()}`);
+}
+
+export function getAdminEmployeeMonthlySummary(
+  employeeId: string,
+  month?: string,
+) {
+  const params = new URLSearchParams({ employee_id: employeeId });
+  if (month) params.set("month", month);
+  return request<AttendanceMonthlySummary>(`/attendance/monthly-summary?${params.toString()}`);
 }
 
 export function listAttendanceApprovals(params: {

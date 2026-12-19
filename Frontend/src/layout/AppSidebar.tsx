@@ -137,6 +137,14 @@ const paymentsNavItems: NavItem[] = [
   },
 ];
 
+const employeePaymentsNavItems: NavItem[] = [
+  {
+    icon: <WalletCards size={24} />,
+    name: "My Payrolls",
+    path: "/my-payrolls",
+  },
+];
+
 const workspaceNavItems: NavItem[] = [
   {
     icon: <MessageSquare size={24} />,
@@ -644,7 +652,7 @@ const AppSidebar: React.FC = () => {
                 </div>
               )}
               {renderMenuItems(activeNavItems, "main")}
-              {!activeWorkspace && user?.role === "Super Admin" && (
+              {!activeWorkspace && user && (
                 <div className="mt-4">
                   <h2
                     className={`mb-4 flex text-xs leading-5 text-gray-400 uppercase ${
@@ -655,7 +663,12 @@ const AppSidebar: React.FC = () => {
                   >
                     {sidebarContentVisible ? "PAYMENTS" : <HorizontaLDots className="size-6" />}
                   </h2>
-                  {renderMenuItems(paymentsNavItems, "payments")}
+                  {renderMenuItems(
+                    user.role === "Super Admin"
+                      ? paymentsNavItems
+                      : employeePaymentsNavItems,
+                    "payments",
+                  )}
                 </div>
               )}
             </div>

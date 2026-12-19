@@ -49,6 +49,7 @@ from yo.schemas.responses.attendance import (
     AttendanceHolidayResponse,
     AttendanceLiveCheckinResponse,
     AttendanceLocationResponse,
+    AttendanceMonthlySummaryResponse,
     AttendanceRequestItemResponse,
     AttendanceShiftScaleResponse,
     AttendanceSlotResponse,
@@ -2139,13 +2140,64 @@ class AttendanceService:
     ) -> AttendanceWeeklySummaryResponse:
         now = self.now_local()
         today = now.date()
+        week_start = self._sunday_of_week(week_date or today)
+        week_end = week_start + timedelta(days=6)
+        payload = await self._build_period_summary(
+            employee=employee,
+            start_date=week_start,
+            end_date=week_end,
+            test_now_minutes=test_now_minutes,
+        )
+        return AttendanceWeeklySummaryResponse(
+            **payload,
+            week_start=week_start,
+            week_end=week_end,
+        )
+
+    async def get_monthly_summary(
+        self,
+        employee: Employee,
+        year: int | None = None,
+        month: int | None = None,
+        test_now_minutes: int | None = None,
+    ) -> AttendanceMonthlySummaryResponse:
+        now = self.now_local()
+        today = now.date()
+        target_year = year or today.year
+        target_month = month or today.month
+        days_in_month = (
+            date(target_year + (target_month == 12), 1 if target_month == 12 else target_month + 1, 1)
+            - timedelta(days=1)
+        ).day
+        month_start = date(target_year, target_month, 1)
+        month_end = date(target_year, target_month, days_in_month)
+        payload = await self._build_period_summary(
+            employee=employee,
+            start_date=month_start,
+            end_date=month_end,
+            test_now_minutes=test_now_minutes,
+        )
+        return AttendanceMonthlySummaryResponse(
+            **payload,
+            month=f"{target_year:04d}-{target_month:02d}",
+            month_start=month_start,
+            month_end=month_end,
+        )
+
+    async def _build_period_summary(
+        self,
+        employee: Employee,
+        start_date: date,
+        end_date: date,
+        test_now_minutes: int | None = None,
+    ) -> dict:
+        now = self.now_local()
+        today = now.date()
         now_min = (
             test_now_minutes
             if (test_now_minutes is not None and settings.DEBUG)
             else (now.hour * 60 + now.minute)
         )
-        week_start = self._sunday_of_week(week_date or today)
-        week_end = week_start + timedelta(days=6)
         default_shift = await self._resolve_employee_shift(employee)
 
         office_locations = list(
@@ -2173,8 +2225,8 @@ class AttendanceService:
         holidays = list(
             await self.session.scalars(
                 select(AttendanceHoliday).where(
-                    AttendanceHoliday.holiday_date >= week_start,
-                    AttendanceHoliday.holiday_date <= week_end,
+                    AttendanceHoliday.holiday_date >= start_date,
+                    AttendanceHoliday.holiday_date <= end_date,
                     AttendanceHoliday.deleted_at.is_(None),
                 )
             )
@@ -2185,8 +2237,8 @@ class AttendanceService:
             await self.session.scalars(
                 select(AttendanceRecord).where(
                     AttendanceRecord.employee_id == employee.id,
-                    AttendanceRecord.attendance_date >= week_start,
-                    AttendanceRecord.attendance_date <= week_end,
+                    AttendanceRecord.attendance_date >= start_date,
+                    AttendanceRecord.attendance_date <= end_date,
                     AttendanceRecord.deleted_at.is_(None),
                 )
             )
@@ -2205,8 +2257,8 @@ class AttendanceService:
                     AttendanceRequest.employee_id == employee.id,
                     AttendanceRequest.request_type.in_(["duty", "leave"]),
                     AttendanceRequest.status == "pending",
-                    AttendanceRequest.request_date >= week_start,
-                    AttendanceRequest.request_date <= week_end,
+                    AttendanceRequest.request_date >= start_date,
+                    AttendanceRequest.request_date <= end_date,
                     AttendanceRequest.deleted_at.is_(None),
                 )
             )
@@ -2259,8 +2311,9 @@ class AttendanceService:
         total_worked = total_duty_credit = total_expected = 0
         dow_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
-        for offset in range(7):
-            d = week_start + timedelta(days=offset)
+        total_days = (end_date - start_date).days + 1
+        for offset in range(total_days):
+            d = start_date + timedelta(days=offset)
             is_today = d == today
             is_weekend = d.weekday() == 6
             holiday_name = holiday_map.get(d)
@@ -2532,20 +2585,18 @@ class AttendanceService:
             deviation_minutes=(total_worked + total_duty_credit) - total_expected,
         )
 
-        return AttendanceWeeklySummaryResponse(
-            employee_id=employee.id,
-            employee_name=employee.employee_name or employee.display_name or employee.employee_code,
-            employee_code=employee.employee_code,
-            work_location=employee.work_location,
-            date_of_joining=employee.date_of_joining,
-            today=today,
-            now_minutes=now_min,
-            week_start=week_start,
-            week_end=week_end,
-            shift=shift,
-            live_checkin=live_checkin,
-            alert=alert,
-            days=days,
-            totals=totals,
-            pending_approvals_count=pending_approvals_count,
-        )
+        return {
+            "employee_id": employee.id,
+            "employee_name": employee.employee_name or employee.display_name or employee.employee_code,
+            "employee_code": employee.employee_code,
+            "work_location": employee.work_location,
+            "date_of_joining": employee.date_of_joining,
+            "today": today,
+            "now_minutes": now_min,
+            "shift": shift,
+            "live_checkin": live_checkin,
+            "alert": alert,
+            "days": days,
+            "totals": totals,
+            "pending_approvals_count": pending_approvals_count,
+        }

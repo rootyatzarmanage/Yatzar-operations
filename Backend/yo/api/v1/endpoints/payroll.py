@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Query
 from yo.core.auth.dependencies import CurrentUser
 from yo.core.database import DatabaseSession
 from yo.core.schemas.responses import SuccessResponse
+from yo.repositories.employee import EmployeeRepository
 from yo.schemas.requests.payroll import (
     PayrollBulkStatusRequest,
     PayrollProfileRequest,
@@ -26,6 +27,31 @@ router = APIRouter(prefix="/payroll", tags=["Payroll"])
 def require_super_admin(current_user: CurrentUser) -> None:
     if not current_user.role or current_user.role.name != "Super Admin":
         raise HTTPException(status_code=403, detail="Super Admin role required")
+
+
+@router.get(
+    "/my-payslips",
+    response_model=SuccessResponse[list[PayrollEmployeeMonthResponse]],
+)
+async def list_my_published_payslips(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    if current_user.role and current_user.role.name == "Super Admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Use admin payroll routes for Super Admin.",
+        )
+    employee = await EmployeeRepository(session).get_active_employee_for_user(
+        current_user.id,
+    )
+    if employee is None:
+        raise HTTPException(
+            status_code=403,
+            detail="An active employee profile is required.",
+        )
+    data = await PayrollService(session).list_my_published_payslips(employee)
+    return SuccessResponse(data=data)
 
 
 @router.get(

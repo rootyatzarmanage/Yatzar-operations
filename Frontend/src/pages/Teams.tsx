@@ -37,10 +37,22 @@ import { getStorageFileUrl } from "@/api/storage";
 import {
   getPayrollProfile,
   savePayrollProfile,
+  type PayrollLineItem,
   type PayrollProfile,
+  type PayrollSalaryHistoryItem,
 } from "@/api/payroll";
-import { formatMoney } from "@/components/payroll/payrollMath";
-import { Eye, Filter, Mail as MailIcon, Wallet } from "lucide-react";
+import {
+  SALARY_TEMPLATES,
+  type SalaryTemplateOption,
+  buildSalaryTemplateOptions,
+  defaultEarningsFromProfile,
+  formatMoney,
+  formatMonthLabel,
+  matchSalaryTemplateName,
+  round2,
+  validatePayrollLines,
+} from "@/components/payroll/payrollMath";
+import { Eye, Filter, Mail as MailIcon, Plus, Trash2, Wallet } from "lucide-react";
 
 type Field = {
   name: string;
@@ -273,7 +285,7 @@ const fieldGroups: {
     ],
   },
   {
-    label: "Salary Structure",
+    label: "Payment Structure",
     icon: Wallet,
     fields: [
       {
@@ -289,31 +301,6 @@ const fieldGroups: {
         name: "salary_signatory",
         label: "Prepared by",
         required: true,
-      },
-      {
-        name: "salary_preset",
-        label: "Salary preset",
-        options: [
-          "Engineering (₹55,000)",
-          "Standard (₹30,000)",
-          "Operations (₹22,000)",
-        ],
-        searchable: false,
-      },
-      {
-        name: "salary_basic",
-        label: "Basic (₹)",
-        type: "number",
-      },
-      {
-        name: "salary_hra",
-        label: "HRA (₹)",
-        type: "number",
-      },
-      {
-        name: "salary_allowance",
-        label: "Other allowance (₹)",
-        type: "number",
       },
       {
         name: "salary_epf",
@@ -445,23 +432,23 @@ const fieldGroups: {
   },
 ];
 
-const SALARY_PRESETS: Record<
-  string,
-  { basic: string; hra: string; allowance: string }
-> = {
-  "Engineering (₹55,000)": { basic: "30000", hra: "15000", allowance: "10000" },
-  "Standard (₹30,000)": { basic: "15000", hra: "9000", allowance: "6000" },
-  "Operations (₹22,000)": { basic: "14000", hra: "5000", allowance: "3000" },
-};
+function currentPayrollMonth(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function defaultSalaryLines(): PayrollLineItem[] {
+  return [
+    { name: "Basic", amount: 0 },
+    { name: "House rent allowance (HRA)", amount: 0 },
+    { name: "Other allowance", amount: 0 },
+  ];
+}
 
 const DEFAULT_SALARY_VALUES: Record<string, string> = {
   salary_company: "Yatzar Creations Pvt. Ltd.",
   salary_cin: "",
   salary_signatory: "Payroll Administrator",
-  salary_preset: "",
-  salary_basic: "0",
-  salary_hra: "0",
-  salary_allowance: "0",
   salary_epf: "0",
   salary_esi: "0",
   salary_pt: "0",
@@ -474,10 +461,6 @@ function salaryProfileToFormValues(profile: PayrollProfile | null): Record<strin
     salary_company: profile.company || DEFAULT_SALARY_VALUES.salary_company,
     salary_cin: profile.cin || "",
     salary_signatory: profile.signatory || DEFAULT_SALARY_VALUES.salary_signatory,
-    salary_preset: "",
-    salary_basic: String(profile.basic ?? 0),
-    salary_hra: String(profile.hra ?? 0),
-    salary_allowance: String(profile.allowance ?? 0),
     salary_epf: String(profile.epf ?? 0),
     salary_esi: String(profile.esi ?? 0),
     salary_pt: String(profile.pt ?? 0),
@@ -491,19 +474,49 @@ function toMoneyNumber(value: string | undefined): number {
   return Math.round(parsed * 100) / 100;
 }
 
-function formValuesToSalaryProfile(values: TeamFormValues): PayrollProfile {
+function formValuesToSalaryProfile(
+  values: TeamFormValues,
+  earnings: PayrollLineItem[],
+  effectiveMonth: string,
+  salaryHistory: PayrollSalaryHistoryItem[],
+  salaryTemplate: string,
+): PayrollProfile {
+  const cleanEarnings = earnings.map((row) => ({
+    name: row.name.trim().replace(/\s+/g, " ") || "Component",
+    amount: round2(row.amount),
+  }));
+  let basic = 0;
+  let hra = 0;
+  let allowance = 0;
+  for (const row of cleanEarnings) {
+    const lower = row.name.toLowerCase();
+    if (lower === "basic") basic += row.amount;
+    else if (
+      lower === "hra" ||
+      lower === "house rent allowance (hra)" ||
+      lower === "house rent allowance"
+    ) {
+      hra += row.amount;
+    } else {
+      allowance += row.amount;
+    }
+  }
   return {
     company: (values.salary_company ?? "").trim() || DEFAULT_SALARY_VALUES.salary_company,
     cin: (values.salary_cin ?? "").trim(),
     signatory: (values.salary_signatory ?? "").trim() || DEFAULT_SALARY_VALUES.salary_signatory,
     signature: null,
-    basic: toMoneyNumber(values.salary_basic),
-    hra: toMoneyNumber(values.salary_hra),
-    allowance: toMoneyNumber(values.salary_allowance),
+    basic: round2(basic),
+    hra: round2(hra),
+    allowance: round2(allowance),
     epf: toMoneyNumber(values.salary_epf),
     esi: toMoneyNumber(values.salary_esi),
     pt: toMoneyNumber(values.salary_pt),
     tds: toMoneyNumber(values.salary_tds),
+    effective_month: effectiveMonth || currentPayrollMonth(),
+    salary_template: salaryTemplate.trim() || null,
+    earnings: cleanEarnings,
+    salary_history: salaryHistory,
   };
 }
 
@@ -537,7 +550,7 @@ export default function Teams() {
   const canManageSalary = user?.role === "Super Admin";
   const visibleFieldGroups = fieldGroups.filter((group) => {
     if (group.label === "Mails" && !canManageMail) return false;
-    if (group.label === "Salary Structure" && !canManageSalary) return false;
+    if (group.label === "Payment Structure" && !canManageSalary) return false;
     return true;
   });
   const canView = hasPermission(user, "Teams", "view");
@@ -580,11 +593,28 @@ export default function Teams() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Team | null>(null);
   const [previewEmployee, setPreviewEmployee] = useState<EmployeeRecord | null>(null);
+  const [previewSalaryProfile, setPreviewSalaryProfile] = useState<PayrollProfile | null>(null);
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
+  const [salaryEarnings, setSalaryEarnings] = useState<PayrollLineItem[]>(defaultSalaryLines);
+  const [salaryTemplate, setSalaryTemplate] = useState("");
+  const [salaryEffectiveMonth, setSalaryEffectiveMonth] = useState(currentPayrollMonth);
+  const [salaryHistory, setSalaryHistory] = useState<PayrollSalaryHistoryItem[]>([]);
+  const [salaryComponentError, setSalaryComponentError] = useState("");
   const [confirmAction, setConfirmAction] = useState<"create" | "update" | "draft" | null>(null);
   const [departments, setDepartments] = useState<string[]>([]);
   const [reportingManagers, setReportingManagers] = useState<string[]>([]);
   const [skillOptionItems, setSkillOptionItems] = useState<DropdownOption[]>([]);
+  const [salaryTemplateOptions, setSalaryTemplateOptions] = useState<
+    SalaryTemplateOption[]
+  >(() =>
+    SALARY_TEMPLATES.map((t) => ({
+      id: t.id,
+      name: t.label.split(" · ")[0],
+      label: t.label,
+      items: t.items,
+      monthlyGross: t.items.reduce((s, r) => s + r.amount, 0),
+    })),
+  );
   const [roleOptions, setRoleOptions] = useState<string[]>([]);
   const [workspaceOptions, setWorkspaceOptions] = useState<
     Array<{ id: string; name: string }>
@@ -618,12 +648,14 @@ export default function Teams() {
     handledEmployeeAction.current = actionKey;
     setApiError("");
     if (action === "view") {
+      setIsCreating(false);
       setIsLoadingPreview(true);
       void Promise.all([
         getEmployee(employeeId),
         canManageSalary ? getPayrollProfile(employeeId).catch(() => null) : Promise.resolve(null),
       ])
         .then(([employee, salaryProfile]) => {
+          setPreviewSalaryProfile(salaryProfile);
           setPreviewEmployee({
             ...employee,
             ...salaryProfileToFormValues(salaryProfile),
@@ -633,21 +665,44 @@ export default function Teams() {
         .finally(() => setIsLoadingPreview(false));
       return;
     }
+    setPreviewEmployee(null);
+    setPreviewSalaryProfile(null);
     setSuccessMessage("");
     setDraftId(null);
     setIsLoadingEmployee(true);
     setIsCreating(true);
     setValidationErrors({});
+    setSalaryComponentError("");
     setActiveTab(0);
     void Promise.all([
       getEmployee(employeeId),
       canManageSalary ? getPayrollProfile(employeeId).catch(() => null) : Promise.resolve(null),
+      canManageSalary ? listOptions("salary_template").catch(() => []) : Promise.resolve([]),
     ])
-      .then(([employee, salaryProfile]) => {
+      .then(([employee, salaryProfile, templateRows]) => {
+        const loadedTemplates =
+          templateRows.length > 0
+            ? buildSalaryTemplateOptions(templateRows)
+            : salaryTemplateOptions;
+        if (templateRows.length > 0) {
+          setSalaryTemplateOptions(loadedTemplates);
+        }
+        const loadedEarnings = salaryProfile
+          ? defaultEarningsFromProfile(salaryProfile)
+          : defaultSalaryLines();
+        const savedTemplate =
+          salaryProfile?.salary_template?.trim() ||
+          matchSalaryTemplateName(loadedEarnings, loadedTemplates);
         setFormValues({
           ...employeeToFormValues(employee),
           ...salaryProfileToFormValues(salaryProfile),
         });
+        setSalaryEarnings(loadedEarnings);
+        setSalaryEffectiveMonth(
+          salaryProfile?.effective_month || currentPayrollMonth(),
+        );
+        setSalaryHistory(salaryProfile?.salary_history ?? []);
+        setSalaryTemplate(savedTemplate);
         setEditingCode(employee.employee_code);
         setIsDifferentAddress(Boolean(employee.permanent_address_line1));
       })
@@ -823,11 +878,15 @@ export default function Teams() {
       listOptions("department"),
       listOptions("reporting_manager"),
       listOptions("skill"),
+      listOptions("salary_template"),
     ])
-      .then(([departmentOptions, managerOptions, skills]) => {
+      .then(([departmentOptions, managerOptions, skills, templates]) => {
         setDepartments(departmentOptions.map((option) => option.value));
         setReportingManagers(managerOptions.map((option) => option.value));
         setSkillOptionItems(skills);
+        if (templates.length > 0) {
+          setSalaryTemplateOptions(buildSalaryTemplateOptions(templates));
+        }
       })
       .catch(() => {
         setDepartments([]);
@@ -876,6 +935,8 @@ export default function Teams() {
   useEffect(() => {
     const showList = () => {
       setIsCreating(false);
+      setPreviewEmployee(null);
+      setPreviewSalaryProfile(null);
       setEditingCode(null);
       clearEmployeeActionUrl();
     };
@@ -896,17 +957,9 @@ export default function Teams() {
   }, [formValues.permanent_country, formValues.permanent_state]);
 
   const updateFormValue = (name: string, value: string) => {
-    const presetValues = name === "salary_preset" ? SALARY_PRESETS[value] : undefined;
     setFormValues((current) => ({
       ...current,
       [name]: value,
-      ...(presetValues
-        ? {
-            salary_basic: presetValues.basic,
-            salary_hra: presetValues.hra,
-            salary_allowance: presetValues.allowance,
-          }
-        : {}),
       ...(name === "country" ? { state: "", district: "" } : {}),
       ...(name === "state" ? { district: "" } : {}),
       ...(name === "permanent_country"
@@ -972,6 +1025,26 @@ export default function Teams() {
       setActiveTab(firstInvalidTab);
       return;
     }
+    if (canManageSalary) {
+      const lineErr = validatePayrollLines(salaryEarnings, false);
+      if (lineErr) {
+        setSalaryComponentError(lineErr);
+        const paymentTabIdx = visibleFieldGroups.findIndex(
+          (group) => group.label === "Payment Structure",
+        );
+        if (paymentTabIdx >= 0) setActiveTab(paymentTabIdx);
+        return;
+      }
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(salaryEffectiveMonth)) {
+        setSalaryComponentError("Choose a valid effective month (YYYY-MM).");
+        const paymentTabIdx = visibleFieldGroups.findIndex(
+          (group) => group.label === "Payment Structure",
+        );
+        if (paymentTabIdx >= 0) setActiveTab(paymentTabIdx);
+        return;
+      }
+      setSalaryComponentError("");
+    }
     if (!confirmed) {
       setConfirmAction(editingCode ? "update" : "create");
       return;
@@ -1031,7 +1104,16 @@ export default function Teams() {
         await uploadEmployeeFile(employeeId, fileType, file);
       }
       if (canManageSalary) {
-        await savePayrollProfile(employeeId, formValuesToSalaryProfile(formValues));
+        await savePayrollProfile(
+          employeeId,
+          formValuesToSalaryProfile(
+            formValues,
+            salaryEarnings,
+            salaryEffectiveMonth,
+            salaryHistory,
+            salaryTemplate,
+          ),
+        );
       }
       if (draftId && !editingCode) await refreshDrafts();
       if (!savedEmployee.employee_code) {
@@ -1093,7 +1175,13 @@ export default function Teams() {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { employee_code, password, smtp_password, ...safeValues } = formValues;
       if (!canManageMail) fieldGroups.find((group) => group.label === "Mails")?.fields.forEach((field) => { delete safeValues[field.name]; });
-      if (!canManageSalary) fieldGroups.find((group) => group.label === "Salary Structure")?.fields.forEach((field) => { delete safeValues[field.name]; });
+      if (!canManageSalary) {
+        fieldGroups.find((group) => group.label === "Payment Structure")?.fields.forEach((field) => { delete safeValues[field.name]; });
+      } else {
+        safeValues.salary_earnings_json = JSON.stringify(salaryEarnings);
+        safeValues.salary_effective_month = salaryEffectiveMonth;
+        safeValues.salary_template = salaryTemplate;
+      }
       Object.keys(selectedFiles).forEach((name) => delete safeValues[name]);
       const savedDraft = await saveEmployeeDraft(safeValues, draftId ?? undefined);
       setDraftId(savedDraft.id);
@@ -1132,6 +1220,22 @@ export default function Teams() {
       ...draft.data,
       employee_code: nextEmployeeCode(),
     });
+    try {
+      const parsed = draft.data.salary_earnings_json
+        ? JSON.parse(draft.data.salary_earnings_json)
+        : null;
+      setSalaryEarnings(
+        Array.isArray(parsed) && parsed.length > 0 ? parsed : defaultSalaryLines(),
+      );
+    } catch {
+      setSalaryEarnings(defaultSalaryLines());
+    }
+    setSalaryEffectiveMonth(
+      draft.data.salary_effective_month || currentPayrollMonth(),
+    );
+    setSalaryHistory([]);
+    setSalaryTemplate(draft.data.salary_template || "");
+    setSalaryComponentError("");
     setIsDifferentAddress(Boolean(draft.data.permanent_address_line1));
     setValidationErrors({});
     setApiError("");
@@ -1215,7 +1319,237 @@ export default function Teams() {
           {successMessage}
         </p>
       )}
-      {!isCreating ? (
+      {!isCreating && (isLoadingPreview || previewEmployee) ? (
+        <section className="max-w-full min-w-0 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
+          <div className="flex flex-col gap-4 border-b border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 dark:border-gray-800">
+            <div>
+              <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">
+                {isLoadingPreview
+                  ? "Loading employee…"
+                  : previewEmployee?.employee_name || "Employee details"}
+              </h3>
+              {previewEmployee?.employee_code && (
+                <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400">
+                  {previewEmployee.employee_code}
+                  {previewEmployee.department ? ` · ${previewEmployee.department}` : ""}
+                  {previewEmployee.designation ? ` · ${previewEmployee.designation}` : ""}
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPreviewEmployee(null);
+                  setPreviewSalaryProfile(null);
+                  clearEmployeeActionUrl();
+                }}
+                disabled={isLoadingPreview}
+                className="h-10 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-white/5"
+              >
+                ← Back to table
+              </button>
+              {canUpdate && previewEmployee?.id && (
+                <Link
+                  to={{
+                    pathname: location.pathname,
+                    search: `?employee_id=${encodeURIComponent(previewEmployee.id)}&employee_action=edit`,
+                  }}
+                  className="inline-flex h-10 items-center rounded-lg bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600"
+                >
+                  Edit employee
+                </Link>
+              )}
+            </div>
+          </div>
+          {isLoadingPreview ? (
+            <div className="p-8 text-center text-sm text-gray-500 dark:text-gray-400">
+              Loading employee details…
+            </div>
+          ) : previewEmployee ? (
+            <div className="space-y-6 p-5 md:p-7">
+              {typeof previewEmployee.photo === "string" && previewEmployee.photo && (
+                <img
+                  src={getEmployeeFileUrl(previewEmployee.photo)}
+                  alt={`${previewEmployee.employee_name || "Employee"} profile`}
+                  className="size-24 rounded-xl border border-gray-200 object-cover dark:border-gray-700"
+                />
+              )}
+              {visibleFieldGroups.map((group) => {
+                if (group.label === "Payment Structure") {
+                  const previewEarnings = previewSalaryProfile
+                    ? defaultEarningsFromProfile(previewSalaryProfile)
+                    : defaultSalaryLines();
+                  const previewGross = previewEarnings.reduce(
+                    (sum, item) => sum + Number(item.amount || 0),
+                    0,
+                  );
+                  const previewDeds =
+                    Number(previewSalaryProfile?.epf ?? 0) +
+                    Number(previewSalaryProfile?.esi ?? 0) +
+                    Number(previewSalaryProfile?.pt ?? 0) +
+                    Number(previewSalaryProfile?.tds ?? 0);
+                  const previewHistory = previewSalaryProfile?.salary_history ?? [];
+
+                  return (
+                    <section key={group.label} className="space-y-4">
+                      <h3 className="border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">
+                        Payment Structure
+                      </h3>
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <div>
+                          <span className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">
+                            Effective month
+                          </span>
+                          <div className="min-h-10 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:border-gray-700 dark:bg-white/[0.02] dark:text-gray-200">
+                            {previewSalaryProfile?.effective_month
+                              ? formatMonthLabel(previewSalaryProfile.effective_month)
+                              : "—"}
+                          </div>
+                        </div>
+                        <div>
+                          <span className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">
+                            Monthly gross
+                          </span>
+                          <div className="min-h-10 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold text-gray-900 dark:border-gray-700 dark:bg-white/[0.02] dark:text-white">
+                            {formatMoney(previewGross)}
+                          </div>
+                        </div>
+                        <div>
+                          <span className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">
+                            Est. base net
+                          </span>
+                          <div className="min-h-10 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold text-emerald-700 dark:border-gray-700 dark:bg-white/[0.02] dark:text-emerald-400">
+                            {formatMoney(previewGross - previewDeds)}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800">
+                        <table className="w-full text-sm">
+                          <thead className="bg-gray-50 text-xs text-gray-500 dark:bg-gray-800/60 dark:text-gray-400">
+                            <tr>
+                              <th className="px-4 py-2.5 text-left font-medium">
+                                Earning component
+                              </th>
+                              <th className="px-4 py-2.5 text-right font-medium">
+                                Amount (₹)
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                            {previewEarnings.map((item, idx) => (
+                              <tr key={`${item.name}-${idx}`}>
+                                <td className="px-4 py-2.5">{item.name}</td>
+                                <td className="px-4 py-2.5 text-right tabular-nums">
+                                  {formatMoney(item.amount)}
+                                </td>
+                              </tr>
+                            ))}
+                            <tr className="bg-gray-50/70 font-semibold dark:bg-gray-800/40">
+                              <td className="px-4 py-2.5">Monthly gross</td>
+                              <td className="px-4 py-2.5 text-right tabular-nums">
+                                {formatMoney(previewGross)}
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {previewHistory.length > 0 && (
+                        <details className="rounded-xl border border-gray-200 p-3.5 dark:border-gray-800">
+                          <summary className="cursor-pointer text-sm font-medium text-[#0877ad] dark:text-[#66ceff]">
+                            Salary history ({previewHistory.length})
+                          </summary>
+                          <div className="mt-3 overflow-x-auto">
+                            <table className="w-full text-sm">
+                              <thead className="bg-gray-50 text-xs text-gray-500 dark:bg-gray-800/60 dark:text-gray-400">
+                                <tr>
+                                  <th className="px-3 py-2 text-left font-medium">
+                                    Effective from
+                                  </th>
+                                  <th className="px-3 py-2 text-right font-medium">
+                                    Monthly gross
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                                {previewHistory.map((entry) => (
+                                  <tr key={entry.effective_month}>
+                                    <td className="px-3 py-2">
+                                      {formatMonthLabel(entry.effective_month)}
+                                    </td>
+                                    <td className="px-3 py-2 text-right tabular-nums font-medium">
+                                      {formatMoney(entry.monthly_gross)}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </details>
+                      )}
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {group.fields.map((field) => {
+                          const rawValue = (previewEmployee as unknown as Record<string, unknown>)[field.name];
+                          const value =
+                            typeof rawValue === "string" || typeof rawValue === "number"
+                              ? String(rawValue)
+                              : "—";
+                          return (
+                            <div key={field.name}>
+                              <span className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">
+                                {field.label}
+                              </span>
+                              <div className="min-h-10 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:border-gray-700 dark:bg-white/[0.02] dark:text-gray-200">
+                                {value || "—"}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  );
+                }
+
+                return (
+                  <section key={group.label}>
+                    <h3 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">
+                      {group.label}
+                    </h3>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {group.fields
+                        .filter((field) => field.type !== "password-toggle" && field.type !== "file")
+                        .map((field) => {
+                          const rawValue = (previewEmployee as unknown as Record<string, unknown>)[field.name];
+                          const value =
+                            typeof rawValue === "boolean"
+                              ? rawValue
+                                ? "Yes"
+                                : "No"
+                              : typeof rawValue === "string" || typeof rawValue === "number"
+                                ? String(rawValue)
+                                : "—";
+                          return (
+                            <div key={field.name}>
+                              <span className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">
+                                {field.label}
+                              </span>
+                              <div className="min-h-10 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:border-gray-700 dark:bg-white/[0.02] dark:text-gray-200">
+                                {value || "—"}
+                              </div>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          ) : null}
+        </section>
+      ) : !isCreating ? (
         <section className="max-w-full min-w-0 overflow-visible rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
           <div className="flex flex-col gap-4 border-b border-gray-200 p-5 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
             <div>
@@ -1239,6 +1573,11 @@ export default function Teams() {
                   ...DEFAULT_SALARY_VALUES,
                   employee_code: nextEmployeeCode(),
                 });
+                setSalaryEarnings(defaultSalaryLines());
+                setSalaryEffectiveMonth(currentPayrollMonth());
+                setSalaryHistory([]);
+                setSalaryTemplate("");
+                setSalaryComponentError("");
                 setIsDifferentAddress(false);
                 setValidationErrors({});
                 setSuccessMessage("");
@@ -1688,136 +2027,436 @@ export default function Teams() {
             </div>
           </div>
           <div className="p-5 md:p-7">
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-              {activeTab === 2 && (
-                <h4 className="text-sm font-semibold text-gray-800 md:col-span-2 dark:text-white/90">
-                  Current address
-                </h4>
-              )}
-              {visibleFieldGroups[activeTab].fields.map((field) => (
-                <div
-                  key={field.name}
-                  className={
-                    field.type === "textarea" ||
-                    field.type === "conditional-address"
-                      ? "md:col-span-2"
-                      : ""
-                  }
-                >
-                  <span
-                    className={`mb-2 block text-sm font-medium ${validationErrors[field.name] ? "text-error-500" : "text-gray-700 dark:text-gray-300"}`}
-                  >
-                    {field.label}
-                    {field.required && (
-                      <span className="ms-1 text-error-500">*</span>
-                    )}
-                  </span>
-                  <FieldControl
-                    field={field}
-                    value={formValues[field.name]}
-                    selectedFile={selectedFiles[field.name]}
-                    selectedFilePreviewUrl={selectedFilePreviewUrls[field.name]}
-                    onFileChange={(file) => updateFile(field.name, file)}
-                    onValueChange={(value) =>
-                      updateFormValue(field.name, value)
-                    }
-                    isDifferentAddress={isDifferentAddress}
-                    onDifferentAddressChange={(value) => {
-                      setIsDifferentAddress(value);
-                      if (!value) {
-                        [
-                          "permanent_address_line1",
-                          "permanent_address_line2",
-                          "permanent_country",
-                          "permanent_state",
-                          "permanent_district",
-                          "permanent_pincode",
-                        ].forEach((name) => updateFormValue(name, ""));
-                      }
-                    }}
-                    addressValues={formValues}
-                    onAddressValueChange={updateFormValue}
-                    hasError={Boolean(validationErrors[field.name])}
-                    workspaceOptions={workspaceOptions}
-                    optionsOverride={
-                      field.name === "country"
-                        ? countries
-                        : field.name === "state"
-                          ? states
-                          : field.name === "district"
-                            ? districts
-                            : field.name === "department"
-                              ? departments
-                              : field.name === "reporting_manager"
-                                ? reportingManagers
-                                : field.name === "skills"
-                                  ? skillOptionItems.map((item) => item.value)
-                                  : field.name === "role"
-                                    ? canLoadRoleOptions
-                                      ? roleOptions
-                                      : []
-                                    : undefined
-                    }
-                    onCreateOption={
-                      field.name === "skills" ? handleCreateSkill : undefined
-                    }
-                    onDeleteOption={
-                      field.name === "skills" && isAdmin
-                        ? handleDeleteSkill
-                        : undefined
-                    }
-                    optionsOverrides={{
-                      permanent_country: countries,
-                      permanent_state: permStates,
-                      permanent_district: permDistricts,
-                    }}
-                  />
-                  {validationErrors[field.name] && (
-                    <span className="mt-1.5 block text-xs text-error-500">
-                      {validationErrors[field.name]}
-                    </span>
-                  )}
-                  {field.description && (
-                    <span className="mt-1.5 block text-xs text-gray-400">
-                      {field.description}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-            {visibleFieldGroups[activeTab].label === "Salary Structure" && (() => {
-              const monthlyGross =
-                toMoneyNumber(formValues.salary_basic) +
-                toMoneyNumber(formValues.salary_hra) +
-                toMoneyNumber(formValues.salary_allowance);
+            {visibleFieldGroups[activeTab].label === "Payment Structure" ? (() => {
+              const monthlyGross = salaryEarnings.reduce(
+                (sum, row) => sum + (Number.isFinite(row.amount) ? Math.max(0, row.amount) : 0),
+                0,
+              );
               const monthlyDeds =
                 toMoneyNumber(formValues.salary_epf) +
                 toMoneyNumber(formValues.salary_esi) +
                 toMoneyNumber(formValues.salary_pt) +
                 toMoneyNumber(formValues.salary_tds);
+              const issuerFields = visibleFieldGroups[activeTab].fields.filter((f) =>
+                ["salary_company", "salary_cin", "salary_signatory"].includes(f.name),
+              );
+              const deductionFields = visibleFieldGroups[activeTab].fields.filter((f) =>
+                ["salary_epf", "salary_esi", "salary_pt", "salary_tds"].includes(f.name),
+              );
+
               return (
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm dark:border-gray-800 dark:bg-white/[0.03]">
-                  <div>
-                    <span className="text-gray-500 dark:text-gray-400">Monthly gross: </span>
-                    <span className="font-semibold text-gray-900 dark:text-white">
-                      {formatMoney(monthlyGross)}
-                    </span>
+                <div className="space-y-6">
+                  {salaryComponentError ? (
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-error-200 bg-error-50 px-3.5 py-2.5 text-sm text-error-600 dark:border-error-800/60 dark:bg-error-500/10 dark:text-error-400"
+                    >
+                      {salaryComponentError}
+                    </div>
+                  ) : null}
+
+                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="payment-structure-template"
+                        className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300"
+                      >
+                        Salary template
+                      </label>
+                      <select
+                        id="payment-structure-template"
+                        value={salaryTemplate}
+                        onChange={(e) => {
+                          const selectedName = e.target.value;
+                          setSalaryTemplate(selectedName);
+                          const tpl = salaryTemplateOptions.find(
+                            (t) => t.name === selectedName || t.id === selectedName,
+                          );
+                          if (tpl) {
+                            setSalaryEarnings(tpl.items.map((item) => ({ ...item })));
+                            setSalaryComponentError("");
+                          }
+                        }}
+                        className={inputClass}
+                      >
+                        <option value="">Custom</option>
+                        {salaryTemplate &&
+                        !salaryTemplateOptions.some(
+                          (tpl) =>
+                            tpl.name === salaryTemplate || tpl.id === salaryTemplate,
+                        ) ? (
+                          <option value={salaryTemplate}>{salaryTemplate}</option>
+                        ) : null}
+                        {salaryTemplateOptions.map((tpl) => (
+                          <option key={tpl.name} value={tpl.name}>
+                            {tpl.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="payment-structure-effective-month"
+                        className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300"
+                      >
+                        Effective month <span className="text-error-500">*</span>
+                      </label>
+                      <input
+                        id="payment-structure-effective-month"
+                        type="month"
+                        min="1900-01"
+                        max="2040-12"
+                        value={salaryEffectiveMonth}
+                        onChange={(e) => {
+                          setSalaryEffectiveMonth(e.target.value);
+                          setSalaryComponentError("");
+                        }}
+                        className={inputClass}
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-gray-500 dark:text-gray-400">Std. deductions: </span>
-                    <span className="font-semibold text-gray-900 dark:text-white">
-                      {formatMoney(monthlyDeds)}
-                    </span>
+
+                  <section className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">
+                        Salary components
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSalaryEarnings((prev) => [...prev, { name: "", amount: 0 }]);
+                          setSalaryTemplate("");
+                          setSalaryComponentError("");
+                        }}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#00a6f4] px-3 text-xs font-medium text-[#0877ad] hover:bg-[#eff9ff] dark:border-[#00a6f4]/50 dark:text-[#66ceff] dark:hover:bg-[#00a6f4]/10"
+                      >
+                        <Plus className="size-3.5" /> Add earning
+                      </button>
+                    </div>
+
+                    <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+                      <table className="w-full text-sm" aria-label="Salary components">
+                        <thead className="bg-gray-50 text-xs text-gray-500 dark:bg-gray-800/60 dark:text-gray-400">
+                          <tr>
+                            <th className="px-3.5 py-2.5 text-left font-medium">
+                              Earning name
+                            </th>
+                            <th className="w-44 px-3.5 py-2.5 text-right font-medium">
+                              Amount (₹)
+                            </th>
+                            <th className="w-14 px-2 py-2.5 text-center font-medium">
+                              <span className="sr-only">Actions</span>
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                          {salaryEarnings.length === 0 ? (
+                            <tr>
+                              <td
+                                colSpan={3}
+                                className="px-4 py-6 text-center text-sm text-gray-400"
+                              >
+                                No earnings
+                              </td>
+                            </tr>
+                          ) : (
+                            salaryEarnings.map((row, idx) => (
+                              <tr key={idx}>
+                                <td className="px-3.5 py-2.5">
+                                  <input
+                                    type="text"
+                                    aria-label={`earning ${idx + 1} name`}
+                                    maxLength={64}
+                                    placeholder="Component name"
+                                    value={row.name}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setSalaryEarnings((prev) =>
+                                        prev.map((item, i) =>
+                                          i === idx ? { ...item, name: val } : item,
+                                        ),
+                                      );
+                                      setSalaryTemplate("");
+                                      setSalaryComponentError("");
+                                    }}
+                                    className="h-10 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-300 dark:border-gray-700 dark:text-white"
+                                  />
+                                </td>
+                                <td className="px-3.5 py-2.5">
+                                  <input
+                                    type="number"
+                                    aria-label={`earning ${idx + 1} amount`}
+                                    min={0}
+                                    max={9999999}
+                                    step="0.01"
+                                    placeholder="0.00"
+                                    value={row.amount}
+                                    onChange={(e) => {
+                                      const num = Math.max(0, Number(e.target.value) || 0);
+                                      setSalaryEarnings((prev) =>
+                                        prev.map((item, i) =>
+                                          i === idx ? { ...item, amount: num } : item,
+                                        ),
+                                      );
+                                      setSalaryTemplate("");
+                                      setSalaryComponentError("");
+                                    }}
+                                    className="h-10 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-right text-sm tabular-nums text-gray-800 outline-none focus:border-brand-300 dark:border-gray-700 dark:text-white"
+                                  />
+                                </td>
+                                <td className="px-2 py-2.5 text-center">
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove earning ${idx + 1}`}
+                                    onClick={() => {
+                                      setSalaryEarnings((prev) =>
+                                        prev.filter((_, i) => i !== idx),
+                                      );
+                                      setSalaryTemplate("");
+                                      setSalaryComponentError("");
+                                    }}
+                                    className="inline-flex size-8 items-center justify-center rounded-md text-gray-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10"
+                                  >
+                                    <Trash2 className="size-4" />
+                                  </button>
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                        <tfoot>
+                          <tr className="border-t border-gray-200 bg-gray-50 font-semibold dark:border-gray-800 dark:bg-gray-800/40">
+                            <td className="px-3.5 py-3 text-gray-800 dark:text-white">
+                              Monthly gross
+                            </td>
+                            <td className="px-3.5 py-3 text-right tabular-nums text-gray-900 dark:text-white">
+                              {formatMoney(monthlyGross)}
+                            </td>
+                            <td />
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </section>
+
+                  {salaryHistory.length > 0 ? (
+                    <details className="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+                      <summary className="cursor-pointer text-sm font-medium text-[#0877ad] dark:text-[#66ceff]">
+                        Salary history ({salaryHistory.length})
+                      </summary>
+                      <div className="mt-3 overflow-x-auto">
+                        <table className="w-full text-sm">
+                          <thead className="bg-gray-50 text-xs text-gray-500 dark:bg-gray-800/60 dark:text-gray-400">
+                            <tr>
+                              <th className="px-3 py-2 text-left font-medium">
+                                Effective from
+                              </th>
+                              <th className="px-3 py-2 text-right font-medium">
+                                Monthly gross
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                            {salaryHistory.map((entry) => (
+                              <tr key={entry.effective_month}>
+                                <td className="px-3 py-2">
+                                  {formatMonthLabel(entry.effective_month)}
+                                </td>
+                                <td className="px-3 py-2 text-right tabular-nums font-medium">
+                                  {formatMoney(entry.monthly_gross)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </details>
+                  ) : null}
+
+                  <div className="space-y-3 border-t border-gray-200 pt-5 dark:border-gray-800">
+                    <h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">
+                      Monthly Default Deductions (₹)
+                    </h4>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                      {deductionFields.map((field) => (
+                        <div key={field.name}>
+                          <span className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                            {field.label}
+                          </span>
+                          <FieldControl
+                            field={field}
+                            value={formValues[field.name]}
+                            onFileChange={() => undefined}
+                            onValueChange={(value) => updateFormValue(field.name, value)}
+                            isDifferentAddress={false}
+                            onDifferentAddressChange={() => undefined}
+                            addressValues={formValues}
+                            onAddressValueChange={updateFormValue}
+                            hasError={Boolean(validationErrors[field.name])}
+                            workspaceOptions={workspaceOptions}
+                          />
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-gray-500 dark:text-gray-400">Est. base net: </span>
-                    <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                      {formatMoney(monthlyGross - monthlyDeds)}
-                    </span>
+
+                  <div className="space-y-3 border-t border-gray-200 pt-5 dark:border-gray-800">
+                    <h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">
+                      Issuer &amp; Signatory
+                    </h4>
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                      {issuerFields.map((field) => (
+                        <div key={field.name}>
+                          <span
+                            className={`mb-2 block text-sm font-medium ${validationErrors[field.name] ? "text-error-500" : "text-gray-700 dark:text-gray-300"}`}
+                          >
+                            {field.label}
+                            {field.required && <span className="ms-1 text-error-500">*</span>}
+                          </span>
+                          <FieldControl
+                            field={field}
+                            value={formValues[field.name]}
+                            onFileChange={() => undefined}
+                            onValueChange={(value) => updateFormValue(field.name, value)}
+                            isDifferentAddress={false}
+                            onDifferentAddressChange={() => undefined}
+                            addressValues={formValues}
+                            onAddressValueChange={updateFormValue}
+                            hasError={Boolean(validationErrors[field.name])}
+                            workspaceOptions={workspaceOptions}
+                          />
+                          {validationErrors[field.name] && (
+                            <span className="mt-1.5 block text-xs text-error-500">
+                              {validationErrors[field.name]}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm dark:border-gray-800 dark:bg-white/[0.03]">
+                    <div>
+                      <span className="text-gray-500 dark:text-gray-400">Monthly gross: </span>
+                      <span className="font-semibold text-gray-900 dark:text-white">
+                        {formatMoney(monthlyGross)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-gray-500 dark:text-gray-400">Std. deductions: </span>
+                      <span className="font-semibold text-gray-900 dark:text-white">
+                        {formatMoney(monthlyDeds)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-gray-500 dark:text-gray-400">Est. base net: </span>
+                      <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                        {formatMoney(monthlyGross - monthlyDeds)}
+                      </span>
+                    </div>
                   </div>
                 </div>
               );
-            })()}
+            })() : (
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                {activeTab === 2 && (
+                  <h4 className="text-sm font-semibold text-gray-800 md:col-span-2 dark:text-white/90">
+                    Current address
+                  </h4>
+                )}
+                {visibleFieldGroups[activeTab].fields.map((field) => (
+                  <div
+                    key={field.name}
+                    className={
+                      field.type === "textarea" ||
+                      field.type === "conditional-address"
+                        ? "md:col-span-2"
+                        : ""
+                    }
+                  >
+                    <span
+                      className={`mb-2 block text-sm font-medium ${validationErrors[field.name] ? "text-error-500" : "text-gray-700 dark:text-gray-300"}`}
+                    >
+                      {field.label}
+                      {field.required && (
+                        <span className="ms-1 text-error-500">*</span>
+                      )}
+                    </span>
+                    <FieldControl
+                      field={field}
+                      value={formValues[field.name]}
+                      selectedFile={selectedFiles[field.name]}
+                      selectedFilePreviewUrl={selectedFilePreviewUrls[field.name]}
+                      onFileChange={(file) => updateFile(field.name, file)}
+                      onValueChange={(value) =>
+                        updateFormValue(field.name, value)
+                      }
+                      isDifferentAddress={isDifferentAddress}
+                      onDifferentAddressChange={(value) => {
+                        setIsDifferentAddress(value);
+                        if (!value) {
+                          [
+                            "permanent_address_line1",
+                            "permanent_address_line2",
+                            "permanent_country",
+                            "permanent_state",
+                            "permanent_district",
+                            "permanent_pincode",
+                          ].forEach((name) => updateFormValue(name, ""));
+                        }
+                      }}
+                      addressValues={formValues}
+                      onAddressValueChange={updateFormValue}
+                      hasError={Boolean(validationErrors[field.name])}
+                      workspaceOptions={workspaceOptions}
+                      optionsOverride={
+                        field.name === "country"
+                          ? countries
+                          : field.name === "state"
+                            ? states
+                            : field.name === "district"
+                              ? districts
+                              : field.name === "department"
+                                ? departments
+                                : field.name === "reporting_manager"
+                                  ? reportingManagers
+                                  : field.name === "skills"
+                                    ? skillOptionItems.map((item) => item.value)
+                                    : field.name === "role"
+                                      ? canLoadRoleOptions
+                                        ? roleOptions
+                                        : []
+                                      : undefined
+                      }
+                      onCreateOption={
+                        field.name === "skills" ? handleCreateSkill : undefined
+                      }
+                      onDeleteOption={
+                        field.name === "skills" && isAdmin
+                          ? handleDeleteSkill
+                          : undefined
+                      }
+                      optionsOverrides={{
+                        permanent_country: countries,
+                        permanent_state: permStates,
+                        permanent_district: permDistricts,
+                      }}
+                    />
+                    {validationErrors[field.name] && (
+                      <span className="mt-1.5 block text-xs text-error-500">
+                        {validationErrors[field.name]}
+                      </span>
+                    )}
+                    {field.description && (
+                      <span className="mt-1.5 block text-xs text-gray-400">
+                        {field.description}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
             {activeTab < visibleFieldGroups.length - 1 && (
               <div className="mt-6 flex justify-end">
                 <button
@@ -1835,21 +2474,6 @@ export default function Teams() {
             )}
           </div>
         </section>
-      )}
-      {(isLoadingPreview || previewEmployee) && (
-        <div className="fixed inset-0 z-9999 flex items-center justify-center bg-gray-950/45 p-4 backdrop-blur-[2px]">
-          <section role="dialog" aria-modal="true" aria-labelledby="employee-preview-title" className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-gray-200 bg-white shadow-theme-xl dark:border-gray-800 dark:bg-gray-dark">
-            <header className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-gray-200 bg-white px-6 py-5 dark:border-gray-800 dark:bg-gray-dark">
-              <div><h2 id="employee-preview-title" className="text-lg font-semibold text-gray-900 dark:text-white">{isLoadingPreview ? "Loading employee…" : previewEmployee?.employee_name || "Employee details"}</h2>{previewEmployee?.employee_code && <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{previewEmployee.employee_code}</p>}</div>
-              <button type="button" onClick={() => { setPreviewEmployee(null); clearEmployeeActionUrl(); }} disabled={isLoadingPreview} aria-label="Close employee preview" className="rounded-lg p-2 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-50 dark:hover:bg-red-500/15 dark:hover:text-red-300">×</button>
-            </header>
-            {previewEmployee && <div className="space-y-6 p-6">
-              {typeof previewEmployee.photo === "string" && previewEmployee.photo && <img src={getEmployeeFileUrl(previewEmployee.photo)} alt={`${previewEmployee.employee_name || "Employee"} profile`} className="size-24 rounded-xl border border-gray-200 object-cover dark:border-gray-700" />}
-              {visibleFieldGroups.map((group) => <section key={group.label}><h3 className="mb-3 border-b border-gray-200 pb-2 text-sm font-semibold text-gray-800 dark:border-gray-700 dark:text-white/90">{group.label}</h3><div className="grid gap-3 sm:grid-cols-2">{group.fields.filter((field) => field.type !== "password-toggle" && field.type !== "file" && field.name !== "salary_preset").map((field) => { const rawValue = (previewEmployee as unknown as Record<string, unknown>)[field.name]; const value = typeof rawValue === "boolean" ? (rawValue ? "Yes" : "No") : typeof rawValue === "string" || typeof rawValue === "number" ? String(rawValue) : "—"; return <div key={field.name}><span className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">{field.label}</span><div className="min-h-10 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:border-gray-700 dark:bg-white/[0.02] dark:text-gray-200">{value || "—"}</div></div>; })}</div></section>)}
-              <div className="flex justify-end"><button type="button" onClick={() => { setPreviewEmployee(null); clearEmployeeActionUrl(); }} className="h-10 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5">Close</button></div>
-            </div>}
-          </section>
-        </div>
       )}
       {confirmAction && (
         <div

@@ -26,6 +26,7 @@ from yo.schemas.responses.attendance import (
     AttendanceEmployeeOptionResponse,
     AttendanceHolidayResponse,
     AttendanceLocationResponse,
+    AttendanceMonthlySummaryResponse,
     AttendanceRequestItemResponse,
     AttendanceVerifyResponse,
     AttendanceWeeklySummaryResponse,
@@ -214,6 +215,18 @@ async def get_employee_attendance_summary(
 ):
     employee = await _require_active_employee(session, current_user)
     data = await AttendanceService(session).get_weekly_summary(employee, week_start)
+    return SuccessResponse(data=data)
+
+
+@router.get("/employee/monthly-summary", response_model=SuccessResponse[AttendanceMonthlySummaryResponse])
+async def get_employee_attendance_monthly_summary(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    month: str | None = Query(default=None, pattern=r"^(19|20|21)\d{2}-(0[1-9]|1[0-2])$"),
+):
+    employee = await _require_active_employee(session, current_user)
+    year_val, month_val = (int(part) for part in month.split("-")) if month else (None, None)
+    data = await AttendanceService(session).get_monthly_summary(employee, year=year_val, month=month_val)
     return SuccessResponse(data=data)
 
 
@@ -482,6 +495,21 @@ async def get_admin_employee_summary(
     service = AttendanceService(session)
     employee = await service.get_employee_or_404(employee_id)
     data = await service.get_weekly_summary(employee, week_start)
+    return SuccessResponse(data=data)
+
+
+@router.get("/monthly-summary", response_model=SuccessResponse[AttendanceMonthlySummaryResponse])
+async def get_admin_employee_monthly_summary(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    employee_id: UUID = Query(...),
+    month: str | None = Query(default=None, pattern=r"^(19|20|21)\d{2}-(0[1-9]|1[0-2])$"),
+):
+    require_super_admin(current_user)
+    service = AttendanceService(session)
+    employee = await service.get_employee_or_404(employee_id)
+    year_val, month_val = (int(part) for part in month.split("-")) if month else (None, None)
+    data = await service.get_monthly_summary(employee, year=year_val, month=month_val)
     return SuccessResponse(data=data)
 
 

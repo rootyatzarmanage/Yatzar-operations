@@ -31,6 +31,10 @@ class PayrollProfile(Base, TimestampMixin, SoftDeleteMixin):
     esi: Mapped[float] = mapped_column(Float, nullable=False, default=0)
     pt: Mapped[float] = mapped_column(Float, nullable=False, default=0)
     tds: Mapped[float] = mapped_column(Float, nullable=False, default=0)
+    effective_month: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    salary_template: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    earnings: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    salary_history: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
 
 
 class PayrollRun(Base, TimestampMixin, SoftDeleteMixin):

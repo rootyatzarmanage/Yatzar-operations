@@ -62,6 +62,20 @@ class SupportRepository:
         return result.scalar_one_or_none()
 
     async def list_option_usage(self, option: DropdownOption) -> list[Employee]:
+        if option.kind == "salary_template":
+            from yo.models.payroll import PayrollProfile
+
+            result = await self.session.execute(
+                select(Employee)
+                .join(PayrollProfile, PayrollProfile.employee_id == Employee.id)
+                .where(
+                    PayrollProfile.salary_template == option.value,
+                    PayrollProfile.deleted_at.is_(None),
+                    Employee.deleted_at.is_(None),
+                )
+                .order_by(Employee.employee_name.asc(), Employee.employee_code.asc())
+            )
+            return list(result.scalars().all())
         if option.kind == "skill":
             result = await self.session.execute(
                 select(Employee)

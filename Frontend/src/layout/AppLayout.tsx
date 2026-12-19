@@ -17,7 +17,7 @@ const LayoutContent: React.FC = () => {
 
       <div
         className={cn(
-          "min-w-0 flex-1 transition-[margin] duration-300 ease-in-out",
+          "app-shell-content min-w-0 flex-1 transition-[margin] duration-300 ease-in-out",
           isExpanded || isMobileOpen
             ? "xl:ms-[250px]"
             : "xl:ms-22.5",
@@ -25,7 +25,7 @@ const LayoutContent: React.FC = () => {
         )}
       >
         <AppHeader />
-        <main className="mx-auto max-w-(--breakpoint-2xl) p-4 pb-18 md:p-6 md:pb-18">
+        <main className="app-shell-main mx-auto max-w-(--breakpoint-2xl) p-4 pb-18 md:p-6 md:pb-18">
           <Outlet />
         </main>
       </div>

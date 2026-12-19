@@ -277,6 +277,25 @@ class AttendanceWeeklySummaryResponse(BaseModel):
     pending_approvals_count: int = 0
 
 
+class AttendanceMonthlySummaryResponse(BaseModel):
+    employee_id: UUID
+    employee_name: str
+    employee_code: str
+    work_location: str | None = None
+    date_of_joining: date | None = None
+    today: date
+    now_minutes: int
+    month: str
+    month_start: date
+    month_end: date
+    shift: AttendanceShiftScaleResponse
+    live_checkin: AttendanceLiveCheckinResponse | None = None
+    alert: AttendanceAlertResponse | None = None
+    days: list[AttendanceDaySummaryResponse] = Field(default_factory=list)
+    totals: AttendanceWeekTotalsResponse
+    pending_approvals_count: int = 0
+
+
 class AttendanceRequestItemResponse(BaseModel):
     id: UUID
     employee_id: UUID
