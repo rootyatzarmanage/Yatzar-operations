@@ -15,6 +15,7 @@ import {
   type PayrollPaymentItem,
   type PayrollRunPayload,
   bulkUpdatePayrollStatus,
+  discardPayrollDraft,
   getPayrollEmployeeMonth,
   getPayrollMonthOverview,
   listPayrollPayments,
@@ -261,6 +262,37 @@ export default function Payroll({ screen = "payroll" }: PayrollProps) {
       onConfirm: async () => {
         setActiveItem(null);
         setPageMode("list");
+      },
+    });
+  };
+
+  const handleDiscardDraft = (
+    runId: string,
+    employeeName: string,
+    versionNum = 1,
+  ) => {
+    openConfirmation({
+      title: `Discard payroll draft · ${formatMonthLabel(month)}`,
+      description: `Discard the saved draft (v${versionNum}) for ${employeeName}? This removes the draft and resets the employee's payroll entry for this month to live database attendance and salary structure.`,
+      confirmLabel: "Discard draft",
+      onConfirm: async () => {
+        setSaving(true);
+        setError(null);
+        try {
+          await discardPayrollDraft(runId);
+          setActiveItem(null);
+          setPageMode("list");
+          setNotice(`Draft discarded for ${employeeName}.`);
+          await loadData();
+        } catch (err) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Failed to discard payroll draft.",
+          );
+        } finally {
+          setSaving(false);
+        }
       },
     });
   };
@@ -937,6 +969,13 @@ export default function Payroll({ screen = "payroll" }: PayrollProps) {
           saving={saving}
           onBack={handleBackFromEditor}
           onSaveRun={handleSaveRunFromEditor}
+          onDiscardDraft={(runId) =>
+            handleDiscardDraft(
+              runId,
+              activeItem.employee.employee_name,
+              activeItem.run?.version ?? 1,
+            )
+          }
           onOpenProfile={() =>
             navigate(
               `/teams?employee_id=${encodeURIComponent(activeItem.employee.id)}&employee_action=edit`,
@@ -1324,25 +1363,43 @@ export default function Payroll({ screen = "payroll" }: PayrollProps) {
                                 </div>
                               </td>
                               <td className="px-4 py-3.5 text-right">
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenOverviewItem(item)}
-                                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                                    statusKey === "none" || statusKey === "draft"
-                                      ? "border border-[#00a6f4] text-[#0877ad] hover:bg-[#eff9ff] dark:text-[#66ceff] dark:hover:bg-[#00a6f4]/10"
-                                      : statusKey === "published"
-                                        ? "border border-gray-300 text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
-                                        : "bg-[#00a6f4] text-white hover:bg-[#028fcf]"
-                                  }`}
-                                >
-                                  {statusKey === "none" || statusKey === "draft"
-                                    ? "Review"
-                                    : statusKey === "reviewed"
-                                      ? "Approve"
-                                      : statusKey === "approved"
-                                        ? "Publish"
-                                        : "View"}
-                                </button>
+                                <div className="inline-flex items-center gap-2">
+                                  {item.run?.status === "draft" ? (
+                                    <button
+                                      type="button"
+                                      disabled={saving}
+                                      onClick={() =>
+                                        handleDiscardDraft(
+                                          item.run!.id,
+                                          item.employee.employee_name,
+                                          item.run!.version,
+                                        )
+                                      }
+                                      className="rounded-lg border border-red-300 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-60 dark:border-red-800/60 dark:text-red-300 dark:hover:bg-red-950/30"
+                                    >
+                                      Discard draft
+                                    </button>
+                                  ) : null}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenOverviewItem(item)}
+                                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                                      statusKey === "none" || statusKey === "draft"
+                                        ? "border border-[#00a6f4] text-[#0877ad] hover:bg-[#eff9ff] dark:text-[#66ceff] dark:hover:bg-[#00a6f4]/10"
+                                        : statusKey === "published"
+                                          ? "border border-gray-300 text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+                                          : "bg-[#00a6f4] text-white hover:bg-[#028fcf]"
+                                    }`}
+                                  >
+                                    {statusKey === "none" || statusKey === "draft"
+                                      ? "Review"
+                                      : statusKey === "reviewed"
+                                        ? "Approve"
+                                        : statusKey === "approved"
+                                          ? "Publish"
+                                          : "View"}
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           );

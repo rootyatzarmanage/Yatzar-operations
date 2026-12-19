@@ -399,3 +399,45 @@ class PayrollServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(items[0].attendance.present_days, 15.0)
         self.assertEqual(items[0].attendance.loss_of_pay_days, 1.0)
         self.assertEqual(len(items[0].attendance.days), 1)
+
+    async def test_discard_draft_requires_draft_status_and_soft_deletes(self):
+        reviewed_run = PayrollRun(
+            id=uuid4(),
+            employee_id=uuid4(),
+            payroll_month=date(2026, 12, 1),
+            status="reviewed",
+            version=1,
+            gross_pay=30000.0,
+            total_deductions=1500.0,
+            net_pay=28500.0,
+            details={},
+            is_paid=False,
+        )
+        session = MagicMock()
+        session.scalar = AsyncMock(return_value=reviewed_run)
+        service = PayrollService(session)
+
+        with self.assertRaises(HTTPException) as ctx:
+            await service.discard_draft(reviewed_run.id, uuid4())
+        self.assertEqual(ctx.exception.status_code, 400)
+
+        draft_run = PayrollRun(
+            id=uuid4(),
+            employee_id=uuid4(),
+            payroll_month=date(2026, 12, 1),
+            status="draft",
+            version=1,
+            gross_pay=30000.0,
+            total_deductions=1500.0,
+            net_pay=28500.0,
+            details={},
+            is_paid=False,
+        )
+        actor_id = uuid4()
+        session.scalar = AsyncMock(return_value=draft_run)
+        session.commit = AsyncMock()
+
+        res = await service.discard_draft(draft_run.id, actor_id)
+        self.assertEqual(res["deleted_id"], str(draft_run.id))
+        self.assertIsNotNone(draft_run.deleted_at)
+        self.assertEqual(draft_run.deleted_by, actor_id)

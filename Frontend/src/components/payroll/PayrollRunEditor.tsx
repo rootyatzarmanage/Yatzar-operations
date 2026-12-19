@@ -31,6 +31,7 @@ type PayrollRunEditorProps = {
     employeeId: string,
     payload: PayrollRunPayload,
   ) => Promise<void>;
+  onDiscardDraft?: (runId: string) => void;
   onOpenProfile: () => void;
 };
 
@@ -42,6 +43,7 @@ export function PayrollRunEditor({
   saving,
   onBack,
   onSaveRun,
+  onDiscardDraft,
   onOpenProfile,
 }: PayrollRunEditorProps) {
   const { employee, profile, attendance, run } = item;
@@ -259,6 +261,16 @@ export function PayrollRunEditor({
           >
             Salary in Teams
           </button>
+          {run && currentStatus === "draft" && onDiscardDraft ? (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => onDiscardDraft(run.id)}
+              className="h-9 rounded-lg border border-red-300 px-3 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-60 dark:border-red-800/60 dark:text-red-300 dark:hover:bg-red-950/30"
+            >
+              Discard draft
+            </button>
+          ) : null}
           <button
             type="button"
             disabled={saving}
@@ -926,6 +938,7 @@ export function PayrollRunEditor({
                   month={payrollMonth}
                   days={calendarDays}
                   dateOfJoining={employee.date_of_joining}
+                  showPayrollMarks
                 />
               )}
             </div>

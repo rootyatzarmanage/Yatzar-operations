@@ -140,6 +140,23 @@ async def save_payroll_run(
     return SuccessResponse(message="Payroll run saved", data=data)
 
 
+@router.delete(
+    "/runs/{run_id}",
+    response_model=SuccessResponse[dict[str, str]],
+)
+async def discard_payroll_draft(
+    run_id: UUID,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await PayrollService(session).discard_draft(
+        run_id,
+        actor_id=current_user.id,
+    )
+    return SuccessResponse(message="Payroll draft discarded", data=data)
+
+
 @router.get(
     "/month",
     response_model=SuccessResponse[list[PayrollEmployeeMonthResponse]],

@@ -165,6 +165,12 @@ export function savePayrollRun(employeeId: string, payload: PayrollRunPayload) {
   );
 }
 
+export function discardPayrollDraft(runId: string) {
+  return request<{ deleted_id: string }>(`/payroll/runs/${runId}`, {
+    method: "DELETE",
+  });
+}
+
 export function bulkUpdatePayrollStatus(
   payrollMonth: string,
   targetStatus: "approved" | "published",

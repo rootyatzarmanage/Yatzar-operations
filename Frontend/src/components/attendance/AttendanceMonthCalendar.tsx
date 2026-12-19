@@ -6,8 +6,29 @@ type AttendanceMonthCalendarProps = {
   month: string; // YYYY-MM
   days: AttendanceDaySummary[];
   dateOfJoining?: string | null;
+  showPayrollMarks?: boolean;
   onRequestDay?: (isoDate: string) => void;
 };
+
+function getDayPayrollBreakdown(
+  day: AttendanceDaySummary,
+  dateOfJoining?: string | null,
+): { beforeJoining: boolean; payable: number; lop: number } {
+  const beforeJoining = Boolean(
+    dateOfJoining && day.attendance_date < dateOfJoining,
+  );
+  if (beforeJoining) {
+    return { beforeJoining: true, payable: 0, lop: 0 };
+  }
+  const lop =
+    (day.morning.status === "absent" ? 0.5 : 0) +
+    (day.afternoon.status === "absent" ? 0.5 : 0);
+  return {
+    beforeJoining: false,
+    payable: Math.max(0, 1 - lop),
+    lop,
+  };
+}
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -78,6 +99,7 @@ export function AttendanceMonthCalendar({
   month,
   days,
   dateOfJoining,
+  showPayrollMarks = false,
   onRequestDay,
 }: AttendanceMonthCalendarProps) {
   const [selectedDate, setSelectedDate] = useState<string | null>(
@@ -127,7 +149,30 @@ export function AttendanceMonthCalendar({
           <i className="inline-block size-2.5 rounded-full bg-gray-300 dark:bg-gray-600" />
           Upcoming / Outside period
         </span>
+        {showPayrollMarks ? (
+          <>
+            <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+              PAY
+            </span>
+            <span>Payable day</span>
+            <span className="inline-flex items-center gap-1 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 dark:bg-red-500/20 dark:text-red-300">
+              LOP
+            </span>
+            <span>Loss of Pay day</span>
+          </>
+        ) : null}
       </div>
+
+      {showPayrollMarks ? (
+        <div className="rounded-xl border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 text-xs text-sky-900 dark:border-sky-800/60 dark:bg-sky-950/30 dark:text-sky-200">
+          <b>Payable vs LOP rule:</b> Within the eligible employment period,{" "}
+          <b>Present</b>, <b>On Duty</b>, <b>Approved Leave</b>,{" "}
+          <b>Holiday</b>, <b>Weekend</b>, and <b>Upcoming</b> slots count as{" "}
+          <b>Payable</b> (0.5d each). <b>Absent</b> slots count as <b>LOP</b>{" "}
+          (0.5d each). Any manual Unpaid Leave / Unpaid Absence adjustments in
+          the form also add to LOP.
+        </div>
+      ) : null}
 
       <div className="overflow-x-auto">
         <div className="min-w-[600px]">
@@ -148,9 +193,8 @@ export function AttendanceMonthCalendar({
             ))}
 
             {days.map((day) => {
-              const beforeJoining = Boolean(
-                dateOfJoining && day.attendance_date < dateOfJoining,
-              );
+              const payrollInfo = getDayPayrollBreakdown(day, dateOfJoining);
+              const beforeJoining = payrollInfo.beforeJoining;
               const isSelected = selectedDay?.attendance_date === day.attendance_date;
               const isSameFull =
                 day.morning.status === day.afternoon.status &&
@@ -191,6 +235,25 @@ export function AttendanceMonthCalendar({
                     </span>
 
                     <div className="flex items-center gap-1">
+                      {showPayrollMarks ? (
+                        payrollInfo.beforeJoining ? (
+                          <span className="rounded bg-gray-100 px-1 py-0.5 text-[9px] font-semibold text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+                            N/A
+                          </span>
+                        ) : payrollInfo.lop === 1 ? (
+                          <span className="rounded bg-red-100 px-1.5 py-0.5 text-[9px] font-bold text-red-700 dark:bg-red-500/20 dark:text-red-300">
+                            LOP 1d
+                          </span>
+                        ) : payrollInfo.lop === 0.5 ? (
+                          <span className="rounded bg-amber-100 px-1 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                            0.5P·0.5L
+                          </span>
+                        ) : (
+                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                            PAY 1d
+                          </span>
+                        )
+                      ) : null}
                       {(day.reg_pending || day.morning.pending || day.afternoon.pending) && (
                         <span
                           title="Waiting for approval"
@@ -278,12 +341,36 @@ export function AttendanceMonthCalendar({
         </div>
       </div>
 
-      {selectedDay ? (
+      {selectedDay ? (() => {
+        const selectedPayroll = getDayPayrollBreakdown(
+          selectedDay,
+          dateOfJoining,
+        );
+        return (
         <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-3.5 text-xs dark:border-gray-800 dark:bg-white/[0.02]">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="font-semibold text-gray-900 dark:text-white">
-              {selectedDay.day_name}, {selectedDay.attendance_date} —{" "}
-              {selectedDay.caption}
+            <div className="flex flex-wrap items-center gap-2 font-semibold text-gray-900 dark:text-white">
+              <span>
+                {selectedDay.day_name}, {selectedDay.attendance_date} —{" "}
+                {selectedDay.caption}
+              </span>
+              {showPayrollMarks ? (
+                selectedPayroll.beforeJoining ? (
+                  <span className="rounded bg-gray-200 px-2 py-0.5 text-[11px] font-semibold text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+                    Outside employment period
+                  </span>
+                ) : (
+                  <span
+                    className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
+                      selectedPayroll.lop > 0
+                        ? "bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300"
+                        : "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"
+                    }`}
+                  >
+                    Payable: {selectedPayroll.payable}d · LOP: {selectedPayroll.lop}d
+                  </span>
+                )
+              ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-2 text-gray-600 dark:text-gray-300">
               {selectedDay.in_display ? (
@@ -328,7 +415,8 @@ export function AttendanceMonthCalendar({
             </div>
           ) : null}
         </div>
-      ) : null}
+        );
+      })() : null}
     </div>
   );
 }

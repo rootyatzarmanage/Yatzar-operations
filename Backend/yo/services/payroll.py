@@ -321,6 +321,32 @@ class PayrollService:
         await self.session.refresh(run)
         return self._run_response(run)
 
+    async def discard_draft(
+        self,
+        run_id: UUID,
+        actor_id: UUID,
+    ) -> dict[str, str]:
+        run = await self.session.scalar(
+            select(PayrollRun).where(
+                PayrollRun.id == run_id,
+                PayrollRun.deleted_at.is_(None),
+            )
+        )
+        if run is None:
+            from yo.core.exceptions import NotFoundException
+
+            raise NotFoundException("PayrollRun", str(run_id))
+        if (run.status or "draft") != "draft":
+            raise HTTPException(
+                status_code=400,
+                detail="Only draft payroll runs can be discarded",
+            )
+        run.deleted_at = datetime.now(timezone.utc)
+        run.deleted_by = actor_id
+        run.updated_by = actor_id
+        await self.session.commit()
+        return {"deleted_id": str(run_id)}
+
     async def bulk_update_status(
         self,
         payload: PayrollBulkStatusRequest,
