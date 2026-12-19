@@ -14,6 +14,7 @@ import yo.models.employee_experience  # noqa
 import yo.models.user  # noqa
 import yo.models.role_activity_visibility  # noqa
 import yo.models.attendance  # noqa
+import yo.models.expense  # noqa
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

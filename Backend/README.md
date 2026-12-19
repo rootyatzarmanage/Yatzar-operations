@@ -148,6 +148,24 @@ All request bodies are validated before service execution. Successful responses 
 
 ## API Endpoints
 
+### Expenses
+
+Employees can submit single or bulk expense requests using their authenticated
+employee profile; the API does not accept an employee ID from the client.
+Super Admins can view all requests, approve or reject pending claims, and record
+reimbursements for approved claims. Reimbursement recording stores a date and
+optional reference; it does not initiate a bank transfer. Receipt images are
+stored under `storage/expense-receipts/` with access restricted to the owner and
+Super Admins.
+
+- `GET /api/v1/expenses` lists the current employee's requests or all requests for Super Admins.
+- `POST /api/v1/expenses` creates 1–20 requests for the authenticated employee.
+- `PATCH /api/v1/expenses/{expense_id}/review` approves or rejects a pending request.
+- `PATCH /api/v1/expenses/{expense_id}/payment` marks an approved request as paid.
+- `POST /api/v1/expenses/{expense_id}/attachments` uploads a receipt image.
+
+Run `alembic upgrade head` before starting the API to create the expense tables.
+
 ### Bulk email tags and recipient switches
 
 `POST /api/v1/email-marketing` and `PUT /api/v1/email-marketing/{campaign_id}`

@@ -32,6 +32,7 @@ import Trash from "./pages/Trash";
 import Attendance from "./pages/Attendance";
 import Payroll from "./pages/Payroll";
 import MyPayrolls from "./pages/MyPayrolls";
+import Expenses from "./pages/Expenses";
 import EmployeeAttendanceView from "./components/attendance/EmployeeAttendanceView";
 import { hasPermission, useAuth } from "./context/AuthContext";
 import { useWorkspace } from "./context/WorkspaceContext";
@@ -144,6 +145,15 @@ function MyPayrollsRoute() {
   return <MyPayrolls />;
 }
 
+function ExpensesRoute() {
+  const { user } = useAuth();
+  return user?.role === "Super Admin" || user?.role === "Employee" ? (
+    <Expenses />
+  ) : (
+    <Navigate to="/" replace />
+  );
+}
+
 function MenuPermissionRoute({ menu, children, requireWorkspace = false }: { menu: string; children: ReactNode; requireWorkspace?: boolean }) {
   const { user } = useAuth();
   const { currentWorkspace } = useWorkspace();
@@ -210,6 +220,7 @@ export default function App() {
             <Route path="/payroll" element={<PayrollRoute />} />
             <Route path="/payments" element={<PayrollRoute screen="payments" />} />
             <Route path="/my-payrolls" element={<MyPayrollsRoute />} />
+            <Route path="/expenses" element={<ExpensesRoute />} />
             <Route path="/announcements" element={<PermissionRoute menu="Teams" role="Super Admin"><Announcements /></PermissionRoute>} />
             <Route path="/activity-logs" element={<PermissionRoute menu="Activity Logs"><ActivityLogs /></PermissionRoute>} />
             <Route path="/notifications" element={<Notifications />} />

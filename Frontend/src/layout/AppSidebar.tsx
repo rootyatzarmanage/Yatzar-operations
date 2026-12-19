@@ -11,7 +11,7 @@ import {
   UsersIcon,
   WorkspaceIcon,
 } from "../icons";
-import { CalendarDays, Volume1, Calendar1, Tag, Bell, Activity, ChartNoAxesColumn, Clock, WalletCards, Landmark } from 'lucide-react'
+import { CalendarDays, Volume1, Calendar1, Tag, Bell, Activity, ChartNoAxesColumn, Clock, WalletCards, Landmark, Receipt } from 'lucide-react'
 import { ChevronLeft, MessageSquare, User, UsersRound, UserRoundPlus, UserRoundCheck, Trash2, ClipboardList, CalendarClock, Phone, Megaphone, Mail, Image, } from "lucide-react"
 import { Package, Settings2 } from "lucide-react"
 import { cn } from "../utils";
@@ -135,6 +135,11 @@ const paymentsNavItems: NavItem[] = [
     name: "Payments",
     path: "/payments",
   },
+  {
+    icon: <Receipt size={24} />,
+    name: "Expenses",
+    path: "/expenses",
+  },
 ];
 
 const employeePaymentsNavItems: NavItem[] = [
@@ -142,6 +147,11 @@ const employeePaymentsNavItems: NavItem[] = [
     icon: <WalletCards size={24} />,
     name: "My Payrolls",
     path: "/my-payrolls",
+  },
+  {
+    icon: <Receipt size={24} />,
+    name: "My Expenses",
+    path: "/expenses",
   },
 ];
 
