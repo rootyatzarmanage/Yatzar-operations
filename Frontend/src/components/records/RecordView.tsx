@@ -1,3 +1,4 @@
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Eye, FileText, Mail as MailIcon, X } from "lucide-react";
@@ -191,6 +192,7 @@ export default function RecordView({
   const [emailTab, setEmailTab] = useState<"Mails" | "Drafts" | "Scheduled">("Mails");
   const [mailFlow, setMailFlow] = useState<InventoryMailFlow>();
   const [mailNotice, setMailNotice] = useState("");
+  useAutoDismissMessage(mailNotice, setMailNotice);
   const [pendingMailIds, setPendingMailIds] = useState<string[]>([]);
   const [recordMail, setRecordMail] = useState<{ record: string; mails: Mail[]; documents: IssuedDocument[] }>();
   const [openMailId, setOpenMailId] = useState<string>();

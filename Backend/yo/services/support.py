@@ -45,6 +45,7 @@ class SupportService:
         option = DropdownOption(
             kind=kind,
             value=value,
+            description=request.description,
         )
 
         return await self.repository.create_option(
@@ -89,6 +90,8 @@ class SupportService:
             )
 
         option.value = value
+        if request.description is not None:
+            option.description = request.description
 
         return await self.repository.update_option(
             option

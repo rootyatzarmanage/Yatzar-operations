@@ -1,4 +1,4 @@
-import type { Company, Product, Profile, Rate, Template } from "@/api/inventory";
+import type { ColumnGroup, Company, Product, Profile, Rate, Template } from "@/api/inventory";
 
 type Client = Record<string, unknown> & {
   products: Product[];
@@ -24,7 +24,7 @@ export function documentFieldKeys(template: Pick<Template, "kind" | "body"> & Pa
 export function calc(client: Client, rate: Rate, company: Company): {
   n: number;
   skus: number;
-  items: { tier: string; name: string; skus: number; formats: number; line: number }[];
+  items: { id: string; tier: string; name: string; skus: number; formats: number; line: number }[];
   creation: number;
   onboarding: number;
   hosting: number;
@@ -41,11 +41,11 @@ export function calc(client: Client, rate: Rate, company: Company): {
   suggested: string;
 };
 export function renderDoc(client: Client, template: Template, meta: { draft?: boolean; pending?: boolean },
-  rate: Rate, company: Company, options?: { strip?: boolean }): {
+  rate: Rate, company: Company, options?: { strip?: boolean; label?: (group: ColumnGroup, key: string, fallback: string) => string }): {
   html: string;
   missing: string[];
   values: Record<string, unknown>;
   invoice?: { milestone: string; total: number; fmt: (amount: number) => string };
 };
-export function pageHTML(body: string, company: Company): string;
+export function pageHTML(body: string, company: Company, label?: (group: ColumnGroup, key: string, fallback: string) => string): string;
 export function inr(value: number): string;

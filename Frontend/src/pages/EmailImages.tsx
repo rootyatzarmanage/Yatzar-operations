@@ -15,6 +15,7 @@ export default function EmailImages() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useAutoDismissMessage(error, setError, 6000);
   const [notice, setNotice] = useState("");
   useAutoDismissMessage(notice, setNotice);
   const [deleteCandidate, setDeleteCandidate] = useState<EmailImage | null>(null);

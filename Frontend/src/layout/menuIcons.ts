@@ -1,0 +1,26 @@
+import {
+  Activity, Boxes, CalendarClock, CalendarDays, ChartNoAxesColumn, ClipboardList,
+  FileCode2, Mail, Megaphone, Package, Phone, Tag, UserRoundCheck, UserRoundPlus, UsersRound,
+} from "lucide-react";
+import { ShieldIcon, UsersIcon, WorkspaceIcon } from "@/icons";
+
+export const menuIcons = {
+  Teams: UsersIcon,
+  "App Permission": ShieldIcon,
+  Workspace: WorkspaceIcon,
+  "Activity Logs": Activity,
+  Analytics: ChartNoAxesColumn,
+  Contacts: UsersRound,
+  Leads: UserRoundPlus,
+  Customers: UserRoundCheck,
+  Tasks: ClipboardList,
+  Meetings: CalendarClock,
+  Calls: Phone,
+  Inventory: Package,
+  Templates: FileCode2,
+  Products: Boxes,
+  Campaigns: Megaphone,
+  "Email Marketing": Mail,
+  "Event Webinar": CalendarDays,
+  Tags: Tag,
+};

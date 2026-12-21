@@ -14,10 +14,12 @@ class InventoryColumn(BaseModel):
     key: str = Field(pattern=r"^[a-zA-Z][a-zA-Z0-9_-]{0,55}$")
     label: str = Field(min_length=1, max_length=80)
     type: Literal["text", "number", "percent", "yesno", "date", "status"]
+    showInPricing: bool = True
 
 
 class InventoryColumnsInput(BaseModel):
     columns: list[InventoryColumn] = Field(max_length=40)
+    title: str | None = Field(default=None, min_length=1, max_length=80)
 
 
 class ProductInput(BaseModel):
@@ -50,6 +52,7 @@ class TemplateInput(BaseModel):
 
 
 class HostingPlan(BaseModel):
+    enabled: bool = True
     name: str = Field(min_length=1, max_length=100)
     max: int = Field(ge=1)
     onb: float = Field(ge=0, allow_inf_nan=False)
@@ -59,6 +62,7 @@ class HostingPlan(BaseModel):
 
 
 class OptionalItem(BaseModel):
+    enabled: bool = True
     k: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,40}$")
     name: str = Field(min_length=1, max_length=100)
     rate: float = Field(ge=0, allow_inf_nan=False)
@@ -67,6 +71,8 @@ class OptionalItem(BaseModel):
 
 
 class RateInput(BaseModel):
+    enabled: bool = True
+    groupsEnabled: dict[Literal["plans", "years", "vol", "optional"], bool] = Field(default_factory=dict)
     version: str = Field(min_length=1, max_length=40)
     date: str = Field(max_length=20)
     tiers: dict[Literal["Simple", "Standard", "Complex"], float] = Field(min_length=3, max_length=3)
@@ -94,8 +100,8 @@ SettingValue = Annotated[str, StringConstraints(max_length=1000)] | bool
 
 
 class InventorySettingsInput(BaseModel):
-    company: dict[str, SettingValue] = Field(max_length=45)
-    rate: RateInput
+    company: dict[str, SettingValue] | None = Field(default=None, max_length=45)
+    rate: RateInput | None = None
 
 
 class PricingOptions(BaseModel):

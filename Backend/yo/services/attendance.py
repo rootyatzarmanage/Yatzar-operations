@@ -36,7 +36,6 @@ from yo.schemas.requests.attendance import (
     EmployeeCheckInRequest,
     EmployeeCheckInVerifyRequest,
     EmployeeCheckOutRequest,
-    EmployeeTestPunchRequest,
     MonthlyLeavePolicyRequest,
     OfficeShiftPolicyUpdateRequest,
     YearlyLeavePolicyRequest,
@@ -50,6 +49,7 @@ from yo.schemas.responses.attendance import (
     AttendanceHolidayResponse,
     AttendanceLiveCheckinResponse,
     AttendanceLocationResponse,
+    AttendanceMonthlySummaryResponse,
     AttendanceRequestItemResponse,
     AttendanceShiftScaleResponse,
     AttendanceSlotResponse,
@@ -1601,144 +1601,6 @@ class AttendanceService:
 
         return await self.get_weekly_summary(employee, today)
 
-    async def test_punch(
-        self,
-        employee: Employee,
-        payload: EmployeeTestPunchRequest,
-        actor_id: UUID,
-    ) -> AttendanceWeeklySummaryResponse:
-        if not settings.DEBUG:
-            raise AppException("Testing punch overrides are disabled in production.", 403)
-        now = self.now_local()
-        today = now.date()
-        now_min = now.hour * 60 + now.minute
-        target_date = payload.attendance_date or today
-
-        existing_record = await self.session.scalar(
-            select(AttendanceRecord)
-            .where(
-                AttendanceRecord.employee_id == employee.id,
-                AttendanceRecord.attendance_date == target_date,
-                AttendanceRecord.deleted_at.is_(None),
-            )
-            .with_for_update()
-        )
-        effective_loc_id = payload.location_id or (existing_record.location_id if existing_record else None)
-        shift = await self._resolve_shift_for_location(effective_loc_id, employee)
-
-        # Clear any prior flag requests for this date so test state stays clean
-        prior_flags = list(
-            await self.session.scalars(
-                select(AttendanceRequest).where(
-                    AttendanceRequest.employee_id == employee.id,
-                    AttendanceRequest.request_date == target_date,
-                    AttendanceRequest.request_type == "flag",
-                    AttendanceRequest.deleted_at.is_(None),
-                )
-            )
-        )
-        for fl in prior_flags:
-            await self.session.delete(fl)
-
-        if payload.reset:
-            if existing_record is not None:
-                prior_regs = list(
-                    await self.session.scalars(
-                        select(AttendanceRequest).where(
-                            AttendanceRequest.employee_id == employee.id,
-                            AttendanceRequest.request_date == target_date,
-                            AttendanceRequest.request_type == "reg",
-                            AttendanceRequest.deleted_at.is_(None),
-                        )
-                    )
-                )
-                for rg in prior_regs:
-                    await self.session.delete(rg)
-                await self.session.delete(existing_record)
-            await self.session.flush()
-            return await self.get_weekly_summary(employee, target_date)
-
-        in_m = parse_hhmm(payload.check_in_time or "09:00")
-        out_m = parse_hhmm(payload.check_out_time) if payload.check_out_time else None
-
-        loc_name = shift.office_name
-        loc_id = payload.location_id
-        if loc_id is not None:
-            loc = await self._get_active_location(loc_id)
-            loc_name = loc.name
-
-        record = existing_record or await self._get_or_create_record(employee.id, target_date, actor_id, for_update=True)
-        morning_protected = record.morning_status in {"duty", "leave"} and not record.morning_pending
-        afternoon_protected = record.afternoon_status in {"duty", "leave"} and not record.afternoon_pending
-        detected_flags = self.detect_punch_flags(
-            in_minutes=in_m,
-            out_minutes=out_m,
-            shift=shift,
-            morning_protected=morning_protected,
-            afternoon_protected=afternoon_protected,
-        )
-        is_flagged = bool(detected_flags)
-        flag_reason = " · ".join(reason for _, _, reason in detected_flags) if detected_flags else None
-
-        record.location_id = loc_id
-        record.location_name = loc_name
-        record.check_in_at = self.local_date_minutes_to_utc(target_date, in_m)
-        record.check_out_at = self.local_date_minutes_to_utc(target_date, out_m) if out_m is not None else None
-        record.worked_minutes = (out_m - in_m) if out_m is not None else 0
-        record.is_flagged = is_flagged
-        record.flag_reason = flag_reason
-        record.updated_by = actor_id
-
-        morning_flags = ["pending" for s, _, _ in detected_flags if s in {"morning", "full"}]
-        afternoon_flags = ["pending" for s, _, _ in detected_flags if s in {"afternoon", "full"}]
-
-        if out_m is not None:
-            m_st, a_st = self.evaluate_slots_with_flags(
-                in_minutes=in_m,
-                out_minutes=out_m,
-                worked_minutes=record.worked_minutes,
-                shift=shift,
-                current_morning=(record.morning_status, record.morning_label, record.morning_pending),
-                current_afternoon=(record.afternoon_status, record.afternoon_label, record.afternoon_pending),
-                morning_flags=morning_flags,
-                afternoon_flags=afternoon_flags,
-                pre_cutoff=target_date == today and now_min < shift.auto_absent_minutes,
-                is_past_day=target_date < today,
-                legacy_is_flagged=is_flagged,
-            )
-            record.morning_status, record.morning_label, record.morning_pending = m_st
-            record.afternoon_status, record.afternoon_label, record.afternoon_pending = a_st
-        else:
-            if record.morning_status in {"present", "absent"}:
-                record.morning_status, record.morning_pending = "none", False
-            if record.afternoon_status in {"present", "absent"}:
-                record.afternoon_status, record.afternoon_pending = "none", False
-
-        await self.session.flush()
-
-        for slot, detail_label, reason in detected_flags:
-            self.session.add(
-                AttendanceRequest(
-                    employee_id=employee.id,
-                    request_type="flag",
-                    request_date=target_date,
-                    slot=slot,
-                    leave_key=None,
-                    location_id=loc_id,
-                    detail_label=detail_label,
-                    reason=f"Test punch {detail_label.lower()}",
-                    detail_summary=reason,
-                    attendance_record_id=record.id,
-                    status="pending",
-                    created_by=actor_id,
-                    updated_by=actor_id,
-                )
-            )
-        if detected_flags:
-            await self.session.flush()
-
-        return await self.get_weekly_summary(employee, target_date)
-
     async def get_employee_leave_usage(
         self,
         employee_id: UUID,
@@ -2278,13 +2140,64 @@ class AttendanceService:
     ) -> AttendanceWeeklySummaryResponse:
         now = self.now_local()
         today = now.date()
+        week_start = self._sunday_of_week(week_date or today)
+        week_end = week_start + timedelta(days=6)
+        payload = await self._build_period_summary(
+            employee=employee,
+            start_date=week_start,
+            end_date=week_end,
+            test_now_minutes=test_now_minutes,
+        )
+        return AttendanceWeeklySummaryResponse(
+            **payload,
+            week_start=week_start,
+            week_end=week_end,
+        )
+
+    async def get_monthly_summary(
+        self,
+        employee: Employee,
+        year: int | None = None,
+        month: int | None = None,
+        test_now_minutes: int | None = None,
+    ) -> AttendanceMonthlySummaryResponse:
+        now = self.now_local()
+        today = now.date()
+        target_year = year or today.year
+        target_month = month or today.month
+        days_in_month = (
+            date(target_year + (target_month == 12), 1 if target_month == 12 else target_month + 1, 1)
+            - timedelta(days=1)
+        ).day
+        month_start = date(target_year, target_month, 1)
+        month_end = date(target_year, target_month, days_in_month)
+        payload = await self._build_period_summary(
+            employee=employee,
+            start_date=month_start,
+            end_date=month_end,
+            test_now_minutes=test_now_minutes,
+        )
+        return AttendanceMonthlySummaryResponse(
+            **payload,
+            month=f"{target_year:04d}-{target_month:02d}",
+            month_start=month_start,
+            month_end=month_end,
+        )
+
+    async def _build_period_summary(
+        self,
+        employee: Employee,
+        start_date: date,
+        end_date: date,
+        test_now_minutes: int | None = None,
+    ) -> dict:
+        now = self.now_local()
+        today = now.date()
         now_min = (
             test_now_minutes
             if (test_now_minutes is not None and settings.DEBUG)
             else (now.hour * 60 + now.minute)
         )
-        week_start = self._sunday_of_week(week_date or today)
-        week_end = week_start + timedelta(days=6)
         default_shift = await self._resolve_employee_shift(employee)
 
         office_locations = list(
@@ -2312,8 +2225,8 @@ class AttendanceService:
         holidays = list(
             await self.session.scalars(
                 select(AttendanceHoliday).where(
-                    AttendanceHoliday.holiday_date >= week_start,
-                    AttendanceHoliday.holiday_date <= week_end,
+                    AttendanceHoliday.holiday_date >= start_date,
+                    AttendanceHoliday.holiday_date <= end_date,
                     AttendanceHoliday.deleted_at.is_(None),
                 )
             )
@@ -2324,8 +2237,8 @@ class AttendanceService:
             await self.session.scalars(
                 select(AttendanceRecord).where(
                     AttendanceRecord.employee_id == employee.id,
-                    AttendanceRecord.attendance_date >= week_start,
-                    AttendanceRecord.attendance_date <= week_end,
+                    AttendanceRecord.attendance_date >= start_date,
+                    AttendanceRecord.attendance_date <= end_date,
                     AttendanceRecord.deleted_at.is_(None),
                 )
             )
@@ -2344,8 +2257,8 @@ class AttendanceService:
                     AttendanceRequest.employee_id == employee.id,
                     AttendanceRequest.request_type.in_(["duty", "leave"]),
                     AttendanceRequest.status == "pending",
-                    AttendanceRequest.request_date >= week_start,
-                    AttendanceRequest.request_date <= week_end,
+                    AttendanceRequest.request_date >= start_date,
+                    AttendanceRequest.request_date <= end_date,
                     AttendanceRequest.deleted_at.is_(None),
                 )
             )
@@ -2398,8 +2311,9 @@ class AttendanceService:
         total_worked = total_duty_credit = total_expected = 0
         dow_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
-        for offset in range(7):
-            d = week_start + timedelta(days=offset)
+        total_days = (end_date - start_date).days + 1
+        for offset in range(total_days):
+            d = start_date + timedelta(days=offset)
             is_today = d == today
             is_weekend = d.weekday() == 6
             holiday_name = holiday_map.get(d)
@@ -2671,20 +2585,18 @@ class AttendanceService:
             deviation_minutes=(total_worked + total_duty_credit) - total_expected,
         )
 
-        return AttendanceWeeklySummaryResponse(
-            employee_id=employee.id,
-            employee_name=employee.employee_name or employee.display_name or employee.employee_code,
-            employee_code=employee.employee_code,
-            work_location=employee.work_location,
-            date_of_joining=employee.date_of_joining,
-            today=today,
-            now_minutes=now_min,
-            week_start=week_start,
-            week_end=week_end,
-            shift=shift,
-            live_checkin=live_checkin,
-            alert=alert,
-            days=days,
-            totals=totals,
-            pending_approvals_count=pending_approvals_count,
-        )
+        return {
+            "employee_id": employee.id,
+            "employee_name": employee.employee_name or employee.display_name or employee.employee_code,
+            "employee_code": employee.employee_code,
+            "work_location": employee.work_location,
+            "date_of_joining": employee.date_of_joining,
+            "today": today,
+            "now_minutes": now_min,
+            "shift": shift,
+            "live_checkin": live_checkin,
+            "alert": alert,
+            "days": days,
+            "totals": totals,
+            "pending_approvals_count": pending_approvals_count,
+        }

@@ -612,8 +612,15 @@ button.bg-blue-light-500 {
   }
 }
 
+.app-sidebar .sidebar-scroll {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 .app-sidebar .sidebar-scroll::-webkit-scrollbar {
-  width: 8px;
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .dark .custom-scrollbar::-webkit-scrollbar-thumb {
@@ -654,3 +661,76 @@ button.bg-blue-light-500 {
 .email-editor hr, .email-content hr { margin: 1rem 0; border-top: 1px solid #d0d5dd; }
 .email-editor p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: #98a2b3; float: left; height: 0; pointer-events: none; }
 .swal2-container { z-index: 100000 !important; }
+
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
+  html,
+  body,
+  .dark body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    color-scheme: light !important;
+    margin: 0 !important;
+  }
+
+  .no-print,
+  .app-sidebar,
+  header,
+  .utility-dock {
+    display: none !important;
+  }
+
+  .app-shell-content {
+    margin-inline-start: 0 !important;
+  }
+
+  .app-shell-main {
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .payslip-print-sheet,
+  .payslip-print-sheet * {
+    color-scheme: light !important;
+    color: #111827 !important;
+    border-color: #dddddd !important;
+  }
+
+  .payslip-print-sheet {
+    border: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+  }
+
+  .payslip-print-sheet .payslip-meta-card {
+    background: #ffffff !important;
+  }
+
+  .payslip-print-sheet .payslip-stats-box {
+    background: #f0f9ff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .payslip-print-sheet .payslip-muted {
+    color: #444444 !important;
+  }
+
+  .payslip-print-sheet thead tr,
+  .payslip-print-sheet .payslip-total-row {
+    background: #f9fafb !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .payslip-print-sheet tr,
+  .payslip-print-sheet .payslip-print-avoid-break {
+    break-inside: avoid;
+  }
+}

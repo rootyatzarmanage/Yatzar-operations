@@ -12,6 +12,7 @@ class DropdownOptionResponse(BaseModel):
 
     id: UUID
     value: str
+    description: str | None = None
 
     @field_validator("value")
     @classmethod

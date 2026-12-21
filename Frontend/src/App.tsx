@@ -31,6 +31,8 @@ import Analytics from "./pages/Analytics";
 import Trash from "./pages/Trash";
 import Attendance from "./pages/Attendance";
 import Payroll from "./pages/Payroll";
+import MyPayrolls from "./pages/MyPayrolls";
+import Expenses from "./pages/Expenses";
 import EmployeeAttendanceView from "./components/attendance/EmployeeAttendanceView";
 import { hasPermission, useAuth } from "./context/AuthContext";
 import { useWorkspace } from "./context/WorkspaceContext";
@@ -130,7 +132,23 @@ function AttendanceRoute() {
 function PayrollRoute({ screen }: { screen?: "payroll" | "payments" }) {
   const { user } = useAuth();
   return user?.role === "Super Admin" ? (
-    <Payroll screen={screen} />
+    <Payroll key={screen ?? "payroll"} screen={screen} />
+  ) : (
+    <Navigate to="/" replace />
+  );
+}
+
+function MyPayrollsRoute() {
+  const { user } = useAuth();
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.role === "Super Admin") return <Navigate to="/payroll" replace />;
+  return <MyPayrolls />;
+}
+
+function ExpensesRoute() {
+  const { user } = useAuth();
+  return user?.role === "Super Admin" || user?.role === "Employee" ? (
+    <Expenses />
   ) : (
     <Navigate to="/" replace />
   );
@@ -201,6 +219,8 @@ export default function App() {
             <Route path="/attendance" element={<AttendanceRoute />} />
             <Route path="/payroll" element={<PayrollRoute />} />
             <Route path="/payments" element={<PayrollRoute screen="payments" />} />
+            <Route path="/my-payrolls" element={<MyPayrollsRoute />} />
+            <Route path="/expenses" element={<ExpensesRoute />} />
             <Route path="/announcements" element={<PermissionRoute menu="Teams" role="Super Admin"><Announcements /></PermissionRoute>} />
             <Route path="/activity-logs" element={<PermissionRoute menu="Activity Logs"><ActivityLogs /></PermissionRoute>} />
             <Route path="/notifications" element={<Notifications />} />

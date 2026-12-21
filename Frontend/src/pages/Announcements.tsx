@@ -1,3 +1,4 @@
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { useEffect, useState, type FormEvent } from "react";
 import { Megaphone, Send } from "lucide-react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
@@ -17,6 +18,8 @@ export default function Announcements() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAutoDismissMessage(notice, setNotice);
+  useAutoDismissMessage(error, setError, 6000);
 
   const refresh = () => Promise.all([listAnnouncementRecipients(), listSentAnnouncements()])
     .then(([people, items]) => { setRecipients(people); setAnnouncements(items); })

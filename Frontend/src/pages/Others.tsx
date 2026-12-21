@@ -1,3 +1,4 @@
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import {
@@ -9,7 +10,14 @@ import {
   type DropdownOption,
 } from "@/api/options";
 import { EditIcon, TrashIcon } from "@/icons";
-import { Building2, UserRoundCog, Wrench } from "lucide-react";
+import { Building2, Plus, Trash2, UserRoundCog, Wallet, Wrench } from "lucide-react";
+import type { PayrollLineItem } from "@/api/payroll";
+import {
+  formatMoney,
+  parseSalaryTemplateItems,
+  round2,
+  validatePayrollLines,
+} from "@/components/payroll/payrollMath";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { hasPermission, useAuth } from "@/context/AuthContext";
@@ -26,12 +34,19 @@ export default function Others() {
     [],
   );
   const [skills, setSkills] = useState<DropdownOption[]>([]);
+  const [salaryTemplates, setSalaryTemplates] = useState<DropdownOption[]>([]);
   const [activeType, setActiveType] = useState<
-    "departments" | "reportingManagers" | "skills"
+    "departments" | "reportingManagers" | "skills" | "salaryTemplates"
   >("departments");
   const [value, setValue] = useState("");
+  const [templateItems, setTemplateItems] = useState<PayrollLineItem[]>([
+    { name: "Basic", amount: 0 },
+    { name: "House rent allowance (HRA)", amount: 0 },
+    { name: "Other allowance", amount: 0 },
+  ]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [apiError, setApiError] = useState("");
+  useAutoDismissMessage(apiError, setApiError, 6000);
   const [deleteReport, setDeleteReport] = useState<Awaited<ReturnType<typeof getOptionUsage>> | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [page, setPage] = useState(1);
@@ -39,14 +54,17 @@ export default function Others() {
 
   const refreshOptions = async () => {
     try {
-      const [departmentOptions, managerOptions, skillOptions] = await Promise.all([
-        listOptions("department"),
-        listOptions("reporting_manager"),
-        listOptions("skill"),
-      ]);
+      const [departmentOptions, managerOptions, skillOptions, templateOptions] =
+        await Promise.all([
+          listOptions("department"),
+          listOptions("reporting_manager"),
+          listOptions("skill"),
+          listOptions("salary_template"),
+        ]);
       setDepartments(departmentOptions);
       setReportingManagers(managerOptions);
       setSkills(skillOptions);
+      setSalaryTemplates(templateOptions);
       setApiError("");
     } catch (error) {
       setApiError(
@@ -63,18 +81,38 @@ export default function Others() {
     const params = new URLSearchParams(location.search);
     const optionId = params.get("option_id");
     if (params.get("option_action") !== "edit" || !optionId) return;
-    const option = [...departments, ...reportingManagers, ...skills].find((item) => item.id === optionId);
+    const option = [
+      ...departments,
+      ...reportingManagers,
+      ...skills,
+      ...salaryTemplates,
+    ].find((item) => item.id === optionId);
     if (!option) return;
+    const isTpl = salaryTemplates.some((item) => item.id === optionId);
     setActiveType(
       departments.some((item) => item.id === optionId)
         ? "departments"
         : skills.some((item) => item.id === optionId)
           ? "skills"
-          : "reportingManagers",
+          : isTpl
+            ? "salaryTemplates"
+            : "reportingManagers",
     );
     setValue(option.value);
+    if (isTpl) {
+      const parsed = parseSalaryTemplateItems(option.description);
+      setTemplateItems(
+        parsed.length > 0
+          ? parsed
+          : [
+              { name: "Basic", amount: 0 },
+              { name: "House rent allowance (HRA)", amount: 0 },
+              { name: "Other allowance", amount: 0 },
+            ],
+      );
+    }
     setEditingId(option.id);
-  }, [departments, reportingManagers, skills, location.search]);
+  }, [departments, reportingManagers, skills, salaryTemplates, location.search]);
 
   const clearActionUrl = () => {
     const params = new URLSearchParams(location.search);
@@ -83,18 +121,28 @@ export default function Others() {
     navigate({ pathname: location.pathname, search: params.toString() ? `?${params}` : "" }, { replace: true });
   };
 
+  const defaultTemplateRows = (): PayrollLineItem[] => [
+    { name: "Basic", amount: 0 },
+    { name: "House rent allowance (HRA)", amount: 0 },
+    { name: "Other allowance", amount: 0 },
+  ];
+
   const typeLabel =
     activeType === "departments"
       ? "department"
       : activeType === "skills"
         ? "skill"
-        : "reporting manager";
+        : activeType === "salaryTemplates"
+          ? "salary template"
+          : "reporting manager";
   const values =
     activeType === "departments"
       ? departments
       : activeType === "skills"
         ? skills
-        : reportingManagers;
+        : activeType === "salaryTemplates"
+          ? salaryTemplates
+          : reportingManagers;
   const canDeleteActiveType = activeType === "skills" ? canUpdate && isAdmin : canUpdate;
   const totalPages = Math.max(1, Math.ceil(values.length / entriesPerPage));
   const currentPage = Math.min(page, totalPages);
@@ -105,8 +153,26 @@ export default function Others() {
     const trimmed = value.trim();
     if (!trimmed) return;
     try {
-      if (editingId) await updateOption(editingId, trimmed);
-      else
+      if (activeType === "salaryTemplates") {
+        const lineErr = validatePayrollLines(templateItems, true);
+        if (lineErr) {
+          setApiError(lineErr);
+          return;
+        }
+        const cleaned = templateItems.map((row) => ({
+          name: row.name.trim().replace(/\s+/g, " "),
+          amount: round2(row.amount),
+        }));
+        const descriptionJson = JSON.stringify(cleaned);
+        if (editingId) {
+          await updateOption(editingId, trimmed, descriptionJson);
+        } else {
+          await createOption("salary_template", trimmed, descriptionJson);
+        }
+        setTemplateItems(defaultTemplateRows());
+      } else if (editingId) {
+        await updateOption(editingId, trimmed);
+      } else {
         await createOption(
           activeType === "departments"
             ? "department"
@@ -115,6 +181,7 @@ export default function Others() {
               : "reporting_manager",
           trimmed,
         );
+      }
       await refreshOptions();
       setValue("");
       setEditingId(null);
@@ -162,8 +229,8 @@ export default function Others() {
             Manage the values available in the team form.
           </p>
         </div>
-        <div className="flex gap-6 border-b border-gray-200 px-5 dark:border-gray-800" role="tablist" aria-label="Dropdown value type">
-          {(["departments", "reportingManagers", "skills"] as const).map((type) => (
+        <div className="flex flex-wrap gap-6 border-b border-gray-200 px-5 dark:border-gray-800" role="tablist" aria-label="Dropdown value type">
+          {(["departments", "reportingManagers", "skills", "salaryTemplates"] as const).map((type) => (
             <button
               key={type}
               type="button"
@@ -172,6 +239,7 @@ export default function Others() {
               onClick={() => {
                 setActiveType(type);
                 setValue("");
+                setTemplateItems(defaultTemplateRows());
                 setEditingId(null);
                 setPage(1);
                 clearActionUrl();
@@ -182,6 +250,8 @@ export default function Others() {
                 <Building2 size={16} aria-hidden="true" />
               ) : type === "skills" ? (
                 <Wrench size={16} aria-hidden="true" />
+              ) : type === "salaryTemplates" ? (
+                <Wallet size={16} aria-hidden="true" />
               ) : (
                 <UserRoundCog size={16} aria-hidden="true" />
               )}
@@ -189,33 +259,155 @@ export default function Others() {
                 ? "Department"
                 : type === "skills"
                   ? "Skills"
-                  : "Reporting Manager"}
+                  : type === "salaryTemplates"
+                    ? "Salary Templates"
+                    : "Reporting Manager"}
               <span className="app-tab-count">
                 {type === "departments"
                   ? departments.length
                   : type === "skills"
                     ? skills.length
-                    : reportingManagers.length}
+                    : type === "salaryTemplates"
+                      ? salaryTemplates.length
+                      : reportingManagers.length}
               </span>
             </button>
           ))}
         </div>
         <div className="p-5">
-          {canUpdate && <div className="flex flex-col gap-3 sm:flex-row">
-            <input
-              value={value}
-              onChange={(event) => setValue(event.target.value)}
-              className="h-14 min-w-0 flex-1 rounded-lg border border-gray-200 bg-transparent px-3 text-base text-gray-800 shadow-theme-xs sm:h-11 sm:text-sm dark:border-gray-800 dark:text-white/90"
-              placeholder={`Enter ${typeLabel}`}
-            />
-            <button
-              type="button"
-              onClick={saveValue}
-              className="h-11 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600"
-            >
-              {editingId === null ? "Add" : "Update"}
-            </button>
-          </div>}
+          {canUpdate && activeType === "salaryTemplates" ? (
+            <div className="space-y-4 rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <input
+                  value={value}
+                  onChange={(event) => setValue(event.target.value)}
+                  className="h-11 min-w-0 flex-1 rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 shadow-theme-xs dark:border-gray-800 dark:text-white/90"
+                  placeholder="Enter template name (e.g. Engineering)"
+                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTemplateItems((prev) => [...prev, { name: "", amount: 0 }])
+                    }
+                    className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-[#00a6f4] px-3 text-xs font-medium text-[#0877ad] hover:bg-[#eff9ff] dark:border-[#00a6f4]/50 dark:text-[#66ceff] dark:hover:bg-[#00a6f4]/10"
+                  >
+                    <Plus className="size-3.5" /> Add earning
+                  </button>
+                  {editingId !== null ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingId(null);
+                        setValue("");
+                        setTemplateItems(defaultTemplateRows());
+                        clearActionUrl();
+                      }}
+                      className="h-11 rounded-lg border border-gray-200 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+                    >
+                      Cancel
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => void saveValue()}
+                    className="h-11 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600"
+                  >
+                    {editingId === null ? "Add template" : "Update template"}
+                  </button>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 text-xs text-gray-500 dark:bg-gray-800/60 dark:text-gray-400">
+                    <tr>
+                      <th className="px-3 py-2 text-left font-medium">Earning name</th>
+                      <th className="w-44 px-3 py-2 text-right font-medium">Amount (₹)</th>
+                      <th className="w-12 px-2 py-2" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                    {templateItems.map((row, idx) => (
+                      <tr key={idx}>
+                        <td className="px-3 py-2">
+                          <input
+                            type="text"
+                            value={row.name}
+                            maxLength={64}
+                            placeholder="Component name"
+                            onChange={(e) =>
+                              setTemplateItems((prev) =>
+                                prev.map((it, i) =>
+                                  i === idx ? { ...it, name: e.target.value } : it,
+                                ),
+                              )
+                            }
+                            className="h-9 w-full rounded-md border border-gray-200 bg-transparent px-2.5 text-sm dark:border-gray-700 dark:text-white"
+                          />
+                        </td>
+                        <td className="px-3 py-2">
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            value={row.amount}
+                            onChange={(e) =>
+                              setTemplateItems((prev) =>
+                                prev.map((it, i) =>
+                                  i === idx
+                                    ? { ...it, amount: Math.max(0, Number(e.target.value) || 0) }
+                                    : it,
+                                ),
+                              )
+                            }
+                            className="h-9 w-full rounded-md border border-gray-200 bg-transparent px-2.5 text-right text-sm tabular-nums dark:border-gray-700 dark:text-white"
+                          />
+                        </td>
+                        <td className="px-2 py-2 text-center">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTemplateItems((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            aria-label="Remove earning"
+                            className="rounded p-1 text-gray-400 hover:text-red-600"
+                          >
+                            <Trash2 className="size-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    <tr className="bg-gray-50/80 font-semibold dark:bg-gray-800/40">
+                      <td className="px-3 py-2.5">Monthly gross</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">
+                        {formatMoney(
+                          templateItems.reduce((sum, r) => sum + (Number(r.amount) || 0), 0),
+                        )}
+                      </td>
+                      <td />
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : canUpdate ? (
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <input
+                value={value}
+                onChange={(event) => setValue(event.target.value)}
+                className="h-14 min-w-0 flex-1 rounded-lg border border-gray-200 bg-transparent px-3 text-base text-gray-800 shadow-theme-xs sm:h-11 sm:text-sm dark:border-gray-800 dark:text-white/90"
+                placeholder={`Enter ${typeLabel}`}
+              />
+              <button
+                type="button"
+                onClick={saveValue}
+                className="h-11 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600"
+              >
+                {editingId === null ? "Add" : "Update"}
+              </button>
+            </div>
+          ) : null}
           <div className="mt-5 overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800">
             <table className="w-full min-w-[480px] text-start">
               <thead><tr>
@@ -224,14 +416,42 @@ export default function Others() {
                     ? "Department"
                     : typeLabel === "skill"
                       ? "Skill"
-                      : "Reporting manager"}
+                      : typeLabel === "salary template"
+                        ? "Template"
+                        : "Reporting manager"}
                 </th>
+                {activeType === "salaryTemplates" ? (
+                  <>
+                    <th className="text-start">Components</th>
+                    <th className="text-end">Monthly Gross</th>
+                  </>
+                ) : null}
                 <th className="text-end">Actions</th>
               </tr></thead>
               <tbody>
-                {visibleValues.map((item) => (
+                {visibleValues.map((item) => {
+                  const parsedItems =
+                    activeType === "salaryTemplates"
+                      ? parseSalaryTemplateItems(item.description)
+                      : [];
+                  const gross = parsedItems.reduce((s, r) => s + r.amount, 0);
+                  return (
                   <tr key={item.id}>
-                    <td>{item.value}</td>
+                    <td className="font-medium">{item.value}</td>
+                    {activeType === "salaryTemplates" ? (
+                      <>
+                        <td className="text-xs text-gray-500 dark:text-gray-400">
+                          {parsedItems.length
+                            ? parsedItems
+                                .map((c) => `${c.name}: ${formatMoney(c.amount)}`)
+                                .join(" · ")
+                            : "—"}
+                        </td>
+                        <td className="text-end font-semibold tabular-nums">
+                          {formatMoney(gross)}
+                        </td>
+                      </>
+                    ) : null}
                     <td className="text-end">
                       <div className="flex items-center justify-end gap-1">
                 {canUpdate && <Link
@@ -260,8 +480,18 @@ export default function Others() {
                 </div>
                     </td>
                   </tr>
-                ))}
-                {!visibleValues.length && <tr><td colSpan={2} className="text-center text-gray-500">No values found.</td></tr>}
+                  );
+                })}
+                {!visibleValues.length && (
+                  <tr>
+                    <td
+                      colSpan={activeType === "salaryTemplates" ? 4 : 2}
+                      className="text-center text-gray-500"
+                    >
+                      No values found.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -308,7 +538,9 @@ export default function Others() {
                     ? "department"
                     : deleteReport.kind === "skill"
                       ? "skill"
-                      : "reporting manager";
+                      : deleteReport.kind === "salary_template"
+                        ? "salary template"
+                        : "reporting manager";
                 return deleteReport.employees.length
                   ? `This ${kindLabel} is currently used by ${deleteReport.employees.length} employee${deleteReport.employees.length === 1 ? "" : "s"}. Their saved records will remain unchanged.`
                   : `No current employee records use this ${kindLabel}.`;

@@ -5,28 +5,27 @@ import {
   Clock,
   MapPin,
   Plus,
-  SlidersHorizontal,
 } from "lucide-react";
 import {
-  adminTestPunch,
   employeeCheckIn,
   employeeCheckOut,
-  employeeTestPunch,
+  getAdminEmployeeMonthlySummary,
   getAdminEmployeeSummary,
+  getEmployeeAttendanceMonthlySummary,
   getEmployeeAttendanceSummary,
-  getShiftAndLocations,
   listAttendanceEmployees,
   setEmployeeDefaultLocation,
   type AttendanceDaySummary,
   type AttendanceEmployeeOption,
+  type AttendanceMonthlySummary,
   type AttendanceSlot,
   type AttendanceWeeklySummary,
   type EmployeeAttendanceLocation,
   type EmployeeAttendanceSettings,
 } from "@/api/attendance";
+import { AttendanceMonthCalendar } from "@/components/attendance/AttendanceMonthCalendar";
 import CheckInModal from "@/components/attendance/CheckInModal";
 import NewRequestModal from "@/components/attendance/NewRequestModal";
-import TestPunchModal from "@/components/attendance/TestPunchModal";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 
 type Props = {
@@ -140,6 +139,27 @@ function slotLabelText(slot: AttendanceSlot): string {
   return slot.pending && base ? `${base} · pending` : base;
 }
 
+function currentMonthStr(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function shiftMonthStr(monthStr: string, delta: number): string {
+  const [y, m] = monthStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1 + delta, 1));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function formatMonthTitle(monthStr: string): string {
+  const [y, m] = monthStr.split("-").map(Number);
+  if (!y || !m) return monthStr;
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-IN", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
 export default function AttendanceSummaryPanel({
   mode,
   locations = [],
@@ -147,10 +167,13 @@ export default function AttendanceSummaryPanel({
   onSettingsUpdated,
 }: Props) {
   const [employees, setEmployees] = useState<AttendanceEmployeeOption[]>([]);
-  const [adminLocations, setAdminLocations] = useState<EmployeeAttendanceLocation[]>([]);
   const [selectedEmpId, setSelectedEmpId] = useState<string>("");
+  const [viewMode, setViewMode] = useState<"weekly" | "monthly">("weekly");
   const [weekStart, setWeekStart] = useState<string | undefined>(undefined);
+  const [monthStr, setMonthStr] = useState<string>(currentMonthStr);
   const [summary, setSummary] = useState<AttendanceWeeklySummary | null>(null);
+  const [monthlySummary, setMonthlySummary] =
+    useState<AttendanceMonthlySummary | null>(null);
   const [daysMode, setDaysMode] = useState(true);
   const [note, setNote] = useState("");
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -158,8 +181,6 @@ export default function AttendanceSummaryPanel({
   const [checkingIn, setCheckingIn] = useState(false);
   const [checkingOut, setCheckingOut] = useState(false);
   const [showCheckInModal, setShowCheckInModal] = useState(false);
-  const [showTestModal, setShowTestModal] = useState(false);
-  const [testNowTime, setTestNowTime] = useState("");
   const [requestModal, setRequestModal] = useState<{
     date: string;
     type: "duty" | "leave" | "reg";
@@ -170,19 +191,36 @@ export default function AttendanceSummaryPanel({
   useAutoDismissMessage(notice, setNotice);
 
   const fetchSummary = useCallback(
-    async (empId: string, wk?: string, simulatedTime = testNowTime) => {
-      const clockParam = simulatedTime.trim() || undefined;
+    async (
+      empId: string,
+      wk?: string,
+      targetView: "weekly" | "monthly" = viewMode,
+      targetMonth: string = monthStr,
+    ) => {
+      if (targetView === "monthly") {
+        if (mode === "admin") {
+          if (!empId) return;
+          const data = await getAdminEmployeeMonthlySummary(empId, targetMonth);
+          setMonthlySummary(data);
+          onPendingCountChange?.(data.pending_approvals_count);
+        } else {
+          const data = await getEmployeeAttendanceMonthlySummary(targetMonth);
+          setMonthlySummary(data);
+        }
+        return;
+      }
+
       if (mode === "admin") {
         if (!empId) return;
-        const data = await getAdminEmployeeSummary(empId, wk, clockParam);
+        const data = await getAdminEmployeeSummary(empId, wk);
         setSummary(data);
         onPendingCountChange?.(data.pending_approvals_count);
       } else {
-        const data = await getEmployeeAttendanceSummary(wk, clockParam);
+        const data = await getEmployeeAttendanceSummary(wk);
         setSummary(data);
       }
     },
-    [mode, onPendingCountChange, testNowTime],
+    [mode, monthStr, onPendingCountChange, viewMode],
   );
 
   useEffect(() => {
@@ -190,35 +228,9 @@ export default function AttendanceSummaryPanel({
     const init = async () => {
       try {
         if (mode === "admin") {
-          const [list, settingsData] = await Promise.all([
-            listAttendanceEmployees(),
-            getShiftAndLocations(),
-          ]);
+          const list = await listAttendanceEmployees();
           if (!active) return;
           setEmployees(list);
-          const shiftByLoc = new Map(
-            settingsData.offices.map((o) => [o.location_id, o]),
-          );
-          setAdminLocations(
-            settingsData.locations.map((loc) => {
-              const pol = shiftByLoc.get(loc.id);
-              return {
-                id: loc.id,
-                name: loc.name,
-                location_type: loc.location_type,
-                address: loc.address,
-                radius_meters: loc.radius_meters,
-                latitude: loc.latitude,
-                longitude: loc.longitude,
-                allowed_ip_count: loc.allowed_ips.length,
-                verification_mode: loc.verification_mode,
-                is_default: loc.is_default,
-                shift_start_display: pol?.start_display ?? null,
-                shift_end_display: pol?.end_display ?? null,
-                late_grace_minutes: pol?.late_grace_minutes ?? null,
-              };
-            }),
-          );
           if (list.length > 0) {
             const firstId = list[0].id;
             setSelectedEmpId(firstId);
@@ -262,7 +274,7 @@ export default function AttendanceSummaryPanel({
   const reloadCurrent = async (wk = weekStart) => {
     setError("");
     try {
-      await fetchSummary(selectedEmpId, wk);
+      await fetchSummary(selectedEmpId, wk, viewMode, monthStr);
     } catch (reason) {
       setError(
         reason instanceof Error ? reason.message : "Unable to refresh attendance.",
@@ -275,7 +287,7 @@ export default function AttendanceSummaryPanel({
     setLoading(true);
     setError("");
     try {
-      await fetchSummary(empId, weekStart);
+      await fetchSummary(empId, weekStart, viewMode, monthStr);
     } catch (reason) {
       setError(
         reason instanceof Error ? reason.message : "Unable to load employee attendance.",
@@ -303,10 +315,38 @@ export default function AttendanceSummaryPanel({
     setWeekStart(undefined);
     setError("");
     try {
-      await fetchSummary(selectedEmpId, undefined);
+      await fetchSummary(selectedEmpId, undefined, "weekly", monthStr);
     } catch (reason) {
       setError(
         reason instanceof Error ? reason.message : "Unable to load current week.",
+      );
+    }
+  };
+
+  const handleSwitchViewMode = async (nextView: "weekly" | "monthly") => {
+    setViewMode(nextView);
+    setError("");
+    try {
+      await fetchSummary(selectedEmpId, weekStart, nextView, monthStr);
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Unable to load attendance view.",
+      );
+    }
+  };
+
+  const handleSelectMonth = async (nextMonth: string) => {
+    setMonthStr(nextMonth);
+    setError("");
+    try {
+      await fetchSummary(selectedEmpId, weekStart, "monthly", nextMonth);
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Unable to load monthly attendance.",
       );
     }
   };
@@ -322,11 +362,7 @@ export default function AttendanceSummaryPanel({
         ...payload,
         note: note.trim() || null,
       });
-      if (testNowTime.trim()) {
-        await fetchSummary(selectedEmpId, updated.week_start, testNowTime);
-      } else {
-        setSummary(updated);
-      }
+      setSummary(updated);
       setWeekStart(updated.week_start);
       setNote("");
       setShowCheckInModal(false);
@@ -345,11 +381,7 @@ export default function AttendanceSummaryPanel({
     setError("");
     try {
       const updated = await employeeCheckOut({ note: note.trim() || null });
-      if (testNowTime.trim()) {
-        await fetchSummary(selectedEmpId, updated.week_start, testNowTime);
-      } else {
-        setSummary(updated);
-      }
+      setSummary(updated);
       setNote("");
       const todayRow = updated.days.find((d) => d.is_today);
       setNotice(
@@ -364,47 +396,6 @@ export default function AttendanceSummaryPanel({
     } finally {
       setCheckingOut(false);
     }
-  };
-
-  const handleApplyClock = async (nextClock: string) => {
-    setTestNowTime(nextClock);
-    setError("");
-    await fetchSummary(selectedEmpId, weekStart, nextClock);
-    setNotice(
-      nextClock
-        ? `Simulated clock set to ${nextClock}.`
-        : "Switched back to real server clock.",
-    );
-  };
-
-  const handleApplyTestPunch = async (payload: {
-    attendance_date: string;
-    location_id?: string | null;
-    check_in_time?: string | null;
-    check_out_time?: string | null;
-    reset?: boolean;
-  }) => {
-    setError("");
-    const updated =
-      mode === "admin"
-        ? await adminTestPunch(selectedEmpId, {
-            ...payload,
-            attendance_date: payload.attendance_date,
-          })
-        : await employeeTestPunch(payload);
-    if (testNowTime.trim()) {
-      await fetchSummary(selectedEmpId, weekStart, testNowTime);
-    } else {
-      setSummary(updated);
-      if (mode === "admin") {
-        onPendingCountChange?.(updated.pending_approvals_count);
-      }
-    }
-    setNotice(
-      payload.reset
-        ? `Reset punch record for ${payload.attendance_date}.`
-        : `Updated test punch for ${payload.attendance_date}.`,
-    );
   };
 
   const liveElapsedMinutes = summary?.live_checkin
@@ -455,12 +446,13 @@ export default function AttendanceSummaryPanel({
       ]
     : [];
 
-  const liveTodayRow = summary?.days.find((d) => d.is_live);
+  const activeSummary = viewMode === "monthly" ? monthlySummary : summary;
+  const liveTodayRow = activeSummary?.days.find((d) => d.is_live);
   const extraLiveMinutes =
     liveTodayRow && liveElapsedMinutes !== null
       ? Math.max(0, liveElapsedMinutes - liveTodayRow.worked_minutes)
       : 0;
-  const totals = summary?.totals;
+  const totals = activeSummary?.totals;
   const totalWorkedWithLive = (totals?.worked_minutes ?? 0) + extraLiveMinutes;
   const deviationWithLive = (totals?.deviation_minutes ?? 0) + extraLiveMinutes;
 
@@ -559,60 +551,125 @@ export default function AttendanceSummaryPanel({
         </div>
       )}
 
-      {summary && shift && totals && (
+      {activeSummary && shift && totals && (
         <>
-          {/* Week switcher & New request */}
+          {/* Period switcher, Weekly/Monthly toggle & New request */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void handleStepWeek(-7)}
-                aria-label="Previous week"
-                className="grid size-8 place-items-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
-              >
-                <ChevronLeft size={16} />
-              </button>
-              <span className="text-sm font-semibold text-gray-800 dark:text-white/90">
-                {formatRangeDate(summary.week_start)} –{" "}
-                {formatRangeDate(summary.week_end)}
-              </span>
-              <button
-                type="button"
-                onClick={() => void handleStepWeek(7)}
-                aria-label="Next week"
-                className="grid size-8 place-items-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
-              >
-                <ChevronRight size={16} />
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleThisWeek()}
-                className="h-8 rounded-lg border border-gray-200 px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/5"
-              >
-                This week
-              </button>
+              {viewMode === "weekly" && summary ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleStepWeek(-7)}
+                    aria-label="Previous week"
+                    className="grid size-8 place-items-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+                  <span className="text-sm font-semibold text-gray-800 dark:text-white/90">
+                    {formatRangeDate(summary.week_start)} –{" "}
+                    {formatRangeDate(summary.week_end)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleStepWeek(7)}
+                    aria-label="Next week"
+                    className="grid size-8 place-items-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleThisWeek()}
+                    className="h-8 rounded-lg border border-gray-200 px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/5"
+                  >
+                    This week
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleSelectMonth(shiftMonthStr(monthStr, -1))
+                    }
+                    aria-label="Previous month"
+                    className="grid size-8 place-items-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+                  <span className="text-sm font-semibold text-gray-800 dark:text-white/90">
+                    {formatMonthTitle(monthStr)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleSelectMonth(shiftMonthStr(monthStr, 1))
+                    }
+                    aria-label="Next month"
+                    className="grid size-8 place-items-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                  <input
+                    type="month"
+                    value={monthStr}
+                    min="2020-01"
+                    max="2040-12"
+                    aria-label="Select attendance month"
+                    onChange={(e) => {
+                      if (e.target.value) void handleSelectMonth(e.target.value);
+                    }}
+                    className="h-8 rounded-lg border border-gray-200 bg-transparent px-2 text-xs font-medium text-gray-700 dark:border-gray-700 dark:text-gray-200"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleSelectMonth(currentMonthStr())}
+                    className="h-8 rounded-lg border border-gray-200 px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/5"
+                  >
+                    This month
+                  </button>
+                </>
+              )}
             </div>
 
-            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-              {testNowTime && (
-                <span className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-warning-50 px-2.5 text-xs font-semibold text-warning-700 ring-1 ring-warning-200 dark:bg-warning-500/15 dark:text-warning-300 dark:ring-warning-500/30">
-                  <Clock size={13} />
-                  Sim clock: {testNowTime}
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowTestModal(true)}
-                className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-white/5 sm:flex-none"
+            <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+              <div
+                className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 dark:border-gray-700 dark:bg-gray-900"
+                role="group"
+                aria-label="Attendance summary view"
               >
-                <SlidersHorizontal size={14} />
-                Testing tools
-              </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "weekly"}
+                  onClick={() => void handleSwitchViewMode("weekly")}
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                    viewMode === "weekly"
+                      ? "bg-white text-gray-900 shadow-xs dark:bg-gray-800 dark:text-white"
+                      : "text-gray-500 hover:text-gray-700 dark:text-gray-400"
+                  }`}
+                >
+                  Weekly
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "monthly"}
+                  onClick={() => void handleSwitchViewMode("monthly")}
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                    viewMode === "monthly"
+                      ? "bg-white text-gray-900 shadow-xs dark:bg-gray-800 dark:text-white"
+                      : "text-gray-500 hover:text-gray-700 dark:text-gray-400"
+                  }`}
+                >
+                  Monthly
+                </button>
+              </div>
+
               {mode === "employee" && (
                 <button
                   type="button"
                   onClick={() =>
-                    setRequestModal({ date: summary.today, type: "duty" })
+                    setRequestModal({ date: activeSummary.today, type: "duty" })
                   }
                   className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white hover:bg-brand-600 sm:flex-none"
                 >
@@ -622,6 +679,21 @@ export default function AttendanceSummaryPanel({
               )}
             </div>
           </div>
+
+          {viewMode === "monthly" && monthlySummary ? (
+            <AttendanceMonthCalendar
+              month={monthlySummary.month}
+              days={monthlySummary.days}
+              dateOfJoining={monthlySummary.date_of_joining}
+              onRequestDay={
+                mode === "employee"
+                  ? (isoDate) =>
+                      setRequestModal({ date: isoDate, type: "duty" })
+                  : undefined
+              }
+            />
+          ) : (
+            <>
 
           {/* Legend key */}
           <div className="rounded-xl border border-gray-200 bg-gray-50/70 px-4 py-3 text-xs text-gray-600 dark:border-gray-800 dark:bg-white/[0.02] dark:text-gray-300">
@@ -702,7 +774,7 @@ export default function AttendanceSummaryPanel({
 
           {/* 7-day rows */}
           <div className="space-y-2">
-            {summary.days.map((day: AttendanceDaySummary) => {
+            {(summary?.days ?? []).map((day: AttendanceDaySummary) => {
               const sameFullBlock =
                 day.morning.status === day.afternoon.status &&
                 day.morning.label === day.afternoon.label &&
@@ -943,8 +1015,10 @@ export default function AttendanceSummaryPanel({
               );
             })}
           </div>
+          </>
+          )}
 
-          {/* Weekly summary footer (Days / Hours) */}
+          {/* Weekly / Monthly summary footer (Days / Hours) */}
           <div className="grid grid-cols-2 items-stretch overflow-hidden rounded-2xl border border-gray-200 dark:border-gray-800 sm:flex sm:flex-wrap">
             {daysMode ? (
               <>
@@ -1070,29 +1144,17 @@ export default function AttendanceSummaryPanel({
         />
       )}
 
-      {requestModal && summary && (
+      {requestModal && activeSummary && (
         <NewRequestModal
           initialDate={requestModal.date}
           initialType={requestModal.type}
-          shift={summary.shift}
+          shift={activeSummary.shift}
           locations={locations}
           onClose={() => setRequestModal(null)}
           onSubmitted={async () => {
             await reloadCurrent();
             setNotice("Request sent for approval.");
           }}
-        />
-      )}
-
-      {showTestModal && summary && (
-        <TestPunchModal
-          today={summary.today}
-          shift={summary.shift}
-          locations={mode === "admin" ? adminLocations : locations}
-          currentTestNowTime={testNowTime}
-          onApplyClock={handleApplyClock}
-          onApplyTestPunch={handleApplyTestPunch}
-          onClose={() => setShowTestModal(false)}
         />
       )}
     </div>

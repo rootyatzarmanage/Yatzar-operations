@@ -555,7 +555,7 @@ export default function UtilityDock() {
         </section>
       )}
 
-      <nav aria-label="Quick tools" className="fixed inset-x-0 bottom-0 z-[60] flex w-full justify-end border-t bg-white/95 px-3 py-1.5 shadow-theme-lg backdrop-blur dark:bg-[#000000] dark:border-gray-800">
+      <nav aria-label="Quick tools" className="no-print utility-dock fixed inset-x-0 bottom-0 z-[60] flex w-full justify-end border-t bg-white/95 px-3 py-1.5 shadow-theme-lg backdrop-blur dark:bg-[#000000] dark:border-gray-800">
         <div className="flex w-fit items-center bg-white dark:bg-[#000000]">
         <button
           type="button"

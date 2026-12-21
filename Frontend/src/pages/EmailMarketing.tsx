@@ -788,6 +788,7 @@ export default function EmailMarketing() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [pageError, setPageError] = useState("");
+  useAutoDismissMessage(pageError, setPageError, 6000);
   const [page, setPage] = useState(1);
   const [entriesPerPage, setEntriesPerPage] = useState(5);
 

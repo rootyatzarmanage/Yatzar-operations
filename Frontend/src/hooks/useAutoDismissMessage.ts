@@ -1,9 +1,9 @@
-import { useEffect, type Dispatch, type SetStateAction } from "react";
+import { useEffect } from "react";
 
 export function useAutoDismissMessage(
-  message: string,
-  setMessage: Dispatch<SetStateAction<string>>,
-  delay = 6000,
+  message: string | null | undefined,
+  setMessage: (message: "") => void,
+  delay = 3500,
 ) {
   useEffect(() => {
     if (!message) return;

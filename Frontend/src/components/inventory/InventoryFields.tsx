@@ -5,6 +5,7 @@ export const inventoryCard = "space-y-4 rounded-xl border border-gray-200 bg-whi
 export const inputClass = "w-full min-w-0 rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm text-gray-800 outline-none focus:border-brand-500 dark:border-gray-700 dark:text-gray-200";
 export const buttonClass = "inline-flex min-h-9 items-center justify-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-45 dark:border-gray-700 dark:hover:bg-white/5";
 export const primaryClass = "inline-flex min-h-9 items-center justify-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-45";
+export const pricingTableClass = "w-full text-left text-sm [&_thead]:border-y [&_thead]:border-gray-200 [&_thead]:bg-gray-50 [&_th]:px-3 [&_th]:py-3 [&_th]:text-xs [&_th]:font-medium [&_th]:text-gray-700 [&_td]:border-b [&_td]:border-gray-200 [&_td]:px-3 [&_td]:py-2 [&_tbody_tr:hover]:bg-gray-50 dark:[&_thead]:border-gray-800 dark:[&_thead]:bg-white/5 dark:[&_th]:text-gray-300 dark:[&_td]:border-gray-800 dark:[&_tbody_tr:hover]:bg-white/5";
 export const tableClass = "w-full text-left text-sm [&_th]:bg-gray-50 [&_th]:text-gray-500 [&_td]:border-t [&_td]:border-gray-100 [&_td]:p-3 [&_th]:p-3 dark:[&_td]:border-gray-800 dark:[&_th]:bg-white/5 dark:[&_th]:text-gray-300";
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {

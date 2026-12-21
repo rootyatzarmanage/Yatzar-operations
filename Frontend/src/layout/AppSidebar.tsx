@@ -7,13 +7,12 @@ import {
   ChevronDownIcon,
   GridIcon,
   HorizontaLDots,
-  ShieldIcon,
-  UsersIcon,
-  WorkspaceIcon,
 } from "../icons";
-import { CalendarDays, Volume1, Calendar1, Tag, Bell, Activity, ChartNoAxesColumn, Clock, WalletCards, Landmark } from 'lucide-react'
-import { ChevronLeft, MessageSquare, User, UsersRound, UserRoundPlus, UserRoundCheck, Trash2, ClipboardList, CalendarClock, Phone, Megaphone, Mail, Image, } from "lucide-react"
-import { Package, Settings2 } from "lucide-react"
+import {
+  Bell, Calendar1, CalendarDays, ChevronLeft, Clock, Image, Landmark, Megaphone,
+  MessageSquare, Receipt, Settings2, Trash2, User, Volume1, WalletCards,
+} from "lucide-react";
+import { menuIcons } from "./menuIcons";
 import { cn } from "../utils";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { listNotifications, NOTIFICATIONS_UPDATED_EVENT } from "@/api/notifications";
@@ -79,21 +78,23 @@ function canViewPath(user: Parameters<typeof hasPermission>[0], path: string) {
   return menu ? hasPermission(user, menu) : true;
 }
 
+const { "App Permission": PermissionIcon, "Activity Logs": ActivityLogsIcon, "Email Marketing": EmailMarketingIcon, "Event Webinar": EventWebinarIcon } = menuIcons;
+
 const navItems: NavItem[] = [
   {
-    icon: <UsersIcon fontSize={24} />,
+    icon: <menuIcons.Teams fontSize={24} />,
     name: "Teams",
     key: "ecommerceHome",
     path: "/teams",
   },
   {
-    icon: <ShieldIcon fontSize={24} />,
+    icon: <PermissionIcon fontSize={24} />,
     name: "App Permission",
     key: "appPermission",
     path: "/app-permission",
   },
   {
-    icon: <WorkspaceIcon fontSize={24} />,
+    icon: <menuIcons.Workspace fontSize={24} />,
     name: "Workspace",
     key: "workspace",
     path: "/workspace",
@@ -114,7 +115,7 @@ const navItems: NavItem[] = [
     path: "/control-panel",
   },
   { icon: <Megaphone size={24} />, name: "Announcements", path: "/announcements" },
-  { icon: <Activity size={24} />, name: "Activity Logs", path: "/activity-logs" },
+  { icon: <ActivityLogsIcon size={24} />, name: "Activity Logs", path: "/activity-logs" },
   {
     icon: <GridIcon fontSize={24} />,
     name: "Others",
@@ -135,6 +136,24 @@ const paymentsNavItems: NavItem[] = [
     name: "Payments",
     path: "/payments",
   },
+  {
+    icon: <Receipt size={24} />,
+    name: "Expenses",
+    path: "/expenses",
+  },
+];
+
+const employeePaymentsNavItems: NavItem[] = [
+  {
+    icon: <WalletCards size={24} />,
+    name: "My Payrolls",
+    path: "/my-payrolls",
+  },
+  {
+    icon: <Receipt size={24} />,
+    name: "My Expenses",
+    path: "/expenses",
+  },
 ];
 
 const workspaceNavItems: NavItem[] = [
@@ -142,7 +161,7 @@ const workspaceNavItems: NavItem[] = [
     icon: <MessageSquare size={24} />,
     name: "Engagement",
     subItems: [
-      { name: "Analytics", path: "/analytics", icon: <ChartNoAxesColumn size={18} /> },
+      { name: "Analytics", path: "/analytics", icon: <menuIcons.Analytics size={18} /> },
       { name: "Contacts", path: "/contacts" },
       { name: "Leads", path: "/leads" },
       { name: "Customer", path: "/customers" },
@@ -159,11 +178,11 @@ const workspaceNavItems: NavItem[] = [
     ],
   },
   {
-    icon: <Package size={24} />,
+    icon: <menuIcons.Inventory size={24} />,
     name: "Inventory",
     subItems: [
-      { name: "Templates", path: "/inventory/templates" },
-      { name: "Products", path: "/inventory/products" },
+      { name: "Templates", path: "/inventory/templates", icon: <menuIcons.Templates size={18} /> },
+      { name: "Products", path: "/inventory/products", icon: <menuIcons.Products size={18} /> },
     ],
   },
   {
@@ -182,7 +201,7 @@ const workspaceNavItems: NavItem[] = [
     path: "/calendar"
   },
   {
-    icon: <Tag size={24} />,
+    icon: <menuIcons.Tags size={24} />,
     name: "Tags",
     path: "/tags",
   },
@@ -194,17 +213,17 @@ const workspaceNavItems: NavItem[] = [
 ];
 
 const submenuIcons: Record<string, React.ReactNode> = {
-  Contacts: <UsersRound size={18} />,
-  Leads: <UserRoundPlus size={18} />,
-  Customer: <UserRoundCheck size={18} />,
+  Contacts: <menuIcons.Contacts size={18} />,
+  Leads: <menuIcons.Leads size={18} />,
+  Customer: <menuIcons.Customers size={18} />,
   Trash: <Trash2 size={18} />,
-  Task: <ClipboardList size={18} />,
-  Meetings: <CalendarClock size={18} />,
-  Calls: <Phone size={18} />,
-  Campaigns: <Megaphone size={18} />,
-  "Email marketing": <Mail size={18} />,
+  Task: <menuIcons.Tasks size={18} />,
+  Meetings: <menuIcons.Meetings size={18} />,
+  Calls: <menuIcons.Calls size={18} />,
+  Campaigns: <menuIcons.Campaigns size={18} />,
+  "Email Marketing": <EmailMarketingIcon size={18} />,
   "Image Upload": <Image size={18} />,
-  "Event webinar": <CalendarDays size={18} />,
+  "Event Webinar": <EventWebinarIcon size={18} />,
 };
 
 const AppSidebar: React.FC = () => {
@@ -601,7 +620,7 @@ const AppSidebar: React.FC = () => {
         )}
       </div>
 
-      <div className="sidebar-scroll custom-scrollbar min-h-0 flex flex-1 flex-col overflow-y-auto pb-16 duration-300 ease-linear">
+      <div className="sidebar-scroll no-scrollbar min-h-0 flex flex-1 flex-col overflow-y-auto pb-16 duration-300 ease-linear">
         <nav className="mb-6">
           <div className="flex flex-col gap-4">
             <div>
@@ -637,14 +656,14 @@ const AppSidebar: React.FC = () => {
                   </button>
                   {sidebarContentVisible && (
                     <div className="flex items-center gap-2 rounded-lg bg-[#e0f5ff] px-3 py-2 text-sm font-semibold tracking-wide text-[#00a6f4] uppercase dark:bg-[#00a6f4]/10 dark:text-[#00a6f4]">
-                      <WorkspaceIcon className="size-5 shrink-0" />
+                      <menuIcons.Workspace className="size-5 shrink-0" />
                       <span className="truncate">{activeWorkspace.name}</span>
                     </div>
                   )}
                 </div>
               )}
               {renderMenuItems(activeNavItems, "main")}
-              {!activeWorkspace && user?.role === "Super Admin" && (
+              {!activeWorkspace && user && (
                 <div className="mt-4">
                   <h2
                     className={`mb-4 flex text-xs leading-5 text-gray-400 uppercase ${
@@ -655,7 +674,12 @@ const AppSidebar: React.FC = () => {
                   >
                     {sidebarContentVisible ? "PAYMENTS" : <HorizontaLDots className="size-6" />}
                   </h2>
-                  {renderMenuItems(paymentsNavItems, "payments")}
+                  {renderMenuItems(
+                    user.role === "Super Admin"
+                      ? paymentsNavItems
+                      : employeePaymentsNavItems,
+                    "payments",
+                  )}
                 </div>
               )}
             </div>
