@@ -22,7 +22,7 @@ from yo.models.inventory import InventoryDocument, InventoryFile, InventoryMail
 from yo.models.workspace import Workspace
 from yo.schemas.requests.inventory import (
     DocumentStatusInput, InventoryBatchMailInput, InventoryColumnsInput, InventoryMailInput, InventoryProfileInput,
-    InventorySettingsInput, IssueDocumentInput, ProductInput, TemplateInput,
+    InventorySettingsInput, IssueDocumentInput, OrderOptionInput, ProductInput, SaveRateCard, TemplateInput,
 )
 from yo.schemas.responses.inventory import DocumentResponse, InventoryMailResponse
 from yo.services.inventory import (
@@ -107,11 +107,25 @@ def saved_template_version(template, version):
     return next((item for item in template.get("history", []) if item["version"] == version), None)
 
 
+def order_options_from_rate(rate):
+    return {
+        "groupsEnabled": rate.get("groupsEnabled", {}),
+        **{group: rate.get(group, []) for group in ("plans", "years", "vol", "optional")},
+    }
+
+
+def configured_rate(rate):
+    if rate.get("version"):
+        return {**rate, **order_options_from_rate(rate)}
+    return None
+
+
 @router.get("")
 async def get_inventory(workspace_id: UUID, session: DatabaseSession, current_user: CurrentUser,
                         section: Literal["templates", "products"] | None = None):
     workspace = await inventory_workspace(session, current_user, workspace_id, menu=section or "inventory")
     config = workspace.inventory_settings or {}
+    rate = config.get("rate") or {}
     codes = template_reference_codes(config)
     employee = await session.scalar(select(Employee).where(
         Employee.user_id == current_user.id, Employee.status == 1, Employee.deleted_at.is_(None),
@@ -127,7 +141,8 @@ async def get_inventory(workspace_id: UUID, session: DatabaseSession, current_us
         "templates": [] if section == "products" else [{**template, "reference_code": codes[key]} for key, template in effective_templates(config).items()],
         "reserved_template_codes": sorted(codes.values()),
         "company": config.get("company", {}),
-        "rate": config.get("rate"),
+        "rate": configured_rate(rate),
+        "order_options": order_options_from_rate(rate),
         "workspace_from": workspace.mail_from_address,
         "user_from": current_user.email,
         "user_smtp_configured": user_smtp_configured,
@@ -158,6 +173,32 @@ async def remove_product(workspace_id: UUID, product_id: UUID, session: Database
     return SuccessResponse(data=True)
 
 
+def validate_order_rows(group, rows):
+    if group == "plans":
+        names = [row["name"].strip() for row in rows]
+        if any(not name for name in names) or len(set(names)) != len(names):
+            raise AppException("Enter a unique name for each hosting plan.", 422)
+        rows.sort(key=lambda row: row["max"])
+    elif group == "optional":
+        if any(not row["name"].strip() for row in rows) or len({row["k"] for row in rows}) != len(rows):
+            raise AppException("Enter a name for each optional item and check for duplicate items.", 422)
+    else:
+        minimum = 1 if group == "years" else 0
+        if len({row[0] for row in rows}) != len(rows) or any(
+            row[0] < minimum or not 0 <= row[1] <= 1 for row in rows
+        ):
+            raise AppException("Use unique thresholds and discounts from 0% to 100%.", 422)
+        if group == "vol":
+            rows.sort(key=lambda row: row[0])
+
+
+def validate_rate_card(rate):
+    if not rate.get("version", "").strip() or any(
+        not 0 <= value < float("inf") for value in rate["tiers"].values()
+    ):
+        raise AppException("Enter a rate card version and valid tier prices.", 422)
+
+
 @router.put("/settings")
 async def put_settings(workspace_id: UUID, payload: InventorySettingsInput, session: DatabaseSession, current_user: CurrentUser):
     workspace = await inventory_workspace(session, current_user, workspace_id, "update", lock=True, menu="products")
@@ -170,25 +211,33 @@ async def put_settings(workspace_id: UUID, payload: InventorySettingsInput, sess
         config["company"] = payload.company
     rate = payload.rate
     if rate is not None:
-        if not any(plan.enabled for plan in rate.plans):
-            raise AppException("Keep at least one hosting plan enabled.", 422)
-        if not any(len(row) == 2 or row[2].get("enabled") is not False for row in rate.years):
-            raise AppException("Keep at least one hosting term enabled.", 422)
-        if (
-            len({plan.name for plan in rate.plans}) != len(rate.plans)
-            or len({item.k for item in rate.optional}) != len(rate.optional)
-            or len({row[0] for row in rate.years}) != len(rate.years)
-            or len({row[0] for row in rate.vol}) != len(rate.vol)
-            or any(row[0] < 1 or not 0 <= row[1] <= 1 for row in rate.years)
-            or any(row[0] < 0 or not 0 <= row[1] <= 1 for row in rate.vol)
-            or any(not 0 <= value < float("inf") for value in rate.tiers.values())
-        ):
-            raise AppException("Check plan names, pricing and discount thresholds.", 422)
-        config["rate"] = rate.model_dump(mode="json")
-        config["rate"]["vol"].sort(key=lambda row: row[0])
-        config["rate"]["plans"].sort(key=lambda plan: plan["max"])
+        saved_rate = rate.model_dump(mode="json")
+        validate_rate_card(saved_rate)
+        for group in ("plans", "years", "vol", "optional"):
+            validate_order_rows(group, saved_rate[group])
+        config["rate"] = saved_rate
     workspace.inventory_settings = {**(workspace.inventory_settings or {}), **config}
     return SuccessResponse(data=config)
+
+
+@router.put("/order-options")
+async def put_order_option(workspace_id: UUID, payload: OrderOptionInput, session: DatabaseSession, current_user: CurrentUser):
+    workspace = await inventory_workspace(session, current_user, workspace_id, "update", lock=True, menu="products")
+    config = deepcopy(workspace.inventory_settings or {})
+    rate = config.get("rate") or {}
+    if isinstance(payload, SaveRateCard):
+        fields = payload.rate.model_dump(mode="json")
+        if "version" in fields:
+            validate_rate_card(fields)
+        rate.update(fields)
+    else:
+        rows = payload.model_dump(mode="json")["rows"]
+        validate_order_rows(payload.group, rows)
+        rate[payload.group] = rows
+        rate.setdefault("groupsEnabled", {})[payload.group] = payload.enabled
+    config["rate"] = rate
+    workspace.inventory_settings = config
+    return SuccessResponse(data={"rate": configured_rate(rate), "order_options": order_options_from_rate(rate)})
 
 
 COLUMN_FIELDS = {

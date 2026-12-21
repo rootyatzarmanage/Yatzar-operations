@@ -235,7 +235,7 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
     const profile: Profile = {
       version: stored?.version ?? 0, fields: stored?.fields ?? {}, params: stored?.params ?? {},
       products: stored?.products ?? [], steps: stored?.steps ?? {}, batches: stored?.batches ?? { delivered: 0, approved: 0 }, outcome: stored?.outcome ?? "",
-      options: stored?.options ?? { plan: rate.plans[0]?.name ?? "Starter", years: rate.years[0]?.[0] ?? 1, express: false, existing: 0, optional: {} },
+      options: stored?.options ?? { plan: rate.plans[0]?.name ?? "", years: rate.years[0]?.[0] ?? 1, express: false, existing: 0, optional: {} },
     };
     const client = makeClient(profile, record?.defaults ?? {}, Array.isArray(record?.documents) ? record.documents : [], target.id);
     const targetFields = fieldsFor(target);
@@ -403,7 +403,7 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
         (!SETTINGS_FIELD_MAP[token] && /^[A-Z][A-Z0-9_]+$/.test(token)));
       if (!updated.length) continue;
       const base: Profile = records[target.id]?.profile ?? {
-        version: 0, fields: {}, params: {}, products: [], options: { plan: rate.plans[0]?.name ?? "Starter", years: rate.years[0]?.[0] ?? 1, express: false, existing: 0, optional: {} },
+        version: 0, fields: {}, params: {}, products: [], options: { plan: rate.plans[0]?.name ?? "", years: rate.years[0]?.[0] ?? 1, express: false, existing: 0, optional: {} },
         steps: {}, batches: { delivered: 0, approved: 0 }, outcome: "",
       };
       const profileFields = { ...(base.fields ?? {}) };

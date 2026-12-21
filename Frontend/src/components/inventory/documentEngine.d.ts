@@ -28,6 +28,8 @@ export function calc(client: Client, rate: Rate, company: Company): {
   creation: number;
   onboarding: number;
   hosting: number;
+  hostingEnabled: boolean;
+  termsEnabled: boolean;
   subtotal: number;
   taxLines: { label: string; amt: number }[];
   total: number;

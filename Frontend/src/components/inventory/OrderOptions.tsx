@@ -1,6 +1,6 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { ColumnGroup, ColumnValues, Company, DiscountRow, InventoryColumns, OrderOptionGroup, OrderOptionTitles, Rate } from "@/api/inventory";
-import { Flag, buttonClass, inventoryCard, pricingTableClass, primaryClass } from "./InventoryFields";
+import { Flag, InventoryMessage, buttonClass, inventoryCard, pricingTableClass, primaryClass } from "./InventoryFields";
 import { ColumnInput, ManageColumnsButton, columnValue, columnsFor, displayColumn, orderOptionTitles, rateColumnValue, rateTierKey } from "./InventoryColumns";
 
 function SettingsTable({ title, rows }: {
@@ -40,16 +40,18 @@ function OptionHeader({ title, enabled, onToggle, canEdit, onManageColumns, acti
   </header>;
 }
 
-function OptionsTable({ title, group, rows, current, canEdit, onManageColumns, enabled, onToggle, add, update, addLabel }: {
+function OptionsTable({ title, group, rows, current, canEdit, onManageColumns, enabled, onToggle, add, update, addLabel, saveButton, feedback }: {
   title: string; group: OrderOptionGroup; rows: (Record<string, unknown> & { extra?: ColumnValues })[];
   current?: InventoryColumns; canEdit: boolean; onManageColumns: (group: ColumnGroup, title: string) => void;
   enabled: boolean; onToggle: (enabled: boolean) => void;
   add: () => void; update: (index: number, key: string, value: string | number | boolean) => void; addLabel: string;
+  saveButton: ReactNode; feedback: ReactNode;
 }) {
   const columns = columnsFor(group, current);
   return <section className={inventoryCard}>
     <OptionHeader title={title} enabled={enabled} onToggle={onToggle} canEdit={canEdit}
-      onManageColumns={() => onManageColumns(group, title)} />
+      onManageColumns={() => onManageColumns(group, title)} actions={saveButton} />
+    {feedback}
     <div className="overflow-x-auto">
       <table className={pricingTableClass} aria-label={title}>
         <thead><tr>{columns.map((column) => <th key={column.key} scope="col">{column.label}</th>)}</tr></thead>
@@ -67,17 +69,39 @@ function OptionsTable({ title, group, rows, current, canEdit, onManageColumns, e
   </section>;
 }
 
-export function OrderOptions({ rate, setRate, columns, titles, onManageColumns, canEdit, busy }: {
+type OrderCard = "rate" | OrderOptionGroup;
+
+export function OrderOptions({ rate, setRate, columns, titles, onManageColumns, canEdit, onSave }: {
   rate: Rate; setRate: (value: Rate) => void; columns?: InventoryColumns; titles?: OrderOptionTitles;
-  onManageColumns: (group: ColumnGroup, title: string) => void; canEdit: boolean; busy: boolean;
+  onManageColumns: (group: ColumnGroup, title: string) => void; canEdit: boolean; onSave: (group: OrderCard) => Promise<void>;
 }) {
+  const [saving, setSaving] = useState<OrderCard>();
+  const [result, setResult] = useState<{ group: OrderCard; error?: string }>();
+  const save = async (group: OrderCard) => {
+    if (!canEdit || saving) return;
+    setSaving(group);
+    setResult(undefined);
+    try {
+      await onSave(group);
+      setResult({ group });
+    } catch (error) {
+      setResult({ group, error: error instanceof Error ? error.message : "Unable to save this card." });
+    } finally {
+      setSaving(undefined);
+    }
+  };
+  const saveButton = (group: OrderCard) => canEdit && <button type="button" className={primaryClass}
+    onClick={() => void save(group)}>{saving === group ? "Saving…" : "Save"}</button>;
+  const feedback = (group: OrderCard) => result?.group === group
+    && <InventoryMessage error={result.error} message={result.error ? undefined : "Saved."} />;
   const setValue = <T extends { extra?: ColumnValues }>(row: T, key: string, value: string | number | boolean): T =>
     key.startsWith("custom_") ? { ...row, extra: { ...row.extra, [key]: value } } : { ...row, [key]: value };
   const tableProps = (group: OrderOptionGroup) => ({
     group, current: columns, canEdit, onManageColumns,
     title: titles?.[group] ?? orderOptionTitles[group],
-    enabled: rate.groupsEnabled?.[group] !== false,
+    enabled: rate.groupsEnabled?.[group] ?? rate[group].length > 0,
     onToggle: (enabled: boolean) => setRate({ ...rate, groupsEnabled: { ...rate.groupsEnabled, [group]: enabled } }),
+    saveButton: saveButton(group), feedback: feedback(group),
   });
   const rateTitle = titles?.rate ?? orderOptionTitles.rate;
   const rateColumns = columnsFor("rate", columns);
@@ -86,11 +110,12 @@ export function OrderOptions({ rate, setRate, columns, titles, onManageColumns, 
     else if (key.startsWith("custom_")) setRate({ ...rate, extra: { ...rate.extra, [key]: value } });
     else setRate({ ...rate, [key]: value });
   };
-  return <>
+  return <fieldset disabled={!canEdit || Boolean(saving)} className="min-w-0 space-y-4">
     <section className={inventoryCard}>
       <OptionHeader title={rateTitle} enabled={rate.enabled !== false} canEdit={canEdit}
         onToggle={(enabled) => setRate({ ...rate, enabled })} onManageColumns={() => onManageColumns("rate", rateTitle)}
-        actions={canEdit && <button type="submit" className={primaryClass}>{busy ? "Saving…" : "Save order options"}</button>} />
+        actions={saveButton("rate")} />
+      {feedback("rate")}
       <SettingsTable title={rateTitle} rows={rateColumns.map((column) => ({
         key: column.key,
         label: column.label,
@@ -124,7 +149,7 @@ export function OrderOptions({ rate, setRate, columns, titles, onManageColumns, 
     <OptionsTable {...tableProps("optional")} rows={rate.optional} addLabel="Add item"
       add={() => setRate({ ...rate, optional: [...rate.optional, { k: crypto.randomUUID(), name: "", rate: 0, unit: "" }] })}
       update={(index, key, value) => setRate({ ...rate, optional: rate.optional.map((row, i) => i === index ? setValue(row, key, value) : row) })} />
-  </>;
+  </fieldset>;
 }
 
 export function CompanySettings({ company, setCompany, columns, onManageColumns, canEdit }: {

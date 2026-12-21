@@ -81,8 +81,13 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
       if (!current) return;
       setConfig(settings);
       setEntry(details);
-      const rate = enabledPricingRate(settings.rate ?? DEFAULT_RATE);
-      const initial = details.profile ?? blankProfile(rate.plans.find((plan) => plan.name === "Starter")?.name ?? rate.plans[0].name, rate.years[0][0]);
+      const rate = enabledPricingRate({
+        ...DEFAULT_RATE, plans: [], years: [], ...settings.rate, ...settings.order_options,
+      });
+      const initial = details.profile ?? blankProfile(
+        rate.plans.find((plan) => plan.name === "Starter")?.name ?? rate.plans[0]?.name ?? "",
+        rate.years[0]?.[0] ?? 1,
+      );
       setProfile(initial);
       setSavedProfile(initial);
       setCode((value) => value || settings.templates.find((template) => template.kind === "doc" && !template.internal)?.code || settings.templates.find((template) => !template.internal)?.code || "");
@@ -158,8 +163,8 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
     if (editedValue !== undefined) company[setting] = editedValue;
   }
   const client = makeClient(profile, entry.defaults, entry.documents, customerNumber || record);
-  if (!rate.plans.some((plan) => plan.name === client.opt.plan)) client.opt = { ...client.opt, plan: rate.plans[0].name };
-  if (!rate.years.some(([years]) => years === client.opt.years)) client.opt = { ...client.opt, years: rate.years[0][0] };
+  if (!rate.plans.some((plan) => plan.name === client.opt.plan)) client.opt = { ...client.opt, plan: rate.plans[0]?.name ?? "" };
+  if (!rate.years.some(([years]) => years === client.opt.years)) client.opt = { ...client.opt, years: rate.years[0]?.[0] ?? 1 };
   const getRender = (item: Template, pending = false) => {
     const values = { ...client };
     const settings = { ...company };
@@ -292,17 +297,14 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
   const visibleIssuedPreview = issuedPreview?.id === selectedVersion?.id ? issuedPreview : undefined;
   return <div className="space-y-4 text-gray-800 dark:text-gray-200" aria-busy={busy}>
     <InventoryMessage error={error} message={message} />
-    {canUpdate && ((tab === "Pricing" && pricingEnabled) || tab === "Progress") && <div className="flex flex-wrap items-center justify-end gap-3">
+    {canUpdate && (tab === "Pricing" || tab === "Progress") && <div className="flex flex-wrap items-center justify-end gap-3">
       <p className="min-h-5 text-sm text-gray-500">{dirty ? "You have unsaved record details." : "\u00a0"}</p>
       <button type="button" className={primaryClass} disabled={busy || !dirty}
         onClick={() => void perform(saveDetails, "Record details saved.")}>Save details</button>
     </div>}
-    {tab === "Pricing" && (!pricingEnabled
-      ? <section className={inventoryCard}><h2 className="font-semibold">Pricing unavailable</h2>
-          <p className="text-sm text-gray-500">{config.rate ? "The workspace rate card is disabled." : "Set up a rate card in Products → Order options to use pricing."}</p></section>
-      : <RecordPricing profile={{ ...profile, options: client.opt }} setProfile={setProfile}
+    {tab === "Pricing" && <RecordPricing profile={{ ...profile, options: pricingEnabled ? client.opt : profile.options }} setProfile={setProfile}
       defaults={entry.defaults} rate={rate} company={company} products={config.products} columns={config.columns}
-      titles={config.order_option_titles} readOnly={!canUpdate || busy} />)}
+      titles={config.order_option_titles} readOnly={!canUpdate || busy} pricingEnabled={pricingEnabled} />}
     {tab === "Progress" && <RecordProgress profile={profile} setProfile={setProfile} readOnly={!canUpdate || busy}
       openDocument={openTemplate} documentCodes={recordTemplates.map((item) => item.code)} batchTotal={calc(client, rate, company).batches} />}
     {tab === "Documents" && <div className="grid items-start gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">

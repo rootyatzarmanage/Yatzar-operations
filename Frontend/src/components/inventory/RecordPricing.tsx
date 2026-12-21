@@ -43,16 +43,15 @@ function PricingValues({ columns, read }: {
   </dl>;
 }
 
-export function RecordPricing({ profile, setProfile, defaults, rate, company, products, columns, titles, readOnly }: {
+export function RecordPricing({ profile, setProfile, defaults, rate, company, products, columns, titles, readOnly, pricingEnabled }: {
   profile: Profile; setProfile: (profile: Profile) => void; defaults: Record<string, string>;
   rate: Rate; company: Company; products: Product[]; columns?: InventoryColumns;
-  titles?: OrderOptionTitles; readOnly: boolean;
+  titles?: OrderOptionTitles; readOnly: boolean; pricingEnabled: boolean;
 }) {
   const [productId, setProductId] = useState("");
   const result = calc(makeClient(profile, defaults, [], ""), rate, company);
   const options = profile.options;
-  const hostingEnabled = rate.groupsEnabled?.plans !== false;
-  const termsEnabled = hostingEnabled && rate.groupsEnabled?.years !== false;
+  const { hostingEnabled, termsEnabled } = result;
   const volumeEnabled = rate.groupsEnabled?.vol !== false;
   const optionalEnabled = rate.groupsEnabled?.optional !== false;
   const fields = { ...defaults, ...profile.fields };
@@ -110,11 +109,11 @@ export function RecordPricing({ profile, setProfile, defaults, rate, company, pr
           const item = available.find((product) => product.id === productId);
           if (item) setProfile({ ...profile, products: [...profile.products, item] });
           setProductId("");
-        }}><Plus size={16} />Add to pricing</button>
+        }}><Plus size={16} />{pricingEnabled ? "Add to pricing" : "Add product"}</button>
       </div>
       <div className="overflow-x-auto"><table className={pricingTableClass} aria-label="Selected products">
         <thead><tr>{productColumns.map((column) => <th key={column.key} scope="col">{column.label}</th>)}
-          <th scope="col">Tier</th><th scope="col" className="whitespace-nowrap text-right">Line total</th>
+          {pricingEnabled && <><th scope="col">Tier</th><th scope="col" className="whitespace-nowrap text-right">Line total</th></>}
           <th scope="col" className="w-1 text-center">Actions</th>
         </tr></thead>
         <tbody>{profile.products.map((product, index) => <tr key={product.id}>
@@ -125,18 +124,18 @@ export function RecordPricing({ profile, setProfile, defaults, rate, company, pr
                   onChange={(value) => patchProduct(product.id, { [column.key]: value })} />
               </div> : displayColumn(column, columnValue(product, column.key))}
           </td>)}
-          <td>{result.items[index]?.tier}</td>
-          <td className="whitespace-nowrap text-right tabular-nums">{inr(result.items[index]?.line ?? 0)}</td>
+          {pricingEnabled && <><td>{result.items[index]?.tier}</td>
+          <td className="whitespace-nowrap text-right tabular-nums">{inr(result.items[index]?.line ?? 0)}</td></>}
           <td className="text-center"><button type="button" className={buttonClass}
             aria-label={`Remove ${product.name}`} title={`Remove ${product.name}`}
             onClick={() => setProfile({ ...profile, products: profile.products.filter((item) => item.id !== product.id) })}>
             <Trash2 size={15} />
           </button></td>
         </tr>)}
-        {!profile.products.length && <tr><td colSpan={productColumns.length + 3} className="text-center text-gray-500">No products selected.</td></tr>}</tbody>
+        {!profile.products.length && <tr><td colSpan={productColumns.length + (pricingEnabled ? 3 : 1)} className="text-center text-gray-500">No products selected.</td></tr>}</tbody>
       </table></div>
     </fieldset>
-    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+    {pricingEnabled ? <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <fieldset disabled={readOnly} className="min-w-0 space-y-4">
         {(showPlans || showTerms) &&
           <div className={`grid items-start gap-4 ${showPlans && showTerms ? "md:grid-cols-2" : ""}`}>
@@ -259,7 +258,7 @@ export function RecordPricing({ profile, setProfile, defaults, rate, company, pr
           ["Total", ...productExportColumns.map(() => ""), result.total],
         ], "inventory-quote")}><Download size={16} />Export pricing</button>
       </section>
-    </div>
+    </div> : <p className="px-1 text-sm text-gray-500">Enable a rate card in Products → Order options to calculate prices.</p>}
   </div>;
 }
 

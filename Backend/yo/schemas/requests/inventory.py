@@ -70,9 +70,8 @@ class OptionalItem(BaseModel):
     extra: ColumnValues = Field(default_factory=dict, max_length=40)
 
 
-class RateInput(BaseModel):
+class RateCardInput(BaseModel, extra="forbid"):
     enabled: bool = True
-    groupsEnabled: dict[Literal["plans", "years", "vol", "optional"], bool] = Field(default_factory=dict)
     version: str = Field(min_length=1, max_length=40)
     date: str = Field(max_length=20)
     tiers: dict[Literal["Simple", "Standard", "Complex"], float] = Field(min_length=3, max_length=3)
@@ -90,10 +89,47 @@ class RateInput(BaseModel):
     payDays: int = Field(ge=1)
     renewCap: float = Field(ge=0, le=1)
     extra: ColumnValues = Field(default_factory=dict, max_length=40)
-    plans: list[HostingPlan] = Field(min_length=1, max_length=30)
-    vol: list[DiscountRow] = Field(max_length=30)
-    years: list[DiscountRow] = Field(min_length=1, max_length=30)
-    optional: list[OptionalItem] = Field(max_length=50)
+
+
+class RateInput(RateCardInput):
+    groupsEnabled: dict[Literal["plans", "years", "vol", "optional"], bool] = Field(default_factory=dict)
+    plans: list[HostingPlan] = Field(default_factory=list, max_length=30)
+    vol: list[DiscountRow] = Field(default_factory=list, max_length=30)
+    years: list[DiscountRow] = Field(default_factory=list, max_length=30)
+    optional: list[OptionalItem] = Field(default_factory=list, max_length=50)
+
+
+class DisabledRateCard(BaseModel, extra="forbid"):
+    enabled: Literal[False]
+
+
+class SaveRateCard(BaseModel):
+    group: Literal["rate"]
+    rate: RateCardInput | DisabledRateCard
+
+
+class SaveHostingPlans(BaseModel):
+    group: Literal["plans"]
+    enabled: bool
+    rows: list[HostingPlan] = Field(max_length=30)
+
+
+class SaveDiscounts(BaseModel):
+    group: Literal["years", "vol"]
+    enabled: bool
+    rows: list[DiscountRow] = Field(max_length=30)
+
+
+class SaveOptionalItems(BaseModel):
+    group: Literal["optional"]
+    enabled: bool
+    rows: list[OptionalItem] = Field(max_length=50)
+
+
+OrderOptionInput = Annotated[
+    SaveRateCard | SaveHostingPlans | SaveDiscounts | SaveOptionalItems,
+    Field(discriminator="group"),
+]
 
 
 SettingValue = Annotated[str, StringConstraints(max_length=1000)] | bool
@@ -105,7 +141,7 @@ class InventorySettingsInput(BaseModel):
 
 
 class PricingOptions(BaseModel):
-    plan: str = Field(min_length=1, max_length=100)
+    plan: str = Field(max_length=100)
     years: int = Field(ge=1, le=100)
     express: bool
     existing: int = Field(ge=0, le=100000)
