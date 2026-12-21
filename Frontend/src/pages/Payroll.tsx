@@ -1,3 +1,4 @@
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import {
@@ -78,6 +79,7 @@ export default function Payroll({ screen = "payroll" }: PayrollProps) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  useAutoDismissMessage(notice, setNotice);
 
   const [overview, setOverview] = useState<PayrollEmployeeMonth[]>([]);
   const [payments, setPayments] = useState<PayrollPaymentItem[]>([]);

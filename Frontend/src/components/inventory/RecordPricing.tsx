@@ -1,9 +1,20 @@
 import { useState } from "react";
-import type { Company, InventoryColumns, Product, Profile, Rate } from "@/api/inventory";
+import { ChevronDown, Download, Plus, Trash2 } from "lucide-react";
+import type { ColumnGroup, Company, InventoryColumn, InventoryColumns, OrderOptionTitles, Product, Profile, Rate } from "@/api/inventory";
 import { calc, CURRENCIES, inr, OUTCOMES, STAGES, STATES, STEPS } from "./documentEngine";
-import { Field, Flag, NumberField, TextField, buttonClass, inputClass, inventoryCard, tableClass } from "./InventoryFields";
-import { ColumnInput, columnValue, columnsFor, displayColumn } from "./InventoryColumns";
+import { Field, Flag, NumberField, TextField, buttonClass, inputClass, inventoryCard, pricingTableClass, primaryClass } from "./InventoryFields";
+import { ColumnInput, columnValue, columnsFor, displayColumn, inventoryColumnLabel, orderOptionTitles, rateColumnValue } from "./InventoryColumns";
 import { downloadCsv } from "./DocumentPreview";
+
+export function enabledPricingRate(rate: Rate): Rate {
+  return {
+    ...rate,
+    plans: rate.plans.filter((plan) => plan.enabled !== false),
+    years: rate.years.filter(([, , extra]) => extra?.enabled !== false),
+    vol: rate.vol.filter(([, , extra]) => extra?.enabled !== false),
+    optional: rate.optional.filter((item) => item.enabled !== false),
+  };
+}
 
 export function makeClient(profile: Profile, defaults: Record<string, string>, docs: {
   code: string; reference: string; revision: number; status: string; issued_at: string; versioned: boolean; meta: Record<string, string | boolean>;
@@ -19,122 +30,236 @@ export function makeClient(profile: Profile, defaults: Record<string, string>, d
   };
 }
 
-export function RecordPricing({ profile, setProfile, defaults, rate, company, products, columns, readOnly }: {
+function PricingValues({ columns, read }: {
+  columns: InventoryColumn[];
+  read: (key: string) => unknown;
+}) {
+  if (!columns.length) return null;
+  return <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg bg-gray-50 p-3 dark:bg-white/5">
+    {columns.map((column) => <div key={column.key} className="min-w-0">
+      <dt className="break-words text-xs text-gray-500 dark:text-gray-400">{column.label}</dt>
+      <dd className="mt-0.5 break-words text-sm font-medium">{displayColumn(column, read(column.key))}</dd>
+    </div>)}
+  </dl>;
+}
+
+export function RecordPricing({ profile, setProfile, defaults, rate, company, products, columns, titles, readOnly }: {
   profile: Profile; setProfile: (profile: Profile) => void; defaults: Record<string, string>;
-  rate: Rate; company: Company; products: Product[]; columns?: InventoryColumns; readOnly: boolean;
+  rate: Rate; company: Company; products: Product[]; columns?: InventoryColumns;
+  titles?: OrderOptionTitles; readOnly: boolean;
 }) {
   const [productId, setProductId] = useState("");
-  const client = makeClient(profile, defaults, [], "");
-  const result = calc(client, rate, company);
+  const result = calc(makeClient(profile, defaults, [], ""), rate, company);
   const options = profile.options;
+  const hostingEnabled = rate.groupsEnabled?.plans !== false;
+  const termsEnabled = hostingEnabled && rate.groupsEnabled?.years !== false;
+  const volumeEnabled = rate.groupsEnabled?.vol !== false;
+  const optionalEnabled = rate.groupsEnabled?.optional !== false;
   const fields = { ...defaults, ...profile.fields };
   const patchOptions = (patch: Partial<Profile["options"]>) => setProfile({ ...profile, options: { ...options, ...patch } });
   const patchFields = (patch: Record<string, string>) => setProfile({ ...profile, fields: { ...profile.fields, ...patch } });
   const patchProduct = (id: string, patch: Partial<Product>) => setProfile({
     ...profile, products: profile.products.map((product) => product.id === id ? { ...product, ...patch } : product),
   });
-  const available = products.filter((item) => item.active && !profile.products.some((selected) => selected.id === item.id));
+  const available = products.filter((item) => item.active !== false && !profile.products.some((selected) => selected.id === item.id));
   const region = fields.region ?? "TN";
-  const productColumns = columnsFor("products", columns);
-  const columnLabel = (group: "plans" | "years" | "optional", key: string, fallback: string) =>
-    columnsFor(group, columns).find((column) => column.key === key)?.label ?? fallback;
-  const planInfo = rate.plans.find((plan) => plan.name === options.plan);
-  const termInfo = rate.years.find(([years]) => years === options.years)?.[2];
-  const details = (group: "plans" | "years" | "optional", row: Parameters<typeof columnValue>[0]) =>
-    columnsFor(group, columns).filter((column) => column.key.startsWith("custom_") && columnValue(row, column.key) != null)
-      .map((column) => `${column.label}: ${displayColumn(column, columnValue(row, column.key))}`).join(" · ");
-  return <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
-    <fieldset disabled={readOnly} className="min-w-0 space-y-4">
-      <section className={inventoryCard}>
-        <h2 className="font-semibold">Selected products</h2>
-        <div className="flex flex-wrap items-end gap-3">
+  const visibleColumns = (group: ColumnGroup) => columnsFor(group, columns).filter((column) => column.showInPricing !== false);
+  const productColumns = visibleColumns("products");
+  const rateColumns = visibleColumns("rate");
+  const planColumns = visibleColumns("plans");
+  const termColumns = visibleColumns("years");
+  const volumeColumns = visibleColumns("vol");
+  const optionalColumns = visibleColumns("optional");
+  const showPlans = hostingEnabled && planColumns.length > 0;
+  const showTerms = termsEnabled && termColumns.length > 0;
+  const planName = planColumns.find(({ key }) => key === "name");
+  const termYears = termColumns.find(({ key }) => key === "years");
+  const itemName = optionalColumns.find(({ key }) => key === "name");
+  const plan = rate.plans.find(({ name }) => name === options.plan);
+  const term = rate.years.find(([years]) => years === options.years);
+  const showExisting = rate.existingOn !== false && rateColumns.some(({ key }) => key === "existing");
+  const showExpress = rate.expressOn !== false && rateColumns.some(({ key }) => key === "expressPct");
+  const title = (group: keyof OrderOptionTitles) => titles?.[group] ?? orderOptionTitles[group];
+  const label = (group: ColumnGroup, key: string, fallback: string) => inventoryColumnLabel(columns, group, key, fallback);
+  const showSkuSummary = productColumns.some(({ key }) => key === "skus");
+  const showBatchSummary = rateColumns.some(({ key }) => key === "batch");
+  const productExportColumns = productColumns.map((column) => column.label);
+  const productsById = new Map(profile.products.map((product) => [product.id, product]));
+  const quoteLines: [string, number][] = [
+    ["Content creation", result.creation],
+    ...(hostingEnabled ? [
+      [label("plans", "onb", "Onboarding"), result.onboarding],
+      [label("plans", "host", titles?.plans ?? "Hosting"), result.hosting],
+    ] as [string, number][] : []),
+    ["Subtotal", result.subtotal],
+    ...result.taxLines.map(({ label, amt }): [string, number] => [label, amt]),
+  ];
+  const milestones: [string, number][] = [["Milestone 1", result.m1], ["Milestone 2", result.m2]];
+  if (hostingEnabled) milestones.push(["Milestone 3", result.m3]);
+
+  return <div className="space-y-4">
+    <fieldset disabled={readOnly} className={`${inventoryCard} min-w-0`}>
+      <h2 className="font-medium">Selected products</h2>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="w-full sm:max-w-xs">
           <Field label="Catalog product"><select className={inputClass} value={productId} onChange={(event) => setProductId(event.target.value)}>
             <option value="">Choose a product</option>{available.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
           </select></Field>
-          <button type="button" className={buttonClass} disabled={!productId} onClick={() => {
-            const item = available.find((product) => product.id === productId);
-            if (item) setProfile({ ...profile, products: [...profile.products, item] });
-            setProductId("");
-          }}>Add to pricing</button>
         </div>
-        <div className="overflow-x-auto"><table className={tableClass}>
-          <thead><tr>{productColumns.map((column) => <th key={column.key}>{column.label}</th>)}<th>Tier</th><th>Line total</th><th>Actions</th></tr></thead>
-          <tbody>{profile.products.map((product, index) => <tr key={product.id}>
-            {productColumns.map((column) => <td key={column.key} className="min-w-24">
-              {["q1", "q2", "skus", "formats"].includes(column.key)
-                ? <ColumnInput column={{ ...column, label: `${product.name} ${column.label}` }} labelled={false} value={columnValue(product, column.key)}
+        <button type="button" className={primaryClass} disabled={!productId} onClick={() => {
+          const item = available.find((product) => product.id === productId);
+          if (item) setProfile({ ...profile, products: [...profile.products, item] });
+          setProductId("");
+        }}><Plus size={16} />Add to pricing</button>
+      </div>
+      <div className="overflow-x-auto"><table className={pricingTableClass} aria-label="Selected products">
+        <thead><tr>{productColumns.map((column) => <th key={column.key} scope="col">{column.label}</th>)}
+          <th scope="col">Tier</th><th scope="col" className="whitespace-nowrap text-right">Line total</th>
+          <th scope="col" className="w-1 text-center">Actions</th>
+        </tr></thead>
+        <tbody>{profile.products.map((product, index) => <tr key={product.id}>
+          {productColumns.map((column) => <td key={column.key} className={column.type === "yesno" ? "text-center" : undefined}>
+            {["q1", "q2", "skus", "formats"].includes(column.key)
+              ? <div className={column.type === "number" ? "w-16" : undefined}>
+                <ColumnInput column={{ ...column, label: `${product.name} ${column.label}` }} labelled={false} value={columnValue(product, column.key)}
                   onChange={(value) => patchProduct(product.id, { [column.key]: value })} />
-                : displayColumn(column, columnValue(product, column.key))}
-            </td>)}
-            <td>{result.items[index]?.tier}</td>
-            <td className="whitespace-nowrap">{inr(result.items[index]?.line ?? 0)}</td>
-            <td><button type="button" className={buttonClass} aria-label={`Remove ${product.name}`}
-              onClick={() => setProfile({ ...profile, products: profile.products.filter((item) => item.id !== product.id) })}>Remove</button></td>
-          </tr>)}
-          {!profile.products.length && <tr><td colSpan={productColumns.length + 3} className="text-gray-500">No products selected.</td></tr>}</tbody>
-        </table></div>
-      </section>
-      <section className={inventoryCard}>
-        <h2 className="font-semibold">Order options</h2>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label={columnLabel("plans", "name", "Hosting plan")}><select className={inputClass} value={options.plan} onChange={(event) => patchOptions({ plan: event.target.value })}>
-            {rate.plans.map((plan) => <option key={plan.name}>{plan.name}</option>)}
-          </select></Field>
-          <Field label={columnLabel("years", "years", "Term (years)")}><select className={inputClass} value={options.years} onChange={(event) => patchOptions({ years: Number(event.target.value) })}>
-            {rate.years.map(([years]) => <option key={years}>{years}</option>)}
-          </select></Field>
-          {rate.existingOn !== false && <NumberField label="Existing objects" value={options.existing} onChange={(existing) => patchOptions({ existing: Math.max(0, existing) })} />}
-        </div>
-        {rate.expressOn !== false && <Flag label="Express delivery" checked={options.express} onChange={(express) => patchOptions({ express })} />}
-        {planInfo && details("plans", planInfo) && <p className="text-sm text-gray-500">{details("plans", planInfo)}</p>}
-        {termInfo && details("years", { extra: termInfo }) && <p className="text-sm text-gray-500">{details("years", { extra: termInfo })}</p>}
-        {rate.optional.length > 0 && <div className="grid gap-3 sm:grid-cols-2">
-          {rate.optional.map((item) => <NumberField key={item.k} label={`${item.name} (${item.unit || "quantity"})${details("optional", item) ? ` · ${details("optional", item)}` : ""}`}
-            value={options.optional[item.k] ?? 0} onChange={(value) => patchOptions({ optional: { ...options.optional, [item.k]: Math.max(0, value) } })} />)}
-        </div>}
-      </section>
-      <section className={inventoryCard}>
-        <h2 className="font-semibold">Region and tax</h2>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Region"><select className={inputClass} value={region}
-            onChange={(event) => patchFields({ region: event.target.value, stateCode: event.target.value === "TN" ? "33" : "" })}>
-            <option value="TN">India · Tamil Nadu</option><option value="IN">India · Other state</option><option value="INTL">International</option>
-          </select></Field>
-          {region === "IN" && <Field label="State"><select className={inputClass} value={fields.stateCode ?? ""} onChange={(event) => patchFields({ stateCode: event.target.value })}>
-            <option value="">Choose a state</option>{Object.entries(STATES).filter(([code]) => code !== "33").map(([code, state]) => <option value={code} key={code}>{state}</option>)}
-          </select></Field>}
-          {region === "INTL" ? <>
-            <TextField label="Country" value={fields.country ?? ""} onChange={(country) => patchFields({ country })} />
-            <TextField label="Tax or registration ID" value={fields.taxId ?? ""} onChange={(taxId) => patchFields({ taxId })} />
-          </> : <TextField label="GSTIN" value={fields.gstin ?? ""} onChange={(gstin) => patchFields({ gstin })} />}
-          <Field label="Currency"><select className={inputClass} value={fields.currency ?? "INR"} onChange={(event) => patchFields({ currency: event.target.value })}>
-            {CURRENCIES.map((currency) => <option key={currency}>{currency}</option>)}
-          </select></Field>
-          {fields.currency && fields.currency !== "INR" && <NumberField label="INR per unit" value={Number(fields.fx) || 0} step={0.0001}
-            onChange={(value) => patchFields({ fx: String(Math.max(0, value)) })} />}
-          {region !== "INTL" && <Flag label="SEZ unit" checked={fields.sez === "true"} onChange={(sez) => patchFields({ sez: String(sez) })} />}
-        </div>
-      </section>
+              </div> : displayColumn(column, columnValue(product, column.key))}
+          </td>)}
+          <td>{result.items[index]?.tier}</td>
+          <td className="whitespace-nowrap text-right tabular-nums">{inr(result.items[index]?.line ?? 0)}</td>
+          <td className="text-center"><button type="button" className={buttonClass}
+            aria-label={`Remove ${product.name}`} title={`Remove ${product.name}`}
+            onClick={() => setProfile({ ...profile, products: profile.products.filter((item) => item.id !== product.id) })}>
+            <Trash2 size={15} />
+          </button></td>
+        </tr>)}
+        {!profile.products.length && <tr><td colSpan={productColumns.length + 3} className="text-center text-gray-500">No products selected.</td></tr>}</tbody>
+      </table></div>
     </fieldset>
-    <section className={inventoryCard}>
-      <h2 className="font-semibold">Quote summary</h2>
-      {result.overPlan && <p className="text-sm text-warning-700 dark:text-warning-300">Plan capacity exceeded. Suggested plan {result.suggested}.</p>}
-      <dl className="space-y-2 text-sm">
-        {([
-          ["Content creation", result.creation], ["Onboarding", result.onboarding], ["Hosting", result.hosting],
-          ["Subtotal", result.subtotal], ...result.taxLines.map((line) => [line.label, line.amt] as const),
-          ["Total", result.total], ["Optional items", result.optTotal],
-          ["Milestone 1", result.m1], ["Milestone 2", result.m2], ["Milestone 3", result.m3],
-        ] as const).map(([label, value]) => <div key={label} className={`flex justify-between gap-3 ${label === "Total" ? "border-t pt-2 font-semibold dark:border-gray-800" : ""}`}><dt>{label}</dt><dd>{inr(value)}</dd></div>)}
-      </dl>
-      <p className="text-sm text-gray-500">{result.n} products · {result.skus} SKUs · {result.batches} batches · {result.days} working days</p>
-      <button type="button" className={buttonClass} onClick={() => downloadCsv([
-        ["Product", "Tier", "SKUs", "Extra formats", "Amount (INR)"], ...result.items.map((item) => [item.name, item.tier, item.skus, item.formats, item.line]),
-        ["Creation", "", "", "", result.creation], ["Onboarding", "", "", "", result.onboarding], ["Hosting", "", "", "", result.hosting],
-        ["Subtotal", "", "", "", result.subtotal], ...result.taxLines.map((item) => [item.label, "", "", "", item.amt]),
-        ["Total", "", "", "", result.total],
-      ], "inventory-quote")}>Export pricing</button>
-    </section>
+    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <fieldset disabled={readOnly} className="min-w-0 space-y-4">
+        {(showPlans || showTerms) &&
+          <div className={`grid items-start gap-4 ${showPlans && showTerms ? "md:grid-cols-2" : ""}`}>
+            {showPlans && <section className={inventoryCard}>
+              <h2 className="font-medium">{title("plans")}</h2>
+              {planName && <Field label={planName.label}><select className={inputClass} value={options.plan} onChange={(event) => patchOptions({ plan: event.target.value })}>
+                {rate.plans.map(({ name }) => <option key={name}>{name}</option>)}
+              </select></Field>}
+              {plan && <PricingValues columns={planColumns.filter(({ key }) => key !== "name")} read={(key) => columnValue(plan, key)} />}
+            </section>}
+            {showTerms && <section className={inventoryCard}>
+              <h2 className="font-medium">{title("years")}</h2>
+              {termYears && <Field label={termYears.label}><select className={inputClass} value={options.years} onChange={(event) => patchOptions({ years: Number(event.target.value) })}>
+                {rate.years.map(([years]) => <option key={years}>{years}</option>)}
+              </select></Field>}
+              {term && <PricingValues columns={termColumns.filter(({ key }) => key !== "years")}
+                read={(key) => columnValue({ discount: term[1], extra: term[2] }, key)} />}
+            </section>}
+          </div>}
+        {rateColumns.length > 0 && <section className={inventoryCard}>
+          <h2 className="font-medium">{title("rate")}</h2>
+          {(showExisting || showExpress) && <div className="flex flex-wrap items-end gap-4">
+            {showExisting && <div className="w-full sm:max-w-56"><NumberField label={label("rate", "existing", "Existing objects")} value={options.existing}
+              onChange={(existing) => patchOptions({ existing: Math.max(0, existing) })} /></div>}
+            {showExpress && <div className="py-2"><Flag label={label("rate", "expressPct", "Express delivery")} checked={options.express} onChange={(express) => patchOptions({ express })} /></div>}
+          </div>}
+          <details className="group">
+            <summary className="mb-3 flex cursor-pointer list-none items-center gap-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+              <ChevronDown size={16} className="-rotate-90 group-open:rotate-0" />Rates and terms
+            </summary>
+            <PricingValues columns={rateColumns} read={(key) => rateColumnValue(rate, key)} />
+          </details>
+        </section>}
+        {volumeEnabled && volumeColumns.length > 0 && rate.vol.length > 0 && <section className={inventoryCard}>
+          <h2 className="font-medium">{title("vol")}</h2>
+          <div className="overflow-x-auto"><table className={pricingTableClass} aria-label={title("vol")}>
+            <thead><tr>{volumeColumns.map((column) => <th key={column.key} scope="col">{column.label}</th>)}</tr></thead>
+            <tbody>{rate.vol.map(([minimum, discount, extra]) => <tr key={minimum}>
+              {volumeColumns.map((column) => <td key={column.key}>{displayColumn(column, columnValue({ minimum, discount, extra }, column.key))}</td>)}
+            </tr>)}</tbody>
+          </table></div>
+        </section>}
+        {optionalEnabled && optionalColumns.length > 0 && rate.optional.length > 0 && <section className={inventoryCard}>
+          <h2 className="font-medium">{title("optional")}</h2>
+          <div className="overflow-x-auto"><table className={pricingTableClass} aria-label={title("optional")}>
+            <thead><tr>{optionalColumns.map((column) => <th key={column.key} scope="col">{column.label}</th>)}
+              {itemName && <th scope="col" className="w-24">Quantity</th>}
+            </tr></thead>
+            <tbody>{rate.optional.map((item) => <tr key={item.k}>
+              {optionalColumns.map((column) => <td key={column.key}>{displayColumn(column, columnValue(item, column.key))}</td>)}
+              {itemName && <td>
+                <input type="number" min={0} step={1} aria-label={`${item.name} quantity`} className={`${inputClass} min-w-16`}
+                  value={options.optional[item.k] ?? 0}
+                  onChange={(event) => patchOptions({ optional: { ...options.optional, [item.k]: Math.max(0, Number(event.target.value)) } })} />
+              </td>}
+            </tr>)}</tbody>
+          </table></div>
+        </section>}
+        <section className={inventoryCard}>
+          <h2 className="font-medium">Region and tax</h2>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <Field label="Region"><select className={inputClass} value={region}
+              onChange={(event) => patchFields({ region: event.target.value, stateCode: event.target.value === "TN" ? "33" : "" })}>
+              <option value="TN">India · Tamil Nadu</option><option value="IN">India · Other state</option><option value="INTL">International</option>
+            </select></Field>
+            {region === "IN" && <Field label="State"><select className={inputClass} value={fields.stateCode ?? ""} onChange={(event) => patchFields({ stateCode: event.target.value })}>
+              <option value="">Choose a state</option>{Object.entries(STATES).filter(([code]) => code !== "33").map(([code, state]) => <option value={code} key={code}>{state}</option>)}
+            </select></Field>}
+            {region === "INTL" ? <>
+              <TextField label="Country" value={fields.country ?? ""} onChange={(country) => patchFields({ country })} />
+              <TextField label="Tax or registration ID" value={fields.taxId ?? ""} onChange={(taxId) => patchFields({ taxId })} />
+            </> : <TextField label="GSTIN" value={fields.gstin ?? ""} onChange={(gstin) => patchFields({ gstin })} />}
+            <Field label="Currency"><select className={inputClass} value={fields.currency ?? "INR"} onChange={(event) => patchFields({ currency: event.target.value })}>
+              {CURRENCIES.map((currency) => <option key={currency}>{currency}</option>)}
+            </select></Field>
+            {fields.currency && fields.currency !== "INR" && <NumberField label="INR per unit" value={Number(fields.fx) || 0} step={0.0001}
+              onChange={(value) => patchFields({ fx: String(Math.max(0, value)) })} />}
+          </div>
+          {region !== "INTL" && <Flag label="SEZ unit" checked={fields.sez === "true"} onChange={(sez) => patchFields({ sez: String(sez) })} />}
+        </section>
+      </fieldset>
+      <section className={`${inventoryCard} min-w-0 xl:sticky xl:top-24`}>
+        <h2 className="font-medium">Quote summary</h2>
+        {result.overPlan && <p className="rounded-lg bg-warning-50 p-3 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-300">
+          Plan capacity exceeded. Suggested plan {result.suggested}.
+        </p>}
+        <dl className="space-y-2 text-sm">
+          {quoteLines.map(([label, amount]) => <div key={label} className="flex justify-between gap-2">
+            <dt className="text-gray-600 dark:text-gray-400">{label}</dt><dd className="tabular-nums">{inr(amount)}</dd>
+          </div>)}
+          <div className="flex items-center justify-between gap-2 border-t border-gray-200 pt-3 font-semibold dark:border-gray-800">
+            <dt>Total</dt><dd className="text-lg tabular-nums">{inr(result.total)}</dd>
+          </div>
+        </dl>
+        {optionalEnabled && rate.optional.length > 0 && <p className="flex justify-between gap-2 rounded-lg bg-gray-50 p-3 text-sm dark:bg-white/5">
+          <span>{title("optional")}</span><span className="tabular-nums">{inr(result.optTotal)}</span>
+        </p>}
+        <dl className="space-y-2 border-t border-gray-200 pt-3 text-sm dark:border-gray-800">
+          {milestones.map(([label, amount]) => <div key={label} className="flex justify-between gap-2">
+            <dt className="text-gray-600 dark:text-gray-400">{label}</dt><dd className="tabular-nums">{inr(amount)}</dd>
+          </div>)}
+        </dl>
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          {result.n} products
+          {showSkuSummary && ` · ${result.skus} ${label("products", "skus", "SKUs")}`}
+          {showBatchSummary && ` · ${result.batches} batches`}
+          {` · ${result.days} working days`}
+        </p>
+        <button type="button" className={buttonClass} onClick={() => downloadCsv([
+          [...productExportColumns, "Tier", "Amount (INR)"],
+          ...result.items.map((item) => {
+            const product = productsById.get(item.id);
+            const values = productColumns.map((column) => {
+              const value = product && columnValue(product, column.key);
+              return value == null ? "" : typeof value === "number" && column.type === "number" ? value : displayColumn(column, value);
+            });
+            return [...values, item.tier, item.line];
+          }),
+          ...quoteLines.map(([name, amount]) => [name, ...productExportColumns.map(() => ""), amount]),
+          ["Total", ...productExportColumns.map(() => ""), result.total],
+        ], "inventory-quote")}><Download size={16} />Export pricing</button>
+      </section>
+    </div>
   </div>;
 }
 

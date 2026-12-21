@@ -567,6 +567,7 @@ export default function Teams() {
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [teams, setTeams] = useState<Team[]>([]);
   const [apiError, setApiError] = useState("");
+  useAutoDismissMessage(apiError, setApiError, 6000);
   const [successMessage, setSuccessMessage] = useState("");
   useAutoDismissMessage(successMessage, setSuccessMessage);
   const [, setIsLoading] = useState(true);

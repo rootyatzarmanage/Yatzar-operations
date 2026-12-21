@@ -178,6 +178,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
   const [page, setPage] = useState(1);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [apiError, setApiError] = useState("");
+  useAutoDismissMessage(apiError, setApiError, 6000);
   const [notice, setNotice] = useState("");
   const [reminderMeeting, setReminderMeeting] = useState<Meeting | null>(null);
   const [selectedMeeting, setSelectedMeeting] = useState<Meeting | null>(null);

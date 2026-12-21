@@ -3,30 +3,38 @@ import { useNavigate } from "react-router";
 import { getGlobalCalendar, type CalendarOverviewItem } from "@/api/notifications";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
+import CalendarMonthYear from "@/components/common/CalendarMonthYear";
 
-const monthDate = (value: Date) => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}`;
 const localDate = (value: Date) => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
 
 export default function GlobalCalendar() {
-  const [month, setMonth] = useState(monthDate(new Date()));
+  const [month, setMonth] = useState(() => new Date());
   const [items, setItems] = useState<CalendarOverviewItem[]>([]);
   const [error, setError] = useState("");
   const navigate = useNavigate();
+  const year = month.getFullYear();
+  const monthNumber = month.getMonth();
 
   useEffect(() => {
-    const [year, monthNumber] = month.split("-").map(Number);
-    const first = new Date(year, monthNumber - 1, 1);
-    const last = new Date(year, monthNumber, 0);
-    void getGlobalCalendar(localDate(first), localDate(last)).then(setItems).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Unable to load calendar."));
-  }, [month]);
+    let active = true;
+    setError("");
+    setItems([]);
+    const first = new Date(year, monthNumber, 1);
+    const last = new Date(year, monthNumber + 1, 0);
+    void getGlobalCalendar(localDate(first), localDate(last)).then((next) => {
+      if (active) setItems(next);
+    }).catch((reason: unknown) => {
+      if (active) setError(reason instanceof Error ? reason.message : "Unable to load calendar.");
+    });
+    return () => { active = false; };
+  }, [year, monthNumber]);
 
-  const [year, monthNumber] = month.split("-").map(Number);
-  const firstDay = new Date(year, monthNumber - 1, 1);
-  const daysInMonth = new Date(year, monthNumber, 0).getDate();
-  const gridStart = new Date(year, monthNumber - 1, 1 - firstDay.getDay());
+  const firstDay = new Date(year, monthNumber, 1);
+  const daysInMonth = new Date(year, monthNumber + 1, 0).getDate();
+  const gridStart = new Date(year, monthNumber, 1 - firstDay.getDay());
   const days = Array.from({ length: Math.ceil((firstDay.getDay() + daysInMonth) / 7) * 7 }, (_, index) => {
     const date = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + index);
-    return { date: localDate(date), day: date.getDate(), currentMonth: date.getMonth() === monthNumber - 1 };
+    return { date: localDate(date), day: date.getDate(), currentMonth: date.getMonth() === monthNumber };
   });
   const grouped = new Map<string, CalendarOverviewItem[]>();
   for (const item of items) grouped.set(item.date, [...(grouped.get(item.date) ?? []), item]);
@@ -35,9 +43,9 @@ export default function GlobalCalendar() {
     <PageMeta title="Calendar | Yatzar Operations" description="Workspace activity calendar" />
     <PageBreadcrumb pageTitle="Calendar" />
     <section className="rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-[#303030] dark:bg-[#000]">
-      <header className="flex items-center justify-between border-b border-gray-200 p-5 dark:border-[#303030]">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 p-5 dark:border-[#303030]">
         <div><h2 className="text-lg font-semibold">Calendar</h2><p className="mt-1 text-sm text-gray-500">Workspaces and activity totals by date.</p></div>
-        <input aria-label="Calendar month" type="month" value={month} onChange={(event) => setMonth(event.target.value)} className="rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm dark:border-[#454545] dark:text-gray-200" />
+        <CalendarMonthYear date={month} onChange={setMonth} />
       </header>
       {error && <p role="alert" className="p-4 text-sm text-red-600">{error}</p>}
       <div className="grid grid-cols-7 border-b border-gray-200 text-center text-xs font-medium uppercase text-gray-500 dark:border-[#303030] dark:text-gray-400">{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <div key={day} className="p-3">{day}</div>)}</div>

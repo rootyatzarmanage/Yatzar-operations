@@ -1,8 +1,10 @@
 import { API_BASE, getAuthToken, request } from "@/api/client";
 
 export type ColumnType = "text" | "number" | "percent" | "yesno" | "date" | "status";
-export type InventoryColumn = { key: string; label: string; type: ColumnType };
-export type ColumnGroup = "products" | "rate" | "company" | "plans" | "years" | "vol" | "optional";
+export type InventoryColumn = { key: string; label: string; type: ColumnType; showInPricing?: boolean };
+export type OrderOptionGroup = "plans" | "years" | "vol" | "optional";
+export type ColumnGroup = "products" | "rate" | "company" | OrderOptionGroup;
+export type OrderOptionTitles = Partial<Record<"rate" | OrderOptionGroup, string>>;
 export type ColumnValues = Record<string, string | number | boolean>;
 export type InventoryColumns = Partial<Record<ColumnGroup, InventoryColumn[]>>;
 export type DiscountRow = [number, number, ColumnValues?];
@@ -50,6 +52,8 @@ export function findTemplateVersion(template: Template, version: number): Templa
 
 export type Company = Record<string, string | boolean>;
 export type Rate = {
+  enabled?: boolean;
+  groupsEnabled?: Partial<Record<OrderOptionGroup, boolean>>;
   version: string;
   date: string;
   tiers: Record<"Simple" | "Standard" | "Complex", number>;
@@ -67,10 +71,10 @@ export type Rate = {
   payDays: number;
   renewCap: number;
   extra?: ColumnValues;
-  plans: { name: string; max: number; onb: number; host: number; per: number; extra?: ColumnValues }[];
+  plans: { name: string; max: number; onb: number; host: number; per: number; enabled?: boolean; extra?: ColumnValues }[];
   vol: DiscountRow[];
   years: DiscountRow[];
-  optional: { k: string; name: string; rate: number; unit: string; extra?: ColumnValues }[];
+  optional: { k: string; name: string; rate: number; unit: string; enabled?: boolean; extra?: ColumnValues }[];
 };
 
 export type Profile = {
@@ -122,6 +126,7 @@ export type Mail = {
 type Inventory = {
   products: Product[];
   columns?: InventoryColumns;
+  order_option_titles?: OrderOptionTitles;
   templates: Template[];
   reserved_template_codes?: string[];
   company: Company;
@@ -151,17 +156,17 @@ export const saveProduct = (workspace: string, product: Product) =>
   request<Product>(`${inventoryPath(workspace)}/products/${product.id}`, json("PUT", product));
 export const deleteProduct = (workspace: string, id: string) =>
   request<boolean>(`${inventoryPath(workspace)}/products/${id}`, { method: "DELETE" });
-const templateUpdatesChannel = (workspace: string) =>
-  typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(`inventory-templates:${workspace}`);
+const inventoryUpdatesChannel = (workspace: string) =>
+  typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(`inventory-updates:${workspace}`);
 
-export function subscribeToTemplateUpdates(workspace: string, refresh: () => void) {
-  const channel = templateUpdatesChannel(workspace);
+export function subscribeToInventoryUpdates(workspace: string, refresh: () => void) {
+  const channel = inventoryUpdatesChannel(workspace);
   channel?.addEventListener("message", refresh);
   return () => channel?.close();
 }
 
-function notifyTemplateUpdate(workspace: string) {
-  const channel = templateUpdatesChannel(workspace);
+function notifyInventoryUpdate(workspace: string) {
+  const channel = inventoryUpdatesChannel(workspace);
   channel?.postMessage("updated");
   channel?.close();
 }
@@ -170,16 +175,20 @@ export const saveTemplate = async (workspace: string, template: Template) => {
   const { code, name, stage, kind, body, subject, version, versioned, fy, internal, params, defaults } = template;
   const saved = await request<Template>(`${inventoryPath(workspace)}/templates/${code}`,
     json("PUT", { code, name, stage, kind, body, subject, versioned, fy, internal, params, defaults, expected_version: version }));
-  notifyTemplateUpdate(workspace);
+  notifyInventoryUpdate(workspace);
   return saved;
 };
 export const deleteTemplate = async (workspace: string, code: string) => {
   const deleted = await request<boolean>(`${inventoryPath(workspace)}/templates/${code}`, { method: "DELETE" });
-  if (deleted) notifyTemplateUpdate(workspace);
+  if (deleted) notifyInventoryUpdate(workspace);
   return deleted;
 };
-export const saveInventorySettings = (workspace: string, company: Company, rate: Rate) =>
-  request<{ company: Company; rate: Rate }>(`${inventoryPath(workspace)}/settings`, json("PUT", { company, rate }));
+type InventorySettings = { company?: Company; rate?: Rate };
+export const saveInventorySettings = async (workspace: string, settings: InventorySettings) => {
+  const saved = await request<InventorySettings>(`${inventoryPath(workspace)}/settings`, json("PUT", settings));
+  notifyInventoryUpdate(workspace);
+  return saved;
+};
 export const getInventoryRecord = (workspace: string, record: string) =>
   request<InventoryRecord>(recordPath(workspace, record));
 export const uploadInventoryFile = (workspace: string, record: string, file: File) => {
@@ -246,5 +255,8 @@ export const saveInventoryBatch = (workspace: string, messages: InventoryBatchMe
   request<Mail[]>(`${inventoryPath(workspace)}/mail/batch`, json("POST", { messages }));
 
 
-export const saveInventoryColumns = (workspace: string, group: ColumnGroup, columns: InventoryColumn[]) =>
-  request<InventoryColumn[]>(`${inventoryPath(workspace)}/columns/${group}`, json("PUT", { columns }));
+export const saveInventoryColumns = async (workspace: string, group: ColumnGroup, columns: InventoryColumn[], title?: string) => {
+  const saved = await request<InventoryColumn[]>(`${inventoryPath(workspace)}/columns/${group}`, json("PUT", { columns, title }));
+  notifyInventoryUpdate(workspace);
+  return saved;
+};

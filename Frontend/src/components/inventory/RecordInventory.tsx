@@ -1,14 +1,16 @@
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { useEffect, useMemo, useState } from "react";
 import {
-  deleteInventoryFile, downloadInventoryFile, findTemplateVersion, getDocument, getInventory, getInventoryMail, getInventoryRecord, issueDocument, saveInventoryProfile, subscribeToTemplateUpdates, uploadInventoryFile,
+  deleteInventoryFile, downloadInventoryFile, findTemplateVersion, getDocument, getInventory, getInventoryMail, getInventoryRecord, issueDocument, saveInventoryProfile, subscribeToInventoryUpdates, uploadInventoryFile,
   type Company, type InventoryRecord, type IssuedDocument, type Mail, type Profile, type Template,
 } from "@/api/inventory";
 import { DEFAULT_RATE, DEFAULT_SETTINGS, CLIENT_FIELD_MAP, SETTINGS_FIELD_MAP, PARAM_DEFS, STAGES, calc, documentFieldKeys, pageHTML, renderDoc } from "./documentEngine";
 import { DocumentPreview, downloadWord, printDocument, safeDocument } from "./DocumentPreview";
 import { Field, InventoryMessage, TextField, TemplateTypeSelect, buttonClass, inputClass, inventoryCard, primaryClass, tableClass } from "./InventoryFields";
-import { makeClient, RecordPricing, RecordProgress } from "./RecordPricing";
+import { enabledPricingRate, makeClient, RecordPricing, RecordProgress } from "./RecordPricing";
 import InventoryComposer, { draftFromMail, type MailDraft } from "./InventoryComposer";
 import InventoryDialog from "./InventoryDialog";
+import { inventoryLabels } from "./InventoryColumns";
 
 export type RecordInventoryTab = "Documents" | "Register" | "Pricing" | "Progress" | "Mail";
 export type RecordInventoryProps = {
@@ -47,6 +49,7 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  useAutoDismissMessage(message, setMessage);
   const dirty = profile !== savedProfile;
   const recordTemplates = config?.templates.filter((item) => !item.internal) ?? [];
   const availableTemplates = recordTemplates.filter((item) => item.kind === templateKind);
@@ -78,7 +81,7 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
       if (!current) return;
       setConfig(settings);
       setEntry(details);
-      const rate = settings.rate ?? DEFAULT_RATE;
+      const rate = enabledPricingRate(settings.rate ?? DEFAULT_RATE);
       const initial = details.profile ?? blankProfile(rate.plans.find((plan) => plan.name === "Starter")?.name ?? rate.plans[0].name, rate.years[0][0]);
       setProfile(initial);
       setSavedProfile(initial);
@@ -98,7 +101,7 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
           ? selected : latest.templates.find((item) => item.kind === "doc" && !item.internal)?.code ?? latest.templates.find((item) => !item.internal)?.code ?? "");
       }).catch(() => {});
     };
-    const unsubscribe = subscribeToTemplateUpdates(workspace, refresh);
+    const unsubscribe = subscribeToInventoryUpdates(workspace, refresh);
     window.addEventListener("focus", refresh);
     return () => {
       requestId++;
@@ -134,11 +137,21 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
     catch (reason) { setError(errorText(reason)); }
     finally { setBusy(false); }
   };
+  useAutoDismissMessage(entry && config && profile ? error : "", setError, 6000);
+
   if (!entry || !config || !profile) return <div className={inventoryCard}>
     <InventoryMessage error={error} />{!error && <p role="status">Loading record inventory…</p>}
   </div>;
 
-  const rate = config.rate ?? DEFAULT_RATE;
+  const rate = enabledPricingRate(config.rate ?? DEFAULT_RATE);
+  const pricingEnabled = Boolean(config.rate) && rate.enabled !== false;
+  const label = inventoryLabels(config.columns, config.order_option_titles);
+  const documentLabel = (key: string) => {
+    const companyKey = SETTINGS_FIELD_MAP[key] ?? (key.startsWith("company.details.")
+      ? key.slice("company.details.".length).replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase()) : "");
+    const fallback = labelFor(key.replaceAll(".", " "));
+    return companyKey ? label("company", companyKey, fallback) : fallback;
+  };
   const company: Company = { ...DEFAULT_SETTINGS, email: config.workspace_from ?? "", ...config.company };
   for (const [key, setting] of Object.entries(SETTINGS_FIELD_MAP)) {
     const editedValue = profile.fields[key];
@@ -146,6 +159,7 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
   }
   const client = makeClient(profile, entry.defaults, entry.documents, customerNumber || record);
   if (!rate.plans.some((plan) => plan.name === client.opt.plan)) client.opt = { ...client.opt, plan: rate.plans[0].name };
+  if (!rate.years.some(([years]) => years === client.opt.years)) client.opt = { ...client.opt, years: rate.years[0][0] };
   const getRender = (item: Template, pending = false) => {
     const values = { ...client };
     const settings = { ...company };
@@ -160,7 +174,7 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
     for (const [key, setting] of Object.entries(SETTINGS_FIELD_MAP)) {
       if (profile.fields[key] !== undefined) settings[setting] = profile.fields[key];
     }
-    return renderDoc({ ...values, params }, item, { draft: !pending, pending }, rate, settings, { strip: pending && !item.internal });
+    return renderDoc({ ...values, params }, item, { draft: !pending, pending }, rate, settings, { strip: pending && !item.internal, label });
   };
   const render = template ? getRender(template) : undefined;
   const documentFields = template ? Array.from(new Set([
@@ -225,7 +239,7 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
       if (snapshot.missing.length) throw new Error(`Complete the document fields before issuing: ${snapshot.missing.join(", ")}.`);
       await saveDetails();
       const { invoice } = snapshot;
-      const issued = await issueDocument(workspace, record, crypto.randomUUID(), item, pageHTML(snapshot.html, company),
+      const issued = await issueDocument(workspace, record, crypto.randomUUID(), item, pageHTML(snapshot.html, company, label),
         invoice ? { milestone: invoice.milestone, totalText: invoice.fmt(invoice.total) } : {}, newReference);
       setVersionSelection({ code: item.code, value: issued.id });
       const latest = await getInventoryRecord(workspace, record);
@@ -278,13 +292,17 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
   const visibleIssuedPreview = issuedPreview?.id === selectedVersion?.id ? issuedPreview : undefined;
   return <div className="space-y-4 text-gray-800 dark:text-gray-200" aria-busy={busy}>
     <InventoryMessage error={error} message={message} />
-    {canUpdate && (tab === "Pricing" || tab === "Progress") && <div className="flex flex-wrap items-center justify-end gap-3">
+    {canUpdate && ((tab === "Pricing" && pricingEnabled) || tab === "Progress") && <div className="flex flex-wrap items-center justify-end gap-3">
       <p className="min-h-5 text-sm text-gray-500">{dirty ? "You have unsaved record details." : "\u00a0"}</p>
       <button type="button" className={primaryClass} disabled={busy || !dirty}
         onClick={() => void perform(saveDetails, "Record details saved.")}>Save details</button>
     </div>}
-    {tab === "Pricing" && <RecordPricing profile={{ ...profile, options: client.opt }} setProfile={setProfile}
-      defaults={entry.defaults} rate={rate} company={company} products={config.products} columns={config.columns} readOnly={!canUpdate || busy} />}
+    {tab === "Pricing" && (!pricingEnabled
+      ? <section className={inventoryCard}><h2 className="font-semibold">Pricing unavailable</h2>
+          <p className="text-sm text-gray-500">{config.rate ? "The workspace rate card is disabled." : "Set up a rate card in Products → Order options to use pricing."}</p></section>
+      : <RecordPricing profile={{ ...profile, options: client.opt }} setProfile={setProfile}
+      defaults={entry.defaults} rate={rate} company={company} products={config.products} columns={config.columns}
+      titles={config.order_option_titles} readOnly={!canUpdate || busy} />)}
     {tab === "Progress" && <RecordProgress profile={profile} setProfile={setProfile} readOnly={!canUpdate || busy}
       openDocument={openTemplate} documentCodes={recordTemplates.map((item) => item.code)} batchTotal={calc(client, rate, company).batches} />}
     {tab === "Documents" && <div className="grid items-start gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
@@ -314,9 +332,9 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
                 } else openIssueFlow([template.code]);
               }}>Issue document</button>)}
             {!selectedVersion && <>
-              <button type="button" className={buttonClass} onClick={() => downloadWord(pageHTML(render.html, company), `${template.code}-draft`)}>Word draft</button>
+              <button type="button" className={buttonClass} onClick={() => downloadWord(pageHTML(render.html, company, label), `${template.code}-draft`)}>Word draft</button>
               <button type="button" className={buttonClass} onClick={() => {
-                try { printDocument(pageHTML(render.html, company)); } catch (reason) { setError(errorText(reason)); }
+                try { printDocument(pageHTML(render.html, company, label)); } catch (reason) { setError(errorText(reason)); }
               }}>Print draft</button>
             </>}
           </div> : canIssue && <button type="button" className={primaryClass} disabled={busy}
@@ -358,14 +376,14 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
                 onClick={saveDocumentFields}>Save fields</button></div>}
             <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {documentFields.map((key) => {
-                return <TextField label={labelFor(key.replaceAll(".", " "))} key={key}
+                return <TextField label={documentLabel(key)} key={key}
                   value={valueForDocumentField(key)}
                   onChange={(value) => updateToken(key, value)} />;
               })}
             </div>
           </details>
         </fieldset>
-        <DocumentPreview html={pageHTML(render.html, company)} title={`${template.name} preview`} />
+        <DocumentPreview html={pageHTML(render.html, company, label)} title={`${template.name} preview`} />
         </>}
       </section>}
     </div>}
@@ -421,7 +439,7 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
       <h2 className="text-lg font-semibold">Confirm prefilled field changes</h2>
       <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">You changed values that were filled from this record or workspace. {pendingFieldAction.prompt}</p>
       <ul className="mt-3 max-h-40 list-inside list-disc overflow-y-auto text-sm">
-        {changedPrefilledFields.map((key) => <li key={key}>{labelFor(key.replaceAll(".", " "))}</li>)}
+        {changedPrefilledFields.map((key) => <li key={key}>{documentLabel(key)}</li>)}
       </ul>
       <div className="mt-5 flex justify-end gap-2">
         <button type="button" className={buttonClass} onClick={() => setPendingFieldAction(undefined)}>Cancel</button>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Filter, Pencil, Plus, X } from "lucide-react";
 import PageMeta from "@/components/common/PageMeta";
 import PageBreadCrumb from "@/components/common/PageBreadCrumb";
+import CalendarMonthYear from "@/components/common/CalendarMonthYear";
 import SearchableSelect from "@/components/common/SearchableSelect";
 import { listContacts, type Contact } from "@/api/contacts";
 import { createTask, listTasks, type TaskApi } from "@/api/task";
@@ -913,7 +914,13 @@ export default function Calendar() {
               </div>
             </div>
 
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white">{title}</h2>
+            <div className="flex flex-wrap items-center gap-3">
+              {view !== "month" && <h2 className="text-base font-semibold text-gray-900 dark:text-white">{title}</h2>}
+              <CalendarMonthYear date={calD} onChange={(date, changed) => {
+                setCalD(date);
+                if (view === "year" && changed === "month") setView("month");
+              }} />
+            </div>
 
             <SearchableSelect
               size="sm"

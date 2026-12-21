@@ -1,74 +1,118 @@
-import { Trash2 } from "lucide-react";
-import type { ColumnGroup, ColumnValues, Company, DiscountRow, InventoryColumn, InventoryColumns, Rate } from "@/api/inventory";
-import { Flag, buttonClass, inventoryCard, tableClass } from "./InventoryFields";
-import { ColumnInput, ManageColumns, columnValue, columnsFor, displayColumn } from "./InventoryColumns";
+import type { ReactNode } from "react";
+import type { ColumnGroup, ColumnValues, Company, DiscountRow, InventoryColumns, OrderOptionGroup, OrderOptionTitles, Rate } from "@/api/inventory";
+import { Flag, buttonClass, inventoryCard, pricingTableClass, primaryClass } from "./InventoryFields";
+import { ColumnInput, ManageColumnsButton, columnValue, columnsFor, displayColumn, orderOptionTitles, rateColumnValue, rateTierKey } from "./InventoryColumns";
 
-function OptionsTable({ title, group, rows, current, canEdit, onSaveColumns, add, remove, update, addLabel }: {
-  title: string; group: ColumnGroup; rows: (Record<string, unknown> & { extra?: ColumnValues })[];
-  current?: InventoryColumns; canEdit: boolean; onSaveColumns: (group: ColumnGroup, columns: InventoryColumn[]) => Promise<void>;
-  add: () => void; remove: (index: number) => void; update: (index: number, key: string, value: string | number | boolean) => void; addLabel: string;
+function SettingsTable({ title, rows }: {
+  title: string;
+  rows: { key: string; label: string; control: ReactNode }[];
+}) {
+  return <div className="overflow-x-auto">
+    <table className={`${pricingTableClass} table-fixed`} aria-label={title}>
+      <thead><tr><th scope="col" className="w-1/3">Field</th><th scope="col">Value</th></tr></thead>
+      <tbody>{rows.map(({ key, label, control }) => <tr key={key}>
+        <td>{label}</td>
+        <td>{control}</td>
+      </tr>)}
+      {!rows.length && <tr><td colSpan={2} className="text-gray-500">No fields configured.</td></tr>}</tbody>
+    </table>
+  </div>;
+}
+
+function OptionHeader({ title, enabled, onToggle, canEdit, onManageColumns, actions }: {
+  title: string; enabled: boolean; onToggle: (enabled: boolean) => void;
+  canEdit: boolean; onManageColumns: () => void; actions?: ReactNode;
+}) {
+  return <header className="flex flex-wrap items-center justify-between gap-2">
+    <h2 className="font-semibold">{title}</h2>
+    <div className="flex flex-wrap items-center gap-4">
+      <button type="button" role="switch" aria-label={`${title} enabled`} aria-checked={enabled}
+        disabled={!canEdit} onClick={() => onToggle(!enabled)}
+        className="inline-flex items-center gap-2 rounded-lg px-1 py-1 text-sm focus-visible:outline-2 focus-visible:outline-brand-500 disabled:cursor-default">
+        <span aria-hidden="true" className={`relative h-6 w-11 rounded-full transition-colors ${enabled ? "bg-brand-500" : "bg-gray-300 dark:bg-gray-700"}`}>
+          <span className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform ${enabled ? "translate-x-5" : ""}`} />
+        </span>
+        {enabled ? "Enabled" : "Disabled"}
+      </button>
+      {canEdit && <ManageColumnsButton onClick={onManageColumns} />}
+      {actions}
+    </div>
+  </header>;
+}
+
+function OptionsTable({ title, group, rows, current, canEdit, onManageColumns, enabled, onToggle, add, update, addLabel }: {
+  title: string; group: OrderOptionGroup; rows: (Record<string, unknown> & { extra?: ColumnValues })[];
+  current?: InventoryColumns; canEdit: boolean; onManageColumns: (group: ColumnGroup, title: string) => void;
+  enabled: boolean; onToggle: (enabled: boolean) => void;
+  add: () => void; update: (index: number, key: string, value: string | number | boolean) => void; addLabel: string;
 }) {
   const columns = columnsFor(group, current);
   return <section className={inventoryCard}>
-    <header className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="font-semibold">{title}</h2>
-      {canEdit && <ManageColumns group={group} title={title} current={columns} onSave={(next) => onSaveColumns(group, next)} />}
-    </header>
+    <OptionHeader title={title} enabled={enabled} onToggle={onToggle} canEdit={canEdit}
+      onManageColumns={() => onManageColumns(group, title)} />
     <div className="overflow-x-auto">
-      <table className={tableClass}>
-        <thead><tr>{columns.map((column) => <th key={column.key}>{column.label}</th>)}{canEdit && <th>Actions</th>}</tr></thead>
+      <table className={pricingTableClass} aria-label={title}>
+        <thead><tr>{columns.map((column) => <th key={column.key} scope="col">{column.label}</th>)}</tr></thead>
         <tbody>{rows.map((row, index) => <tr key={index}>
           {columns.map((column) => <td key={column.key} className="min-w-32">
             {canEdit ? <ColumnInput column={column} labelled={false} value={columnValue(row, column.key)}
               onChange={(value) => update(index, column.key, value)} /> : displayColumn(column, columnValue(row, column.key))}
           </td>)}
-          {canEdit && <td className="w-14"><button type="button" className={buttonClass} onClick={() => remove(index)}
-            disabled={["plans", "years"].includes(group) && rows.length <= 1} aria-label={`Remove ${title.toLowerCase()} row ${index + 1}`}><Trash2 size={16} /></button></td>}
-        </tr>)}</tbody>
+        </tr>)}
+        {!rows.length && <tr><td colSpan={columns.length} className="text-gray-500">No entries yet.</td></tr>}
+        </tbody>
       </table>
     </div>
     {canEdit && <button type="button" className={buttonClass} onClick={add}>{addLabel}</button>}
   </section>;
 }
 
-export function OrderOptions({ rate, setRate, columns, saveColumns, canEdit }: {
-  rate: Rate; setRate: (value: Rate) => void; columns?: InventoryColumns;
-  saveColumns: (group: ColumnGroup, columns: InventoryColumn[]) => Promise<void>; canEdit: boolean;
+export function OrderOptions({ rate, setRate, columns, titles, onManageColumns, canEdit, busy }: {
+  rate: Rate; setRate: (value: Rate) => void; columns?: InventoryColumns; titles?: OrderOptionTitles;
+  onManageColumns: (group: ColumnGroup, title: string) => void; canEdit: boolean; busy: boolean;
 }) {
   const setValue = <T extends { extra?: ColumnValues }>(row: T, key: string, value: string | number | boolean): T =>
     key.startsWith("custom_") ? { ...row, extra: { ...row.extra, [key]: value } } : { ...row, [key]: value };
-  const tableProps = { current: columns, canEdit, onSaveColumns: saveColumns };
+  const tableProps = (group: OrderOptionGroup) => ({
+    group, current: columns, canEdit, onManageColumns,
+    title: titles?.[group] ?? orderOptionTitles[group],
+    enabled: rate.groupsEnabled?.[group] !== false,
+    onToggle: (enabled: boolean) => setRate({ ...rate, groupsEnabled: { ...rate.groupsEnabled, [group]: enabled } }),
+  });
+  const rateTitle = titles?.rate ?? orderOptionTitles.rate;
   const rateColumns = columnsFor("rate", columns);
-  const readRate = (key: string) => key.startsWith("tier_") ? rate.tiers[`${key.slice(5, 6).toUpperCase()}${key.slice(6)}` as keyof Rate["tiers"]] : key.startsWith("custom_") ? rate.extra?.[key] : rate[key as keyof Rate];
   const writeRate = (key: string, value: string | number | boolean) => {
-    if (key.startsWith("tier_")) { const tier = `${key.slice(5, 6).toUpperCase()}${key.slice(6)}` as keyof Rate["tiers"]; setRate({ ...rate, tiers: { ...rate.tiers, [tier]: Number(value) } }); }
+    if (key.startsWith("tier_")) setRate({ ...rate, tiers: { ...rate.tiers, [rateTierKey(key)]: Number(value) } });
     else if (key.startsWith("custom_")) setRate({ ...rate, extra: { ...rate.extra, [key]: value } });
     else setRate({ ...rate, [key]: value });
   };
   return <>
     <section className={inventoryCard}>
-      <header className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Rate card</h2>
-        {canEdit && <ManageColumns group="rate" title="Rate card" current={rateColumns} onSave={(next) => saveColumns("rate", next)} />}</header>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {rateColumns.map((column) => <ColumnInput key={column.key} column={column} value={readRate(column.key)} onChange={(value) => writeRate(column.key, value)} />)}
-      </div>
+      <OptionHeader title={rateTitle} enabled={rate.enabled !== false} canEdit={canEdit}
+        onToggle={(enabled) => setRate({ ...rate, enabled })} onManageColumns={() => onManageColumns("rate", rateTitle)}
+        actions={canEdit && <button type="submit" className={primaryClass}>{busy ? "Saving…" : "Save order options"}</button>} />
+      <SettingsTable title={rateTitle} rows={rateColumns.map((column) => ({
+        key: column.key,
+        label: column.label,
+        control: canEdit
+          ? <ColumnInput column={column} labelled={false} value={rateColumnValue(rate, column.key)} onChange={(value) => writeRate(column.key, value)} />
+          : displayColumn(column, rateColumnValue(rate, column.key)),
+      }))} />
       <div className="flex flex-wrap gap-4">
         <Flag label="Offer express delivery" checked={rate.expressOn !== false} onChange={(expressOn) => setRate({ ...rate, expressOn })} />
         <Flag label="Offer existing-file work" checked={rate.existingOn !== false} onChange={(existingOn) => setRate({ ...rate, existingOn })} />
       </div>
     </section>
-    <OptionsTable {...tableProps} title="Hosting plans" group="plans" rows={rate.plans} addLabel="Add plan"
+    <OptionsTable {...tableProps("plans")} rows={rate.plans} addLabel="Add plan"
       add={() => setRate({ ...rate, plans: [...rate.plans, { name: "", max: 1, onb: 0, host: 0, per: 0 }] })}
-      remove={(index) => setRate({ ...rate, plans: rate.plans.filter((_, i) => i !== index) })}
       update={(index, key, value) => setRate({ ...rate, plans: rate.plans.map((row, i) => i === index ? setValue(row, key, value) : row) })} />
     {(["years", "vol"] as const).map((group) => {
       const key = group === "years" ? "years" : "minimum";
       const rows = rate[group];
-      return <OptionsTable key={group} {...tableProps} group={group} title={group === "years" ? "Hosting terms" : "Volume discounts"}
+      return <OptionsTable key={group} {...tableProps(group)}
         rows={rows.map(([threshold, discount, extra]) => ({ [key]: threshold, discount, extra }))}
         addLabel={group === "years" ? "Add term" : "Add discount"}
         add={() => setRate({ ...rate, [group]: [...rows, [Math.max(group === "years" ? 0 : -1, ...rows.map(([threshold]) => threshold)) + 1, 0]] })}
-        remove={(index) => setRate({ ...rate, [group]: rows.filter((_, i) => i !== index) })}
         update={(index, field, value) => setRate({ ...rate, [group]: rows.map((row, i): DiscountRow => {
           if (i !== index) return row;
           const [threshold, discount, extra] = row;
@@ -77,24 +121,28 @@ export function OrderOptions({ rate, setRate, columns, saveColumns, canEdit }: {
           return [threshold, discount, { ...extra, [field]: value }];
         }) })} />;
     })}
-    <OptionsTable {...tableProps} title="Optional items" group="optional" rows={rate.optional} addLabel="Add item"
+    <OptionsTable {...tableProps("optional")} rows={rate.optional} addLabel="Add item"
       add={() => setRate({ ...rate, optional: [...rate.optional, { k: crypto.randomUUID(), name: "", rate: 0, unit: "" }] })}
-      remove={(index) => setRate({ ...rate, optional: rate.optional.filter((_, i) => i !== index) })}
       update={(index, key, value) => setRate({ ...rate, optional: rate.optional.map((row, i) => i === index ? setValue(row, key, value) : row) })} />
   </>;
 }
 
-export function CompanySettings({ company, setCompany, columns, saveColumns, canEdit }: {
+export function CompanySettings({ company, setCompany, columns, onManageColumns, canEdit }: {
   company: Company; setCompany: (company: Company) => void; columns?: InventoryColumns;
-  saveColumns: (group: ColumnGroup, columns: InventoryColumn[]) => Promise<void>; canEdit: boolean;
+  onManageColumns: (group: ColumnGroup, title: string) => void; canEdit: boolean;
 }) {
   const companyColumns = columnsFor("company", columns);
   return <section className={inventoryCard}>
     <header className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Document company details</h2>
-      {canEdit && <ManageColumns group="company" title="Company details" current={companyColumns} onSave={(next) => saveColumns("company", next)} />}</header>
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      {companyColumns.map((column) => <ColumnInput key={column.key} column={column} value={company[column.key]} onChange={(value) => setCompany({ ...company, [column.key]: ["yesno", "status"].includes(column.type) ? value as boolean : String(value) })} />)}
-    </div>
+      {canEdit && <ManageColumnsButton onClick={() => onManageColumns("company", "Company details")} />}</header>
+    <SettingsTable title="Company details" rows={companyColumns.map((column) => ({
+      key: column.key,
+      label: column.label,
+      control: canEdit
+        ? <ColumnInput column={column} labelled={false} value={company[column.key]}
+            onChange={(value) => setCompany({ ...company, [column.key]: typeof value === "boolean" ? value : String(value) })} />
+        : displayColumn(column, company[column.key]),
+    }))} />
     <Flag label="Use LUT for eligible export and SEZ supplies" checked={company.lut === true} onChange={(lut) => setCompany({ ...company, lut })} />
   </section>;
 }

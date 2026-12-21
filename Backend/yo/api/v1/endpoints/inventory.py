@@ -123,6 +123,7 @@ async def get_inventory(workspace_id: UUID, session: DatabaseSession, current_us
     return SuccessResponse(data={
         "products": [] if section == "templates" else list(config.get("products", {}).values()),
         "columns": config.get("columns", {}),
+        "order_option_titles": config.get("order_option_titles", {}),
         "templates": [] if section == "products" else [{**template, "reference_code": codes[key]} for key, template in effective_templates(config).items()],
         "reserved_template_codes": sorted(codes.values()),
         "company": config.get("company", {}),
@@ -160,19 +161,32 @@ async def remove_product(workspace_id: UUID, product_id: UUID, session: Database
 @router.put("/settings")
 async def put_settings(workspace_id: UUID, payload: InventorySettingsInput, session: DatabaseSession, current_user: CurrentUser):
     workspace = await inventory_workspace(session, current_user, workspace_id, "update", lock=True, menu="products")
+    if payload.company is None and payload.rate is None:
+        raise AppException("Provide company details or order options.", 422)
+    config = {}
+    if payload.company is not None:
+        if any(isinstance(value, bool) != (key == "lut") for key, value in payload.company.items()):
+            raise AppException("Check company settings.", 422)
+        config["company"] = payload.company
     rate = payload.rate
-    if (len({plan.name for plan in rate.plans}) != len(rate.plans)
-        or len({item.k for item in rate.optional}) != len(rate.optional)
-        or len({row[0] for row in rate.years}) != len(rate.years)
-        or len({row[0] for row in rate.vol}) != len(rate.vol)
-        or any(row[0] < 1 or not 0 <= row[1] <= 1 for row in rate.years)
-        or any(row[0] < 0 or not 0 <= row[1] <= 1 for row in rate.vol)
-        or any(not 0 <= value < float("inf") for value in rate.tiers.values())
-        or any(isinstance(value, bool) != (key == "lut") for key, value in payload.company.items())):
-        raise AppException("Check plan names, pricing, discount thresholds and company settings.", 422)
-    config = payload.model_dump(mode="json")
-    config["rate"]["vol"].sort(key=lambda row: row[0])
-    config["rate"]["plans"].sort(key=lambda plan: plan["max"])
+    if rate is not None:
+        if not any(plan.enabled for plan in rate.plans):
+            raise AppException("Keep at least one hosting plan enabled.", 422)
+        if not any(len(row) == 2 or row[2].get("enabled") is not False for row in rate.years):
+            raise AppException("Keep at least one hosting term enabled.", 422)
+        if (
+            len({plan.name for plan in rate.plans}) != len(rate.plans)
+            or len({item.k for item in rate.optional}) != len(rate.optional)
+            or len({row[0] for row in rate.years}) != len(rate.years)
+            or len({row[0] for row in rate.vol}) != len(rate.vol)
+            or any(row[0] < 1 or not 0 <= row[1] <= 1 for row in rate.years)
+            or any(row[0] < 0 or not 0 <= row[1] <= 1 for row in rate.vol)
+            or any(not 0 <= value < float("inf") for value in rate.tiers.values())
+        ):
+            raise AppException("Check plan names, pricing and discount thresholds.", 422)
+        config["rate"] = rate.model_dump(mode="json")
+        config["rate"]["vol"].sort(key=lambda row: row[0])
+        config["rate"]["plans"].sort(key=lambda plan: plan["max"])
     workspace.inventory_settings = {**(workspace.inventory_settings or {}), **config}
     return SuccessResponse(data=config)
 
@@ -194,6 +208,7 @@ COLUMN_FIELDS = {
 }
 DOCUMENT_MAIL_REFS = {"DCN": "CALL", "NDA": "NDA", "MOU": "MOU", "QUO": "QUOTE", "AGR": "AGREEMENT", "OCF": "ORDER", "INV": "INVOICE"}
 REQUIRED_COLUMNS = {"products": "name", "plans": "name", "years": "years", "vol": "minimum", "optional": "name"}
+ORDER_OPTION_GROUPS = {"rate", "plans", "years", "vol", "optional"}
 
 
 @router.put("/columns/{group}")
@@ -212,6 +227,11 @@ async def put_inventory_columns(workspace_id: UUID, group: str, payload: Invento
     config = deepcopy(workspace.inventory_settings or {})
     columns = payload.model_dump(mode="json")["columns"]
     config.setdefault("columns", {})[group] = columns
+    if payload.title is not None:
+        title = payload.title.strip()
+        if group not in ORDER_OPTION_GROUPS or not title:
+            raise AppException("Enter a valid order options card name.", 422)
+        config.setdefault("order_option_titles", {})[group] = title
     workspace.inventory_settings = config
     return SuccessResponse(data=columns)
 

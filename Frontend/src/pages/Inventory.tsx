@@ -1,17 +1,18 @@
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { useEffect, useMemo, useState } from "react";
-import { deleteProduct, deleteTemplate, getInventory, saveInventoryColumns, saveInventorySettings, saveProduct, saveTemplate, type ColumnGroup, type InventoryColumn, type Product, type Template } from "@/api/inventory";
+import { deleteProduct, deleteTemplate, getInventory, saveInventoryColumns, saveInventorySettings, saveProduct, saveTemplate, type ColumnGroup, type InventoryColumn, type OrderOptionTitles, type Product, type Rate, type Template } from "@/api/inventory";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import SummernoteEditor from "@/components/activities/SummernoteEditor";
 import { DocumentPreview, safeDocument } from "@/components/inventory/DocumentPreview";
-import { DEFAULT_RATE, DEFAULT_SETTINGS, STAGES, TOKEN_HELP, documentFieldKeys } from "@/components/inventory/documentEngine";
+import { DEFAULT_SETTINGS, STAGES, TOKEN_HELP, documentFieldKeys } from "@/components/inventory/documentEngine";
 import InventoryDialog from "@/components/inventory/InventoryDialog";
-import { ColumnInput, ManageColumns, columnValue, columnsFor, displayColumn } from "@/components/inventory/InventoryColumns";
+import { ColumnInput, InventoryColumnEditor, ManageColumnsButton, columnValue, columnsFor, displayColumn, inventoryColumnLabel } from "@/components/inventory/InventoryColumns";
 import { CompanySettings, OrderOptions } from "@/components/inventory/OrderOptions";
-import { Field, Flag, InventoryMessage, TextField, TemplateTypeSelect, buttonClass, inputClass, inventoryCard, primaryClass, tableClass } from "@/components/inventory/InventoryFields";
+import { Field, Flag, InventoryMessage, TextField, TemplateTypeSelect, buttonClass, inputClass, inventoryCard, pricingTableClass, primaryClass } from "@/components/inventory/InventoryFields";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
-import { FileCode2, FilePlus2, Search, Trash2, Upload } from "lucide-react";
+import { Eye, FileCode2, FilePlus2, Pencil, Search, Trash2, Upload } from "lucide-react";
 
 const newProduct = (): Product => ({
   id: crypto.randomUUID(), name: "", model: "", category: "", description: "", q1: "N", q2: "N", skus: 1, formats: 0, active: true,
@@ -20,8 +21,29 @@ const newTemplate = (): Template => ({
   code: "", name: "", stage: STAGES[0], kind: "doc", subject: "", body: "<h1>Title</h1>{{DOC_REF_LINE}}<p>Dear {{CONTACT_NAME}},</p><p>Text.</p>",
   version: 0, versioned: true, fy: false, internal: false, builtin: false, defaults: {}, params: [],
 });
-const tier = (product: Product) => product.q1 === "Y" ? "Complex" : product.q2 === "Y" ? "Standard" : "Simple";
 const messageOf = (reason: unknown) => reason instanceof Error ? reason.message : "Inventory could not be updated.";
+// NaN keeps unentered numeric fields blank in the form and distinct from a saved zero.
+const emptyRate: Rate = {
+  enabled: false,
+  version: "",
+  date: "",
+  tiers: { Simple: NaN, Standard: NaN, Complex: NaN },
+  inclSku: NaN,
+  sku: NaN,
+  fmtPct: NaN,
+  expressPct: NaN,
+  existing: NaN,
+  change: NaN,
+  gst: NaN,
+  batch: NaN,
+  validity: NaN,
+  payDays: NaN,
+  renewCap: NaN,
+  plans: [],
+  years: [],
+  vol: [],
+  optional: [],
+};
 const TEMPLATE_PREFIX: Record<string, string> = { Enquiry: "ENQ", Proposal: "PRO", Order: "ORD", Delivery: "DEL", "Go-live": "GOL", Account: "ACC" };
 const nextTemplateCode = (templates: Template[], stage: string, reserved: string[] = [], year = new Date().getFullYear()) => {
   const prefix = `${TEMPLATE_PREFIX[stage] ?? "DOC"}-${year}-`;
@@ -47,8 +69,9 @@ export default function Inventory({ section }: { section: "products" | "template
   const [uploadedHtmlName, setUploadedHtmlName] = useState("");
   const [createError, setCreateError] = useState("");
   const [query, setQuery] = useState("");
+  const [columnEditor, setColumnEditor] = useState<{ group: ColumnGroup; title: string }>();
   const [tab, setTab] = useState("Products");
-  const [rate, setRate] = useState(DEFAULT_RATE);
+  const [rate, setRate] = useState(emptyRate);
   const [company, setCompany] = useState(DEFAULT_SETTINGS);
   const [source, setSource] = useState(false);
   const [fieldSearch, setFieldSearch] = useState("");
@@ -59,12 +82,16 @@ export default function Inventory({ section }: { section: "products" | "template
   const [message, setMessage] = useState("");
   const [confirm, setConfirm] = useState<{ label: string; run: () => Promise<void> }>();
 
+  useAutoDismissMessage(message, setMessage);
+  useAutoDismissMessage(data ? error : "", setError, 6000);
+  useAutoDismissMessage(createError, setCreateError, 6000);
+
   useEffect(() => {
     let current = true;
     getInventory(workspace, section).then((next) => {
       if (!current) return;
       setData(next);
-      setRate(next.rate ?? DEFAULT_RATE);
+      setRate(next.rate ?? emptyRate);
       setCompany({ ...DEFAULT_SETTINGS, email: next.workspace_from ?? "", ...next.company });
     }).catch((reason: unknown) => { if (current) setError(messageOf(reason)); });
     return () => { current = false; };
@@ -83,9 +110,15 @@ export default function Inventory({ section }: { section: "products" | "template
   const updateTemplate = (patch: Partial<Template>) => setTemplate((value) => value ? { ...value, ...patch } : value);
   const title = section === "products" ? "Products" : "Templates";
   const productColumns = columnsFor("products", data?.columns);
-  const saveColumns = async (group: ColumnGroup, columns: InventoryColumn[]) => {
-    const saved = await saveInventoryColumns(workspace, group, columns);
-    setData((current) => current && { ...current, columns: { ...current.columns, [group]: saved } });
+  const openColumnEditor = (group: ColumnGroup, title: string) => setColumnEditor({ group, title });
+  const saveColumns = async (group: ColumnGroup, columns: InventoryColumn[], title?: string) => {
+    const saved = await saveInventoryColumns(workspace, group, columns, title);
+    setData((current) => current && {
+      ...current,
+      columns: { ...current.columns, [group]: saved },
+      order_option_titles: title === undefined ? current.order_option_titles
+        : { ...current.order_option_titles, [group as keyof OrderOptionTitles]: title },
+    });
   };
   const beginTemplate = (draft: Template) => {
     setNewTemplateDraft({ ...draft, code: nextTemplateCode(data?.templates ?? [], draft.stage, data?.reserved_template_codes) });
@@ -126,7 +159,9 @@ export default function Inventory({ section }: { section: "products" | "template
   const productEditable = product && (data?.products.some((item) => item.id === product.id) ? canEdit : canCreate);
   const mergeOptions = [
     ...["contacts", "leads", "customers"].flatMap((module) => ["name", "first_name", "last_name", "company", "email", "phone", "address", "city", "tag", "lead_source", "lead_status", "owner", "customer_id"].map((field) => ({ token: `{${module}.${field}}`, label: `${module} · ${field.replaceAll("_", " ")}` }))),
-    ...Object.keys(company).filter((key) => typeof company[key] !== "boolean").map((key) => ({ token: `{company.details.${key}}`, label: `Company details · ${key.replace(/([A-Z])/g, " $1").toLowerCase()}` })),
+    ...[...new Set([...Object.keys(company), ...columnsFor("company", data?.columns).map(({ key }) => key)])]
+      .filter((key) => typeof company[key] !== "boolean")
+      .map((key) => ({ token: `{company.details.${key}}`, label: `Company details · ${inventoryColumnLabel(data?.columns, "company", key, key.replace(/([A-Z])/g, " $1").toLowerCase())}` })),
   ];
 
   return <>
@@ -177,34 +212,49 @@ export default function Inventory({ section }: { section: "products" | "template
       {data && section === "products" && <>
         <div role="tablist" aria-label="Products" className="app-tab-bar flex flex-wrap gap-x-6">
           {["Products", "Order options", "Company details"].map((name) => <button key={name} type="button" role="tab"
-            aria-selected={tab === name} className="app-tab" onClick={() => setTab(name)}>{name}</button>)}
+            aria-selected={tab === name} className="app-tab" onClick={() => { if (name !== tab) { setColumnEditor(undefined); setTab(name); } }}>{name}</button>)}
         </div>
-        {tab === "Products" ? <>
-          <section className={inventoryCard}>
+        {columnEditor && canEdit ? <InventoryColumnEditor
+          key={columnEditor.group}
+          group={columnEditor.group}
+          title={columnEditor.title}
+          current={columnsFor(columnEditor.group, data.columns)}
+          backLabel={`Back to ${tab.toLowerCase()}`}
+          editableTitle={tab === "Order options"}
+          onSave={(next, title) => saveColumns(columnEditor.group, next, title)}
+          onClose={() => setColumnEditor((current) => current === columnEditor ? undefined : current)}
+        /> : tab === "Products" ? <>
+          {!product && <section className={inventoryCard}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <input aria-label="Search products" className={`${inputClass} max-w-xs`} placeholder="Search products" value={query} onChange={(event) => setQuery(event.target.value)} />
               <div className="flex flex-wrap gap-2">
-                {canEdit && <ManageColumns group="products" title="Product" current={productColumns} onSave={(next) => saveColumns("products", next)} />}
+                {canEdit && <ManageColumnsButton onClick={() => openColumnEditor("products", "Product")} />}
                 {canCreate && <button type="button" className={primaryClass} onClick={() => setProduct(newProduct())}>Add product</button>}
               </div>
             </div>
-            <div className="overflow-x-auto"><table className={tableClass}>
-              <thead><tr>{productColumns.map((column) => <th key={column.key}>{column.label}</th>)}<th>Tier</th><th>Actions</th></tr></thead>
+            <div className="overflow-x-auto"><table className={pricingTableClass} aria-label="Products">
+              <thead><tr>
+                {productColumns.map((column) => <th key={column.key} scope="col">{column.label}</th>)}
+                <th scope="col" className="w-1 text-center">Actions</th>
+              </tr></thead>
               <tbody>{productList.map((item) => <tr key={item.id}>
-                {productColumns.map((column) => <td key={column.key}>{displayColumn(column, columnValue(item, column.key))}</td>)}
-                <td>{tier(item)}</td>
-                <td><div className="flex gap-2">
-                  <button type="button" className={buttonClass} onClick={() => setProduct(item)}>{canEdit ? "Edit" : "View"}</button>
-                  {canDelete && <button type="button" className={buttonClass} onClick={() => setConfirm({ label: item.name, run: async () => {
+                {productColumns.map((column) => <td key={column.key}>
+                  {displayColumn(column, columnValue(item, column.key))}
+                </td>)}
+                <td><div className="flex justify-center gap-1">
+                  <button type="button" className={buttonClass} disabled={busy}
+                    aria-label={`${canEdit ? "Edit" : "View"} ${item.name}`} onClick={() => setProduct(item)}>
+                    {canEdit ? <Pencil size={15} /> : <Eye size={15} />}
+                  </button>
+                  {canDelete && <button type="button" className={buttonClass} disabled={busy} aria-label={`Remove ${item.name}`} onClick={() => setConfirm({ label: item.name, run: async () => {
                     await deleteProduct(workspace, item.id);
-                    setData({ ...data, products: data.products.filter((row) => row.id !== item.id) });
-                    if (product?.id === item.id) setProduct(null);
-                  } })}>Remove</button>}
+                    setData((current) => current && { ...current, products: current.products.filter((row) => row.id !== item.id) });
+                  } })}><Trash2 size={15} /></button>}
                 </div></td>
               </tr>)}
-              {!productList.length && <tr><td colSpan={productColumns.length + 2} className="text-center text-gray-500">No products match.</td></tr>}</tbody>
+              {!productList.length && <tr><td colSpan={productColumns.length + 1} className="text-center text-gray-500">No products match.</td></tr>}</tbody>
             </table></div>
-          </section>
+          </section>}
           {product && <form className={inventoryCard} onSubmit={(event) => {
             event.preventDefault();
             void save(async () => {
@@ -213,8 +263,8 @@ export default function Inventory({ section }: { section: "products" | "template
               setProduct(null);
             }, "Product saved.");
           }}>
-            <div className="flex justify-between gap-3"><h2 className="font-semibold">{product.name || "New product"}</h2>
-              <button type="button" className={buttonClass} onClick={() => setProduct(null)}>Close</button></div>
+            <div className="flex justify-between gap-3"><div><h2 className="font-semibold">{product.name || "New product"}</h2><p className="text-sm text-gray-500">Product catalog details</p></div>
+              <button type="button" className={buttonClass} onClick={() => setProduct(null)}>Back to products</button></div>
             <fieldset disabled={!productEditable || busy} className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {productColumns.map((column) => <ColumnInput key={column.key} column={column} value={columnValue(product, column.key)}
@@ -227,15 +277,30 @@ export default function Inventory({ section }: { section: "products" | "template
           </form>}
         </> : <form className="space-y-4" onSubmit={(event) => {
           event.preventDefault();
-          void save(async () => {
-            const result = await saveInventorySettings(workspace, company, rate);
-            setCompany({ ...DEFAULT_SETTINGS, ...result.company });
-            setRate(result.rate);
-          }, "Inventory settings saved.");
+          if (!canEdit) return;
+          if (tab === "Order options") {
+            void save(async () => {
+              if (!rate.version.trim() || [...Object.values(rate), ...Object.values(rate.tiers)].some(Number.isNaN)) {
+                throw new Error("Enter a rate card version and fill in the rate card amounts.");
+              }
+              if (!rate.plans.length || !rate.years.length) {
+                throw new Error("Add at least one hosting plan and one hosting term.");
+              }
+              const result = await saveInventorySettings(workspace, { rate });
+              if (result.rate) setRate(result.rate);
+            }, "Order options saved.");
+          } else {
+            void save(async () => {
+              const result = await saveInventorySettings(workspace, { company });
+              setCompany({ ...DEFAULT_SETTINGS, ...result.company });
+            }, "Company details saved.");
+          }
         }}>
-          <fieldset disabled={!canEdit || busy} className="space-y-4">
-            {tab === "Order options" ? <OrderOptions rate={rate} setRate={setRate} columns={data.columns} saveColumns={saveColumns} canEdit={canEdit} /> : <CompanySettings company={company} setCompany={setCompany} columns={data.columns} saveColumns={saveColumns} canEdit={canEdit} />}
-            {canEdit && <button className={primaryClass}>Save settings</button>}
+          <fieldset disabled={!canEdit || busy} className="min-w-0 space-y-4">
+            {tab === "Order options" ? <OrderOptions rate={rate} setRate={setRate} columns={data.columns}
+              titles={data.order_option_titles} onManageColumns={openColumnEditor} canEdit={canEdit} busy={busy} />
+              : <CompanySettings company={company} setCompany={setCompany} columns={data.columns} onManageColumns={openColumnEditor} canEdit={canEdit} />}
+            {canEdit && <button type="submit" className={primaryClass}>{tab === "Order options" ? "Save order options" : "Save company details"}</button>}
           </fieldset>
         </form>}
       </>}

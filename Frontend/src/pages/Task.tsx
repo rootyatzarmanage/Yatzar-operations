@@ -1,3 +1,4 @@
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { listContacts, type Contact } from "@/api/contacts";
 import { listLeads, type LeadRecord } from "@/api/leads";
 import { listCustomers, type CustomerRecord } from "@/api/customers";
@@ -269,6 +270,8 @@ export default function Tasks({ embed }: EmbedProps = {}) {
   const [reminderOpen, setReminderOpen] = useState(false);
   const [apiError, setApiError] = useState("");
   const [successNotice, setSuccessNotice] = useState("");
+  useAutoDismissMessage(successNotice, setSuccessNotice);
+  useAutoDismissMessage(apiError, setApiError, 6000);
   const [detailsTask, setDetailsTask] = useState<Task | null>(null);
   const [replyDraft, setReplyDraft] = useState("");
   const [completeId, setCompleteId] = useState<string | null>(null);

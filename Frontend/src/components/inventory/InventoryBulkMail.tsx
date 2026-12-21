@@ -1,11 +1,13 @@
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { ArrowLeft, CheckCircle2, ChevronRight, Clock, Eye, FileText, Mail, Paperclip, Pencil, Plus, Search, Send, Tag, X } from "lucide-react";
-import { Component, type Dispatch, type ErrorInfo, type ReactNode, type SetStateAction, useEffect, useRef, useState } from "react";
+import { Component, type Dispatch, type ErrorInfo, type ReactNode, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import SummernoteEditor from "@/components/activities/SummernoteEditor";
 import { findTemplateVersion, getInventory, getInventoryRecord, saveInventoryBatch, saveInventoryProfile, saveInventorySettings, type InventoryBatchMessage, type InventoryRecord, type IssuedDocument, type Mail as InventoryMailType, type Profile, type Sender, type Template } from "@/api/inventory";
 import { DocumentPreview, safeDocument } from "./DocumentPreview";
 import { CLIENT_FIELD_MAP, DEFAULT_RATE, DEFAULT_SETTINGS, SETTINGS_FIELD_MAP, documentFieldKeys, renderDoc, pageHTML } from "./documentEngine";
 import { Field, InventoryMessage, TextField, buttonClass, inputClass, primaryClass } from "./InventoryFields";
-import { makeClient } from "./RecordPricing";
+import { enabledPricingRate, makeClient } from "./RecordPricing";
+import { columnsFor, inventoryLabels } from "./InventoryColumns";
 import { listContactStage } from "@/api/contacts";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 
@@ -136,6 +138,8 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAutoDismissMessage(notice, setNotice);
+  useAutoDismissMessage(config ? error : "", setError, 6000);
   const requestIds = useRef(new Map<string, string>());
   const initialTemplateApplied = useRef(false);
   const targetsKey = chosen.join(",");
@@ -185,11 +189,15 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
     return () => { mounted = false; };
   }, [workspace, targetsKey]);
 
-  const rate = config?.rate ?? DEFAULT_RATE;
+  const savedRate = config?.rate ?? DEFAULT_RATE;
+  const rate = useMemo(() => enabledPricingRate(savedRate), [savedRate]);
   const company: Record<string, string | boolean> = { ...DEFAULT_SETTINGS, email: config?.workspace_from ?? "", ...config?.company };
+  const workspaceLabel = inventoryLabels(config?.columns, config?.order_option_titles);
   const mergeFields = [
     ...["contacts", "leads", "customers"].flatMap((module) => ["name", "first_name", "last_name", "company", "email", "phone", "address", "city", "tag", "lead_source", "lead_status", "owner", "customer_id", ...(module === "customers" ? ["gstin", "pan", "tax_id", "country", "website", "industry"] : [])].map((field) => ({ token: `{${module}.${field}}`, label: `${module === "customers" ? "Customer" : module} · ${field.replaceAll("_", " ")}` }))),
-    ...Object.keys(company).filter((key) => typeof company[key] !== "boolean").map((key) => ({ token: `{company.details.${key}}`, label: String(key).replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase()) })),
+    ...[...new Set([...Object.keys(company), ...columnsFor("company", config?.columns).map(({ key }) => key)])]
+      .filter((key) => typeof company[key] !== "boolean")
+      .map((key) => ({ token: `{company.details.${key}}`, label: workspaceLabel("company", key, key.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase())) })),
   ];
   const currentEmailTemplate = config?.templates.find((item) => item.code === template && item.kind === "email");
   const emailTemplate = currentEmailTemplate && (emailVersion === undefined
@@ -199,6 +207,27 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
   const active = selected.find((target) => target.id === previewId) ?? selected[0] ?? targets[0];
   const pricingFieldTokens = ["QUOTE_TABLE", "SCHEDULE_TABLE", "PAYMENT_TABLE", "OPTIONAL_TABLE", "RENEWAL_TABLE", "INVOICE_TABLE", "INVOICE_AMOUNT", "NO_PRODUCTS", "NO_SKUS", "PLAN", "TERM_YEARS", "SUBTOTAL", "TOTAL", "CREATION_TOTAL", "ONBOARDING", "HOSTING_TOTAL", "M1", "M2", "M3", "TAX_NOTE", "CURRENCY_NOTE"];
   const orderFieldTokens = ["ORDER_REF", "AGREEMENT_REF", "PRODUCT_CATEGORIES", "NO_BATCHES", "WORKING_DAYS", "DELIVERY_MODE", "BATCH_SIZE", "RATE_VERSION", "RATE_EXISTING", "RATE_CHANGE", "RATE_SKU", "INCL_SKUS", "FMT_PCT", "EXPRESS_PCT", "RENEW_CAP", "PAY_DAYS"];
+  const tokenLabels: Record<string, string> = {
+    NO_SKUS: workspaceLabel("products", "skus", "NO SKUS"),
+    PLAN: workspaceLabel("plans", "name", "PLAN"),
+    TERM_YEARS: workspaceLabel("years", "years", "TERM YEARS"),
+    ONBOARDING: workspaceLabel("plans", "onb", "ONBOARDING"),
+    HOSTING_TOTAL: workspaceLabel("plans", "host", workspaceLabel("plans", "", "HOSTING TOTAL")),
+    OPTIONAL_TABLE: workspaceLabel("optional", "", "OPTIONAL TABLE"),
+    RENEWAL_TABLE: workspaceLabel("years", "", "RENEWAL TABLE"),
+    PRODUCT_CATEGORIES: workspaceLabel("products", "category", "PRODUCT CATEGORIES"),
+    BATCH_SIZE: workspaceLabel("rate", "batch", "BATCH SIZE"),
+    RATE_VERSION: workspaceLabel("rate", "version", "RATE VERSION"),
+    RATE_EXISTING: workspaceLabel("rate", "existing", "RATE EXISTING"),
+    RATE_CHANGE: workspaceLabel("rate", "change", "RATE CHANGE"),
+    RATE_SKU: workspaceLabel("rate", "sku", "RATE SKU"),
+    INCL_SKUS: workspaceLabel("rate", "inclSku", "INCL SKUS"),
+    FMT_PCT: workspaceLabel("rate", "fmtPct", "FMT PCT"),
+    EXPRESS_PCT: workspaceLabel("rate", "expressPct", "EXPRESS PCT"),
+    RENEW_CAP: workspaceLabel("rate", "renewCap", "RENEW CAP"),
+    PAY_DAYS: workspaceLabel("rate", "payDays", "PAY DAYS"),
+  };
+  const mergeToken = (token: string) => ({ token: `{{${token}}}`, label: tokenLabels[token] ?? token.replaceAll("_", " ") });
   const render = (target: Target, item: Pick<Template, "body">, pending = false) => {
     try {
     const record = records[target.id];
@@ -233,7 +262,7 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
     let result: ReturnType<typeof renderDoc>;
     try {
       result = renderDoc({ ...client, contactEmail: to[target.id], params },
-        tpl, { draft: !pending, pending }, rate, renderCompany, { strip: true });
+        tpl, { draft: !pending, pending }, rate, renderCompany, { strip: true, label: workspaceLabel });
     } catch {
       return { html: safeDocument(item.body ?? ""), missing: [], calc: undefined, invoice: undefined, values: {}, fieldText: undefined, company: renderCompany, renderFailed: true };
     }
@@ -364,8 +393,8 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
       if (companyKey) { companyDraft[companyKey] = value; changedCompany = true; }
     }
     if (changedCompany) {
-      const saved = await saveInventorySettings(workspace, companyDraft, rate);
-      setConfig((current) => current && { ...current, company: saved.company, rate: saved.rate });
+      await saveInventorySettings(workspace, { company: companyDraft });
+      setConfig((current) => current && { ...current, company: companyDraft });
     }
     for (const target of selected) {
       const targetFields = fieldsFor(target);
@@ -435,7 +464,7 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
           if (snapshot.missing.length) throw new Error(`${item.name} for ${target.name} needs ${snapshot.missing.join(", ")}. Complete its document fields before sending.`);
           issue_documents.push({
             id: idFor(`${target.id}:${code}`), code, name: item.name, template_version: item.version,
-            html: pageHTML(snapshot.html, snapshot.company), meta: snapshot.invoice ? { milestone: snapshot.invoice.milestone, totalText: snapshot.invoice.fmt(snapshot.invoice.total) } : {},
+            html: pageHTML(snapshot.html, snapshot.company, workspaceLabel), meta: snapshot.invoice ? { milestone: snapshot.invoice.milestone, totalText: snapshot.invoice.fmt(snapshot.invoice.total) } : {},
           });
         }
         return { record_id: target.id, issue_documents, mail: {
@@ -483,8 +512,8 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
   const fieldOptions = fieldGroup === "Contacts" || fieldGroup === "Leads" || fieldGroup === "Customers"
     ? mergeFields.filter((field) => field.token.startsWith(`{${fieldGroup.toLowerCase()}.`))
     : fieldGroup === "Company details" ? mergeFields.filter((field) => field.token.startsWith("{company.details."))
-      : fieldGroup === "Pricing" ? pricingFieldTokens.map((token) => ({ token: `{{${token}}}`, label: token.replaceAll("_", " ") }))
-        : fieldGroup === "Order options" ? orderFieldTokens.map((token) => ({ token: `{{${token}}}`, label: token.replaceAll("_", " ") })) : [];
+      : fieldGroup === "Pricing" ? pricingFieldTokens.map(mergeToken)
+        : fieldGroup === "Order options" ? orderFieldTokens.map(mergeToken) : [];
   const templateChoices = (config?.templates ?? []).filter((item) => !templateStage || item.stage === templateStage)
     .filter((item) => picker === "email" ? item.kind === "email" : picker === "documents" ? item.kind === "doc" && !item.internal : item.kind === "email" || !item.internal)
     .filter((item) => `${item.name} ${item.stage}`.toLowerCase().includes(fieldSearch.toLowerCase()));
@@ -522,7 +551,7 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
             {label}<span className="flex shrink-0 items-center gap-1 text-xs text-brand-500 dark:text-[#42bdff]"><Eye size={15}/>PDF preview</span>
           </summary>
           <div className="mt-3"><DocumentPreview title={name + " attachment for " + active.name}
-            html={pageHTML(snapshot.html.replace("INVENTORY_DOCUMENT_REFERENCE", "Draft · Reference assigned on issue"), snapshot.company)}/></div>
+            html={pageHTML(snapshot.html.replace("INVENTORY_DOCUMENT_REFERENCE", "Draft · Reference assigned on issue"), snapshot.company, workspaceLabel)}/></div>
         </details> : <div className="pr-11">{label}</div>}
         <button type="button" className="absolute right-0 top-3 rounded-lg p-2 text-gray-500 hover:bg-error-50 hover:text-error-600 dark:hover:bg-error-500/15 dark:hover:text-error-400"
           aria-label={"Remove " + name} onClick={() => removeAttachment(code)}><X size={16}/></button>

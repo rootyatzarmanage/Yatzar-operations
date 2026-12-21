@@ -1,3 +1,4 @@
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import {
@@ -15,14 +16,10 @@ import {
 } from "@/api/roles";
 import { listWorkspaces, type Workspace } from "@/api/workspaces";
 import {
-  ContactsIcon,
   EditIcon,
   EyeIcon,
-  GridIcon,
   ShieldIcon,
   TrashIcon,
-  UsersIcon,
-  WorkspaceIcon,
 } from "@/icons";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
@@ -30,6 +27,7 @@ import { useTranslation } from "react-i18next";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { getVisiblePageNumbers } from "@/utils/pagination";
+import { menuIcons } from "@/layout/menuIcons";
 
 type Permission = "create" | "view" | "update" | "delete";
 type PermissionMap = Record<string, PermissionValues>;
@@ -60,12 +58,6 @@ const emptyActivityVisibility = (): Record<ActivityVisibilityMenu, ActivityVisib
   meetings: { visibility: "individual", created_by_user_ids: [], assigned_to_user_ids: [], groups: [] },
 });
 
-const AnalyticsIcon: MenuItem["icon"] = (props) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M4 19V5m0 14h16M8 15v-4m4 4V7m4 8v-7m4 7v-3" />
-  </svg>
-);
-
 const operations: { key: Permission; label: string }[] = [
   { key: "create", label: "Create" },
   { key: "view", label: "View" },
@@ -73,25 +65,7 @@ const operations: { key: Permission; label: string }[] = [
   { key: "delete", label: "Delete" },
 ];
 
-const knownMenuItems: MenuItem[] = [
-  { name: "Teams", icon: UsersIcon },
-  { name: "App Permission", icon: ShieldIcon },
-  { name: "Workspace", icon: WorkspaceIcon },
-  { name: "Activity Logs", icon: AnalyticsIcon },
-  { name: "Analytics", icon: AnalyticsIcon },
-  { name: "Contacts", icon: ContactsIcon },
-  { name: "Tags", icon: GridIcon },
-  { name: "Templates", icon: GridIcon },
-  { name: "Products", icon: GridIcon },
-  { name: "Leads", icon: ContactsIcon },
-  { name: "Customers", icon: UsersIcon },
-  { name: "Tasks", icon: ShieldIcon },
-  { name: "Meetings", icon: ContactsIcon },
-  { name: "Calls", icon: UsersIcon },
-  { name: "Campaigns", icon: WorkspaceIcon },
-  { name: "Email Marketing", icon: ContactsIcon },
-  { name: "Event Webinar", icon: ShieldIcon },
-];
+const knownMenuItems: MenuItem[] = Object.entries(menuIcons).map(([name, icon]) => ({ name, icon }));
 
 const createPermissions = (
   enabled = false,
@@ -148,6 +122,8 @@ export default function AppPermission() {
   const [visibilitySaving, setVisibilitySaving] = useState(false);
   const [visibilityDirty, setVisibilityDirty] = useState(false);
   const [visibilityNotice, setVisibilityNotice] = useState("");
+  useAutoDismissMessage(visibilityNotice, setVisibilityNotice);
+  useAutoDismissMessage(apiError, setApiError, 6000);
   const [visibilityDialogMenu, setVisibilityDialogMenu] = useState<ActivityVisibilityMenu | null>(null);
   const handledRoleAction = useRef<string | null>(null);
   const editingRole = roles.find((role) => role.id === editingRoleId);

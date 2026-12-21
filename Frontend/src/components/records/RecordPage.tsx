@@ -1,3 +1,4 @@
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import InventoryBulkMail from "@/components/inventory/InventoryBulkMail";
 import type { RecordValues, StoredRecord } from "@/storage/localStore";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
@@ -209,6 +210,8 @@ export default function RecordPage<T extends StoredRecord>({
   const [pageError, setPageError] = useState("");
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
+  useAutoDismissMessage(notice, setNotice);
+  useAutoDismissMessage(pageError, setPageError, 6000);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkTagId, setBulkTagId] = useState("");

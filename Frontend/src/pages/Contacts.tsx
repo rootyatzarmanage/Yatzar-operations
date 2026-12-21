@@ -330,6 +330,7 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const [formErrors, setFormErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState("");
   const [pageError, setPageError] = useState("");
+  useAutoDismissMessage(pageError, setPageError, 6000);
   const [notice, setNotice] = useState("");
   useEffect(() => {
     let active = true;

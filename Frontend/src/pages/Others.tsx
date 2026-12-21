@@ -1,3 +1,4 @@
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import {
@@ -45,6 +46,7 @@ export default function Others() {
   ]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [apiError, setApiError] = useState("");
+  useAutoDismissMessage(apiError, setApiError, 6000);
   const [deleteReport, setDeleteReport] = useState<Awaited<ReturnType<typeof getOptionUsage>> | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [page, setPage] = useState(1);

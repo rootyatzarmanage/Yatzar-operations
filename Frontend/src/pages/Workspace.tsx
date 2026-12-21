@@ -1,3 +1,4 @@
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import {
@@ -165,6 +166,7 @@ export default function Workspace() {
   const [workspaceMenuId, setWorkspaceMenuId] = useState<string | null>(null);
   const [formError, setFormError] = useState("");
   const [apiError, setApiError] = useState("");
+  useAutoDismissMessage(apiError, setApiError, 6000);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [page, setPage] = useState(1);

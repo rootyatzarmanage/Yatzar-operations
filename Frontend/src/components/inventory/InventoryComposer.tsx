@@ -1,3 +1,4 @@
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { useState } from "react";
 import SummernoteEditor from "@/components/activities/SummernoteEditor";
 import {
@@ -44,6 +45,7 @@ export default function InventoryComposer({ initial, documents, workspace, recor
   const [preview, setPreview] = useState(false);
   const [scheduling, setScheduling] = useState(false);
   const [error, setError] = useState("");
+  useAutoDismissMessage(error, setError, 6000);
   const [showBcc, setShowBcc] = useState(Boolean(initial.bcc));
   const patch = (values: Partial<MailDraft>) => setDraft((current) => ({ ...current, ...values }));
   const from = draft.locked ? draft.from : draft.sender === "workspace" ? workspaceFrom : userSmtpFrom;

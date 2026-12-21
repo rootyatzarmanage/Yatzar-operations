@@ -450,9 +450,11 @@ function calc(c, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
   const tierAmt = (t) => sum((i) => (i.tier === t ? i.rate : 0));
   const creationSub = sum("line");
   let discPct = 0;
-  R.vol.forEach(([min, p]) => {
-    if (n >= min) discPct = p;
-  });
+  if (R.groupsEnabled?.vol !== false) {
+    R.vol.forEach(([min, p]) => {
+      if (n >= min) discPct = p;
+    });
+  }
   const disc = Math.round(creationSub * discPct);
   const afterDisc = creationSub - disc;
   const express = (R.expressOn !== false && c.opt.express) ? Math.round(afterDisc * R.expressPct) : 0;
@@ -460,13 +462,13 @@ function calc(c, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
     existing = existingQty * R.existing;
   const creation = afterDisc + express + existing;
   const plan = planOf(R, c.opt.plan);
-  const onboarding = plan.onb;
-  const annual = plan.per ? plan.per * n : plan.host;
-  const years = Number(c.opt.years) || 1;
-  let yDisc = 0;
-  R.years.forEach(([y, p]) => {
-    if (years === y) yDisc = p;
-  });
+  const hostingEnabled = R.groupsEnabled?.plans !== false;
+  const termsEnabled = hostingEnabled && R.groupsEnabled?.years !== false;
+  const onboarding = hostingEnabled ? plan.onb : 0;
+  const annual = hostingEnabled ? (plan.per ? plan.per * n : plan.host) : 0;
+  const requestedYears = Number(c.opt.years) || 1;
+  const term = termsEnabled ? R.years.find(([years]) => years === requestedYears) ?? R.years[0] : undefined;
+  const [years, yDisc] = term ?? [1, 0];
   const hostingGross = annual * years,
     hostingDisc = Math.round(hostingGross * yDisc),
     hosting = hostingGross - hostingDisc;
@@ -478,7 +480,7 @@ function calc(c, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
     amt: Math.round(subtotal * p),
   }));
   const taxAmt = taxLines.reduce((a, b) => a + b.amt, 0);
-  const optional = R.optional.map((o) => {
+  const optional = (R.groupsEnabled?.optional === false ? [] : R.optional).map((o) => {
     const q = Number((c.opt.optional || {})[o.k]) || 0;
     return { ...o, qty: q, amt: q * o.rate };
   });
@@ -491,7 +493,7 @@ function calc(c, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
       ? 5 + 3 * (batches - 1)
       : 10 + 5 * (batches - 1)
     : 0;
-  let suggested = "Enterprise";
+  let suggested = R.plans.at(-1).name;
   for (const p of R.plans) {
     if (n <= p.max) {
       suggested = p.name;
@@ -537,7 +539,7 @@ function calc(c, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
     batches,
     days,
     suggested,
-    overPlan: n > plan.max,
+    overPlan: hostingEnabled && n > plan.max,
   };
 }
 function taxInfo(c, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
@@ -679,7 +681,9 @@ function addressLine(c) {
   return c.addr1 ? esc(l.join(", ")) : "{{CLIENT_ADDRESS}}";
 }
 
-function buildCtx(c, tpl, meta, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
+const defaultLabel = (_group, _key, fallback) => fallback;
+
+function buildCtx(c, tpl, meta, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS, label = defaultLabel) {
   const k = calc(c, R, ST),
     t = k.tax,
     fx = fxOf(c),
@@ -839,7 +843,7 @@ function buildCtx(c, tpl, meta, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
     CURRENCY_NOTE: fx
       ? `<p class="muted">Indicative equivalent: ${ccy(k.subtotal / fx, c.currency)} excluding taxes, at ₹${fx} per ${esc(c.currency)}. Invoices are raised in ${esc(c.currency)} at the rate stated on each invoice.</p>`
       : "",
-    BANK_TABLE: bankTable(c, ST),
+    BANK_TABLE: bankTable(c, ST, label),
     QR: ST.qr
       ? `<p><img class="qr" src="${esc(ST.qr)}" width="104" height="97" alt="UPI QR code"></p>`
       : "",
@@ -847,11 +851,11 @@ function buildCtx(c, tpl, meta, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
     WITNESS_BLOCK: INDIA
       ? `<p><b>Witnesses</b></p><table class="sig"><colgroup><col width="50"><col width="50"></colgroup><tbody><tr><td>1. Signature: ______________<br>Name and address: ______________</td><td>2. Signature: ______________<br>Name and address: ______________</td></tr></tbody></table>`
       : "",
-    QUOTE_TABLE: quoteTable(c, k, R),
-    SCHEDULE_TABLE: scheduleTable(k),
-    PAYMENT_TABLE: paymentTable(k),
-    OPTIONAL_TABLE: optionalTable(k),
-    RENEWAL_TABLE: renewalTable(k, R),
+    QUOTE_TABLE: quoteTable(c, k, R, label),
+    SCHEDULE_TABLE: scheduleTable(k, label),
+    PAYMENT_TABLE: paymentTable(k, label),
+    OPTIONAL_TABLE: optionalTable(k, label),
+    RENEWAL_TABLE: renewalTable(k, R, label),
   };
   if (
     tpl.params?.includes("MILESTONE") ||
@@ -865,9 +869,10 @@ function buildCtx(c, tpl, meta, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
       c.params || {},
       v.QUOTE_REF || "{{QUOTE_REF}}",
       date,
+      label,
     );
     blocks.INVOICE_HEAD = invoiceHead(c, k, R, ST, date, v.QUOTE_REF);
-    blocks.INVOICE_TABLE = invoiceTable(inv2);
+    blocks.INVOICE_TABLE = invoiceTable(inv2, label);
     meta.invoice = inv2;
   }
   return { values: { ...v, ...blocks }, blocks, flags, calc: k };
@@ -942,7 +947,7 @@ function renderDoc(
   ST = DEFAULT_SETTINGS,
   opts = {},
 ) {
-  const ctx = buildCtx(c, tpl, meta, R, ST);
+  const ctx = buildCtx(c, tpl, meta, R, ST, opts.label);
   const missing = new Set();
   let html = renderSections(tpl.body, ctx.flags);
   html = fillTokens(html, ctx.values, c.params || {}, missing);
@@ -963,37 +968,43 @@ function letterhead(ST = DEFAULT_SETTINGS) {
   const contact = [ST.addr, ST.phone, ST.email].map((value) => String(value ?? "").trim()).filter(Boolean).join(" · ");
   return `<div class="lh"><div class="lh-name">${esc(ST.name)}</div>${contact ? `<div class="lh-addr">${esc(contact)}</div>` : ""}</div>`;
 }
-function footerLine(ST = DEFAULT_SETTINGS) {
+function footerLine(ST, label) {
   const cin = String(ST.cin ?? "").trim();
   const gstin = String(ST.gstin ?? "").trim();
-  return [ST.name, cin && `CIN ${cin}`, gstin && `GSTIN ${gstin}`, ST.web]
+  return [ST.name, cin && `${label("company", "cin", "CIN")} ${cin}`, gstin && `${label("company", "gstin", "GSTIN")} ${gstin}`, ST.web]
     .map((value) => String(value ?? "").trim()).filter(Boolean).join(" · ");
 }
-function pageHTML(body, ST = DEFAULT_SETTINGS) {
+function pageHTML(body, ST = DEFAULT_SETTINGS, label = defaultLabel) {
   body = body.replace(/<col width="(\d+(?:\.\d+)?)">/g, '<col width="$1%">');
-  const footer = footerLine(ST);
+  const footer = footerLine(ST, label);
   return `<div class="doc">${letterhead(ST)}${body}${footer ? `<div class="ft">${esc(footer)}</div>` : ""}</div>`;
 }
 
 // ---------- computed tables
-function bankTable(c, ST) {
+function bankTable(c, ST, label) {
+  const company = (key, fallback) => label("company", key, fallback);
+  const bank = company("bank", "Bank");
+  const branch = company("branch", "Branch");
   const INTL = c.region === "INTL";
   const rows = [
-    ["Account holder", ST.bankHolder],
-    ["Bank and branch", `${ST.bank}, ${ST.branch}`],
-    ["Account number", ST.account],
-    ["IFSC", ST.ifsc],
+    [company("bankHolder", "Account holder"), ST.bankHolder],
+    [bank === "Bank" && branch === "Branch" ? "Bank and branch" : `${bank} / ${branch}`, `${ST.bank}, ${ST.branch}`],
+    [company("account", "Account number"), ST.account],
+    [company("ifsc", "IFSC"), ST.ifsc],
   ];
-  if (!INTL) rows.push(["MICR", ST.micr]);
+  if (!INTL) rows.push([company("micr", "MICR"), ST.micr]);
   else {
-    rows.push(["SWIFT / BIC", ST.swift || "{{SWIFT}}"]);
-    if (ST.bankAddress) rows.push(["Bank address", ST.bankAddress]);
-    if (ST.intermediary) rows.push(["Intermediary bank", ST.intermediary]);
+    rows.push([company("swift", "SWIFT / BIC"), ST.swift || "{{SWIFT}}"]);
+    if (ST.bankAddress) rows.push([company("bankAddress", "Bank address"), ST.bankAddress]);
+    if (ST.intermediary) rows.push([company("intermediary", "Intermediary bank"), ST.intermediary]);
   }
-  rows.push(["GSTIN", ST.gstin], ["PAN", ST.pan]);
+  rows.push([company("gstin", "GSTIN"), ST.gstin], [company("pan", "PAN"), ST.pan]);
   return `<table class="kv"><colgroup><col width="32"><col width="68"></colgroup><tbody>${rows.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${String(b).startsWith("{{") ? b : esc(b)}</td></tr>`).join("")}</tbody></table>`;
 }
-function quoteTable(c, k, R) {
+function quoteTable(c, k, R, label) {
+  const skus = esc(label("products", "skus", "SKUs"));
+  const onboarding = esc(label("plans", "onb", "Onboarding"));
+  const hosting = esc(label("plans", "host", label("plans", "", "Hosting")));
   const rows = [];
   let i = 0;
   const it = (d, q, r, a, cls = "") =>
@@ -1003,7 +1014,7 @@ function quoteTable(c, k, R) {
   const sec = (t) =>
     rows.push(`<tr class="sec"><td colspan="5">${t}</td></tr>`);
   sec(
-    `A. Content creation (one-time) — .rfa, .rvt, .ifc, .glb and .xlsx product data, up to ${R.inclSku} SKUs per product`,
+    `A. Content creation (one-time) — .rfa, .rvt, .ifc, .glb and .xlsx product data, up to ${R.inclSku} ${skus} per product`,
   );
   const desc = {
     Simple: "Simple products — single-piece, fixed",
@@ -1016,48 +1027,48 @@ function quoteTable(c, k, R) {
   });
   if (k.extraSkus)
     it(
-      `Extra SKUs (over ${R.inclSku} per product)`,
+      `${esc(label("rate", "sku", `Extra ${label("products", "skus", "SKUs")}`))} (over ${R.inclSku} per product)`,
       k.extraSkus,
       num(R.sku),
       k.skuAmt,
     );
   if (k.fmtCount)
     it(
-      "Extra file formats (per product, per format)",
+      esc(label("products", "formats", "Extra file formats (per product, per format)")),
       k.fmtCount,
       "+" + pct(R.fmtPct),
       k.fmtAmt,
     );
   it("Creation subtotal", "", "", k.creationSub, "tot");
   if (k.disc)
-    it(`Volume discount (${k.n} products)`, "", "–" + pct(k.discPct), -k.disc);
-  if (k.express) it("Express delivery", "", "+" + pct(R.expressPct), k.express);
+    it(`${esc(label("vol", "discount", label("vol", "", "Volume discount")))} (${k.n} products)`, "", "–" + pct(k.discPct), -k.disc);
+  if (k.express) it(esc(label("rate", "expressPct", "Express delivery")), "", "+" + pct(R.expressPct), k.express);
   if (k.existing)
     it(
-      "Existing client files — check, fix and publish",
+      esc(label("rate", "existing", "Existing client files — check, fix and publish")),
       k.existingQty,
       num(R.existing),
       k.existing,
     );
   it("Total content creation", "", "", k.creation, "tot");
   sec(
-    "B. Onboarding (one-time) — brand page, product data template, product list with tiers, dashboard training",
+    `B. ${onboarding} (one-time) — brand page, product data template, product list with tiers, dashboard training`,
   );
   rows.push(
-    `<tr><td>B1</td><td>Onboarding — ${esc(k.plan.name)} plan</td><td class="r">1</td><td class="r">${num(k.onboarding)}</td><td class="r">${num(k.onboarding)}</td></tr>`,
+    `<tr><td>B1</td><td>${onboarding} — ${esc(k.plan.name)} plan</td><td class="r">1</td><td class="r">${num(k.onboarding)}</td><td class="r">${num(k.onboarding)}</td></tr>`,
   );
   sec(
-    "C. Hosting — brand page, product pages, free designer downloads, dashboard, yearly file updates",
+    `C. ${hosting} — brand page, product pages, free designer downloads, dashboard, yearly file updates`,
   );
   rows.push(
-    `<tr><td>C1</td><td>Hosting — ${esc(k.plan.name)} plan${k.plan.per ? ` (${k.n} products × ₹${num(k.plan.per)})` : ""}, per year</td><td class="r">${k.years} yr</td><td class="r">${num(k.annual)}</td><td class="r">${num(k.hostingGross)}</td></tr>`,
+    `<tr><td>C1</td><td>${hosting} — ${esc(k.plan.name)} plan${k.plan.per ? ` (${k.n} products × ₹${num(k.plan.per)})` : ""}, per year</td><td class="r">${k.years} yr</td><td class="r">${num(k.annual)}</td><td class="r">${num(k.hostingGross)}</td></tr>`,
   );
   if (k.hostingDisc)
     rows.push(
-      `<tr><td></td><td>Multi-year discount (${k.years} years, price fixed)</td><td></td><td class="r">–${pct(k.yDisc)}</td><td class="r">${num(-k.hostingDisc)}</td></tr>`,
+      `<tr><td></td><td>${esc(label("years", "discount", "Multi-year discount"))} (${k.years} years, price fixed)</td><td></td><td class="r">–${pct(k.yDisc)}</td><td class="r">${num(-k.hostingDisc)}</td></tr>`,
     );
   rows.push(
-    `<tr class="tot"><td></td><td>Total hosting</td><td></td><td></td><td class="r">${num(k.hosting)}</td></tr>`,
+    `<tr class="tot"><td></td><td>${esc(label("plans", "host", label("plans", "", "Total hosting")))}</td><td></td><td></td><td class="r">${num(k.hosting)}</td></tr>`,
   );
   rows.push(
     `<tr class="tot"><td></td><td colspan="3" class="r">Subtotal (A + B + C)</td><td class="r">${num(k.subtotal)}</td></tr>`,
@@ -1076,7 +1087,7 @@ function quoteTable(c, k, R) {
   );
   return `<table class="grid"><colgroup><col width="7"><col width="55"><col width="10"><col width="12"><col width="16"></colgroup><thead><tr><th>#</th><th>Description</th><th class="r">Qty</th><th class="r">Rate ₹</th><th class="r">Amount ₹</th></tr></thead><tbody>${rows.join("")}</tbody></table>`;
 }
-function paymentTable(k) {
+function paymentTable(k, label) {
   const tp = k.taxLines.reduce((a, b) => a + b.pct, 0);
   const t1 = Math.min(k.taxAmt, Math.round(k.m1 * tp)),
     t2 = Math.min(k.taxAmt - t1, Math.round(k.m2 * tp)),
@@ -1084,38 +1095,43 @@ function paymentTable(k) {
   const r = (n, w, a, t) =>
     `<tr><td>${n}</td><td>${w}</td><td class="r">${num(a)}</td><td class="r">${num(t)}</td><td class="r">${num(a + t)}</td></tr>`;
   return `<table class="grid"><colgroup><col width="8"><col width="50"><col width="14"><col width="13"><col width="15"></colgroup><thead><tr><th>#</th><th>Milestone</th><th class="r">Excl. tax ₹</th><th class="r">Tax ₹</th><th class="r">Total ₹</th></tr></thead><tbody>
-  ${r(1, "With order — onboarding + 50% of creation", k.m1, t1)}${r(2, "Final approval — remaining 50% of creation", k.m2, t2)}${r(3, `Go-live — hosting for ${k.years} year(s)`, k.m3, t3)}
+  ${r(1, `With order — ${esc(label("plans", "onb", "onboarding"))} + 50% of creation`, k.m1, t1)}${r(2, "Final approval — remaining 50% of creation", k.m2, t2)}${r(3, `Go-live — ${esc(label("plans", "host", label("plans", "", "hosting")))} for ${k.years} year(s)`, k.m3, t3)}
   <tr class="tot"><td></td><td>Total</td><td class="r">${num(k.subtotal)}</td><td class="r">${num(k.taxAmt)}</td><td class="r">${num(k.total)}</td></tr></tbody></table>`;
 }
-function optionalTable(k) {
-  return `<table class="grid"><colgroup><col width="44"><col width="18"><col width="12"><col width="10"><col width="16"></colgroup><thead><tr><th>Item</th><th>Unit</th><th class="r">Rate ₹</th><th class="r">Qty</th><th class="r">Amount ₹</th></tr></thead><tbody>${k.optional.map((o) => `<tr><td>${esc(o.name)}</td><td>${esc(o.unit)}</td><td class="r">${num(o.rate)}</td><td class="r">${o.qty || "—"}</td><td class="r">${o.qty ? num(o.amt) : "—"}</td></tr>`).join("")}${k.optTotal ? `<tr class="tot"><td colspan="4" class="r">Optional items selected (excl. tax)</td><td class="r">${num(k.optTotal)}</td></tr>` : ""}</tbody></table>`;
+function optionalTable(k, label) {
+  return `<table class="grid"><colgroup><col width="44"><col width="18"><col width="12"><col width="10"><col width="16"></colgroup><thead><tr><th>${esc(label("optional", "name", "Item"))}</th><th>${esc(label("optional", "unit", "Unit"))}</th><th class="r">${esc(label("optional", "rate", "Rate ₹"))}</th><th class="r">Qty</th><th class="r">Amount ₹</th></tr></thead><tbody>${k.optional.map((o) => `<tr><td>${esc(o.name)}</td><td>${esc(o.unit)}</td><td class="r">${num(o.rate)}</td><td class="r">${o.qty || "—"}</td><td class="r">${o.qty ? num(o.amt) : "—"}</td></tr>`).join("")}${k.optTotal ? `<tr class="tot"><td colspan="4" class="r">${esc(label("optional", "", "Optional items"))} selected (excl. tax)</td><td class="r">${num(k.optTotal)}</td></tr>` : ""}</tbody></table>`;
 }
-function scheduleTable(k) {
+function scheduleTable(k, label) {
+  const product = (key, fallback) => esc(label("products", key, fallback));
   if (!k.n) return '<p class="muted">No products entered yet.</p>';
-  return `<table class="grid sm"><colgroup><col width="4"><col width="24"><col width="12"><col width="11"><col width="5"><col width="5"><col width="9"><col width="7"><col width="6"><col width="6"><col width="5"><col width="9"></colgroup><thead><tr><th>#</th><th>Product</th><th>Model / range</th><th>Category</th><th>Q1</th><th>Q2</th><th>Tier</th><th class="r">Rate ₹</th><th class="r">SKUs</th><th class="r">Extra SKUs</th><th class="r">Extra fmts</th><th class="r">Line ₹</th></tr></thead><tbody>
+  return `<table class="grid sm"><colgroup><col width="4"><col width="24"><col width="12"><col width="11"><col width="5"><col width="5"><col width="9"><col width="7"><col width="6"><col width="6"><col width="5"><col width="9"></colgroup><thead><tr><th>#</th><th>${product("name", "Product")}</th><th>${product("model", "Model / range")}</th><th>${product("category", "Category")}</th><th>${product("q1", "Q1")}</th><th>${product("q2", "Q2")}</th><th>Tier</th><th class="r">Rate ₹</th><th class="r">${product("skus", "SKUs")}</th><th class="r">Extra ${product("skus", "SKUs")}</th><th class="r">${product("formats", "Extra fmts")}</th><th class="r">Line ₹</th></tr></thead><tbody>
   ${k.items.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.name)}</td><td>${esc(p.model || "")}</td><td>${esc(p.category || "")}</td><td>${p.q1 || "N"}</td><td>${p.q2 || "N"}</td><td>${p.tier}</td><td class="r">${num(p.rate)}</td><td class="r">${p.skus}</td><td class="r">${p.extra}</td><td class="r">${p.fmts}</td><td class="r">${num(p.line)}</td></tr>`).join("")}
   <tr class="tot"><td></td><td colspan="7">Total — ${k.n} products</td><td class="r">${k.skus}</td><td class="r">${k.extraSkus}</td><td class="r">${k.fmtCount}</td><td class="r">${num(k.creationSub)}</td></tr></tbody></table>`;
 }
-function renewalTable(k, R) {
-  const a = k.annual;
-  const discount = (years) =>
-    R.years.find(([term]) => term === years)?.[1] || 0;
-  return `<table class="grid"><colgroup><col width="55"><col width="45"></colgroup><thead><tr><th>Renewal option</th><th class="r">Price (excl. tax)</th></tr></thead><tbody>
-  <tr><td>1 year</td><td class="r">₹{{RENEWAL_FEE_1Y}} (current ₹${num(a)}; increase capped at ${pct(R.renewCap)})</td></tr>
-  <tr><td>2 years, fixed price (–${pct(discount(2))})</td><td class="r">₹${num(Math.round(a * 2 * (1 - discount(2))))}</td></tr>
-  <tr><td>3 years, fixed price (–${pct(discount(3))})</td><td class="r">₹${num(Math.round(a * 3 * (1 - discount(3))))}</td></tr></tbody></table>`;
+function renewalTable(k, R, label) {
+  if (R.groupsEnabled?.plans === false || R.groupsEnabled?.years === false) return "";
+  const annual = k.annual;
+  const rows = R.years.map(([years, discount]) => {
+    if (years === 1) {
+      return `<tr><td>1 year</td><td class="r">₹{{RENEWAL_FEE_1Y}} (current ₹${num(annual)}; increase capped at ${pct(R.renewCap)})</td></tr>`;
+    }
+    const price = Math.round(annual * years * (1 - discount));
+    const discountLabel = discount ? ` (–${pct(discount)})` : "";
+    return `<tr><td>${years} years, fixed price${discountLabel}</td><td class="r">₹${num(price)}</td></tr>`;
+  });
+  return `<table class="grid"><colgroup><col width="55"><col width="45"></colgroup><thead><tr><th>${esc(label("years", "", label("years", "years", "Renewal option")))}</th><th class="r">Price (excl. tax)</th></tr></thead><tbody>${rows.join("")}</tbody></table>`;
 }
 
 // ---------- invoices
-function invoiceData(c, k, R, ST, params, quoteRef, date) {
+function invoiceData(c, k, R, ST, params, quoteRef, date, label) {
   const m = params.MILESTONE || "M1";
   const lines = [];
   const sac = ST.sac || "";
   const add = (d, a) => lines.push({ desc: d, sac, qty: 1, amt: a });
   if (m === "M1" || m === "ALL") {
-    add(`Onboarding — ${k.plan.name} plan`, k.onboarding);
+    add(`${esc(label("plans", "onb", "Onboarding"))} — ${esc(k.plan.name)} plan`, k.onboarding);
     add(
-      `Content creation — 50% with order (${k.n} products, ${k.skus} SKUs) per quotation ${quoteRef}`,
+      `Content creation — 50% with order (${k.n} products, ${k.skus} ${esc(label("products", "skus", "SKUs"))}) per quotation ${quoteRef}`,
       Math.round(k.creation / 2),
     );
   }
@@ -1126,7 +1142,7 @@ function invoiceData(c, k, R, ST, params, quoteRef, date) {
     );
   if (m === "M3" || m === "ALL")
     add(
-      `Hosting — ${k.plan.name} plan, ${k.years} year(s)${k.yDisc ? `, multi-year price (–${pct(k.yDisc)})` : ""}`,
+      `${esc(label("plans", "host", label("plans", "", "Hosting")))} — ${esc(k.plan.name)} plan, ${k.years} year(s)${k.yDisc ? `, multi-year price (–${pct(k.yDisc)})` : ""}`,
       k.hosting,
     );
   if (m === "CUSTOM")
@@ -1162,7 +1178,7 @@ function invoiceHead(c, k, R, ST, date, quoteRef) {
   <td><b>Bill to</b><br><b>{{CLIENT_LEGAL_NAME}}</b><br>{{CLIENT_ADDRESS}}<br>{{CLIENT_TAX_LINE}}<br>Attn: {{ACCOUNTS_CONTACT}}</td>
   <td><b>Invoice date</b> ${fmtShort(date)}<br><b>Due date</b> ${fmtShort(addDays(date, R.payDays))}<br><b>Customer No.</b> {{CUSTOMER_NO}}<br><b>Quotation</b> ${quoteRef || "{{QUOTE_REF}}"}<br><b>PO</b> {{PO_REF}}<br><b>Place of supply</b> {{PLACE_OF_SUPPLY}}${fx ? `<br><b>Currency</b> ${esc(c.currency)} · ₹${fx} per ${esc(c.currency)}` : ""}</td></tr></tbody></table>`;
 }
-function invoiceTable(d) {
+function invoiceTable(d, label) {
   const f = d.fx
     ? (x) =>
         (Math.round((x / d.fx) * 100) / 100).toLocaleString("en-IN", {
@@ -1183,7 +1199,7 @@ function invoiceTable(d) {
             `<tr><td></td><td colspan="3" class="r">${t.label}</td><td class="r">${f(t.amt)}</td></tr>`,
         )
         .join("");
-  return `<table class="grid"><colgroup><col width="6"><col width="58"><col width="12"><col width="8"><col width="16"></colgroup><thead><tr><th>#</th><th>Description</th><th>SAC</th><th class="r">Qty</th><th class="r">Amount ${d.cur === "INR" ? "₹" : esc(d.cur)}</th></tr></thead><tbody>${rows}
+  return `<table class="grid"><colgroup><col width="6"><col width="58"><col width="12"><col width="8"><col width="16"></colgroup><thead><tr><th>#</th><th>Description</th><th>${esc(label("company", "sac", "SAC"))}</th><th class="r">Qty</th><th class="r">Amount ${d.cur === "INR" ? "₹" : esc(d.cur)}</th></tr></thead><tbody>${rows}
   <tr class="tot"><td></td><td colspan="3" class="r">Taxable value</td><td class="r">${f(d.taxable)}</td></tr>${tl}
   <tr class="grand"><td></td><td colspan="3" class="r">TOTAL (${d.cur})</td><td class="r">${f(d.total)}</td></tr></tbody></table>
   <p><b>Amount in words:</b> ${amountWords(d.fx ? d.total / d.fx : d.total, d.cur)}</p>${d.fx ? `<p class="muted">INR equivalent: ${inr(d.total)} at ₹${d.fx} per ${esc(d.cur)}.</p>` : ""}`;

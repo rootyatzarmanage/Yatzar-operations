@@ -1,3 +1,4 @@
+import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Download, Eye, Plus, Receipt, Search, Upload, X } from "lucide-react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
@@ -119,6 +120,7 @@ export default function Expenses() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  useAutoDismissMessage(notice, setNotice);
   const previewUrls = useRef(new Set<string>());
 
   useEffect(() => {
