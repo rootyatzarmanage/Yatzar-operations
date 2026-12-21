@@ -1,6 +1,6 @@
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { useEffect, useMemo, useState } from "react";
-import { deleteProduct, deleteTemplate, getInventory, saveInventoryColumns, saveInventorySettings, saveProduct, saveTemplate, type ColumnGroup, type InventoryColumn, type OrderOptionTitles, type Product, type Rate, type Template } from "@/api/inventory";
+import { deleteProduct, deleteTemplate, getInventory, saveInventoryColumns, saveInventorySettings, saveOrderOption, saveProduct, saveTemplate, type ColumnGroup, type InventoryColumn, type OrderOptionGroup, type OrderOptionTitles, type Product, type Rate, type Template } from "@/api/inventory";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import SummernoteEditor from "@/components/activities/SummernoteEditor";
@@ -91,7 +91,18 @@ export default function Inventory({ section }: { section: "products" | "template
     getInventory(workspace, section).then((next) => {
       if (!current) return;
       setData(next);
-      setRate(next.rate ?? emptyRate);
+      const savedRate = { ...emptyRate, ...next.rate, ...next.order_options };
+      setRate({
+        ...savedRate,
+        enabled: Boolean(next.rate) && next.rate?.enabled !== false,
+        groupsEnabled: {
+          plans: savedRate.plans.length > 0,
+          years: savedRate.years.length > 0,
+          vol: savedRate.vol.length > 0,
+          optional: savedRate.optional.length > 0,
+          ...savedRate.groupsEnabled,
+        },
+      });
       setCompany({ ...DEFAULT_SETTINGS, email: next.workspace_from ?? "", ...next.company });
     }).catch((reason: unknown) => { if (current) setError(messageOf(reason)); });
     return () => { current = false; };
@@ -119,6 +130,35 @@ export default function Inventory({ section }: { section: "products" | "template
       order_option_titles: title === undefined ? current.order_option_titles
         : { ...current.order_option_titles, [group as keyof OrderOptionTitles]: title },
     });
+  };
+  const saveOption = async (group: "rate" | OrderOptionGroup) => {
+    if (group === "rate") {
+      const { plans, years, vol, optional, groupsEnabled, ...card } = rate;
+      const numbers = [...Object.values(card), ...Object.values(card.tiers)].filter(
+        (value): value is number => typeof value === "number",
+      );
+      const hasValues = Boolean(card.version.trim() || card.date || Object.keys(card.extra ?? {}).length)
+        || numbers.some(Number.isFinite);
+      if (!card.enabled && !hasValues) {
+        await saveOrderOption(workspace, { group, rate: { enabled: false } });
+        return;
+      }
+      if (!card.version.trim() || numbers.some(Number.isNaN)) {
+        throw new Error("Enter a rate card version and fill in the rate card amounts.");
+      }
+      const result = await saveOrderOption(workspace, { group, rate: { ...card, version: card.version.trim() } });
+      if (result.rate) {
+        const savedCard = result.rate;
+        setRate((current) => ({ ...savedCard, plans: current.plans, years: current.years,
+          vol: current.vol, optional: current.optional, groupsEnabled: current.groupsEnabled }));
+      }
+      return;
+    }
+    const enabled = rate.groupsEnabled?.[group] ?? rate[group].length > 0;
+    const result = await saveOrderOption(workspace, group === "plans" ? { group, enabled, rows: rate.plans }
+      : group === "optional" ? { group, enabled, rows: rate.optional } : { group, enabled, rows: rate[group] });
+    setRate((current) => ({ ...current, [group]: result.order_options[group],
+      groupsEnabled: { ...current.groupsEnabled, [group]: result.order_options.groupsEnabled?.[group] } }));
   };
   const beginTemplate = (draft: Template) => {
     setNewTemplateDraft({ ...draft, code: nextTemplateCode(data?.templates ?? [], draft.stage, data?.reserved_template_codes) });
@@ -275,32 +315,19 @@ export default function Inventory({ section }: { section: "products" | "template
               {productEditable && <button className={primaryClass} disabled={!product.name.trim()}>Save product</button>}
             </fieldset>
           </form>}
-        </> : <form className="space-y-4" onSubmit={(event) => {
+        </> : tab === "Order options" ? <OrderOptions rate={rate} setRate={setRate} columns={data.columns}
+          titles={data.order_option_titles} onManageColumns={openColumnEditor} canEdit={canEdit} onSave={saveOption} />
+          : <form className="space-y-4" onSubmit={(event) => {
           event.preventDefault();
           if (!canEdit) return;
-          if (tab === "Order options") {
-            void save(async () => {
-              if (!rate.version.trim() || [...Object.values(rate), ...Object.values(rate.tiers)].some(Number.isNaN)) {
-                throw new Error("Enter a rate card version and fill in the rate card amounts.");
-              }
-              if (!rate.plans.length || !rate.years.length) {
-                throw new Error("Add at least one hosting plan and one hosting term.");
-              }
-              const result = await saveInventorySettings(workspace, { rate });
-              if (result.rate) setRate(result.rate);
-            }, "Order options saved.");
-          } else {
-            void save(async () => {
-              const result = await saveInventorySettings(workspace, { company });
-              setCompany({ ...DEFAULT_SETTINGS, ...result.company });
-            }, "Company details saved.");
-          }
+          void save(async () => {
+            const result = await saveInventorySettings(workspace, { company });
+            setCompany({ ...DEFAULT_SETTINGS, ...result.company });
+          }, "Company details saved.");
         }}>
           <fieldset disabled={!canEdit || busy} className="min-w-0 space-y-4">
-            {tab === "Order options" ? <OrderOptions rate={rate} setRate={setRate} columns={data.columns}
-              titles={data.order_option_titles} onManageColumns={openColumnEditor} canEdit={canEdit} busy={busy} />
-              : <CompanySettings company={company} setCompany={setCompany} columns={data.columns} onManageColumns={openColumnEditor} canEdit={canEdit} />}
-            {canEdit && <button type="submit" className={primaryClass}>{tab === "Order options" ? "Save order options" : "Save company details"}</button>}
+            <CompanySettings company={company} setCompany={setCompany} columns={data.columns} onManageColumns={openColumnEditor} canEdit={canEdit} />
+            {canEdit && <button type="submit" className={primaryClass}>Save company details</button>}
           </fieldset>
         </form>}
       </>}

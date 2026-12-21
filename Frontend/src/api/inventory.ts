@@ -51,9 +51,8 @@ export function findTemplateVersion(template: Template, version: number): Templa
 }
 
 export type Company = Record<string, string | boolean>;
-export type Rate = {
+export type RateCard = {
   enabled?: boolean;
-  groupsEnabled?: Partial<Record<OrderOptionGroup, boolean>>;
   version: string;
   date: string;
   tiers: Record<"Simple" | "Standard" | "Complex", number>;
@@ -71,11 +70,18 @@ export type Rate = {
   payDays: number;
   renewCap: number;
   extra?: ColumnValues;
+};
+export type OrderOptionValues = {
+  groupsEnabled?: Partial<Record<OrderOptionGroup, boolean>>;
   plans: { name: string; max: number; onb: number; host: number; per: number; enabled?: boolean; extra?: ColumnValues }[];
   vol: DiscountRow[];
   years: DiscountRow[];
   optional: { k: string; name: string; rate: number; unit: string; enabled?: boolean; extra?: ColumnValues }[];
 };
+export type Rate = RateCard & OrderOptionValues;
+type OrderOptionSave =
+  | { group: "rate"; rate: RateCard | { enabled: false } }
+  | { [Group in OrderOptionGroup]: { group: Group; enabled: boolean; rows: OrderOptionValues[Group] } }[OrderOptionGroup];
 
 export type Profile = {
   version: number;
@@ -131,6 +137,7 @@ type Inventory = {
   reserved_template_codes?: string[];
   company: Company;
   rate: Rate | null;
+  order_options?: OrderOptionValues;
   workspace_from: string | null;
   user_from: string;
   user_smtp_configured: boolean;
@@ -186,6 +193,13 @@ export const deleteTemplate = async (workspace: string, code: string) => {
 type InventorySettings = { company?: Company; rate?: Rate };
 export const saveInventorySettings = async (workspace: string, settings: InventorySettings) => {
   const saved = await request<InventorySettings>(`${inventoryPath(workspace)}/settings`, json("PUT", settings));
+  notifyInventoryUpdate(workspace);
+  return saved;
+};
+export const saveOrderOption = async (workspace: string, option: OrderOptionSave) => {
+  const saved = await request<{ rate: Rate | null; order_options: OrderOptionValues }>(
+    `${inventoryPath(workspace)}/order-options`, json("PUT", option),
+  );
   notifyInventoryUpdate(workspace);
   return saved;
 };

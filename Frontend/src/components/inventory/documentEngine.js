@@ -462,8 +462,8 @@ function calc(c, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
     existing = existingQty * R.existing;
   const creation = afterDisc + express + existing;
   const plan = planOf(R, c.opt.plan);
-  const hostingEnabled = R.groupsEnabled?.plans !== false;
-  const termsEnabled = hostingEnabled && R.groupsEnabled?.years !== false;
+  const hostingEnabled = R.groupsEnabled?.plans !== false && Boolean(plan);
+  const termsEnabled = hostingEnabled && R.groupsEnabled?.years !== false && R.years.length > 0;
   const onboarding = hostingEnabled ? plan.onb : 0;
   const annual = hostingEnabled ? (plan.per ? plan.per * n : plan.host) : 0;
   const requestedYears = Number(c.opt.years) || 1;
@@ -493,7 +493,7 @@ function calc(c, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
       ? 5 + 3 * (batches - 1)
       : 10 + 5 * (batches - 1)
     : 0;
-  let suggested = R.plans.at(-1).name;
+  let suggested = R.plans.at(-1)?.name ?? "";
   for (const p of R.plans) {
     if (n <= p.max) {
       suggested = p.name;
@@ -519,6 +519,8 @@ function calc(c, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
     existing,
     creation,
     plan,
+    hostingEnabled,
+    termsEnabled,
     onboarding,
     annual,
     years,
@@ -785,7 +787,7 @@ function buildCtx(c, tpl, meta, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS, label =
     DUE_DATE: inv ? fmtDate(addDays(inv.date, R.payDays)) : undefined,
     NO_PRODUCTS: k.n,
     NO_SKUS: k.skus,
-    PLAN: esc(k.plan.name),
+    PLAN: esc(k.hostingEnabled ? k.plan.name : ""),
     TERM_YEARS: k.years,
     SUBTOTAL: inr(k.subtotal),
     TOTAL: inr(k.total),
@@ -1051,27 +1053,29 @@ function quoteTable(c, k, R, label) {
       k.existing,
     );
   it("Total content creation", "", "", k.creation, "tot");
-  sec(
-    `B. ${onboarding} (one-time) — brand page, product data template, product list with tiers, dashboard training`,
-  );
-  rows.push(
-    `<tr><td>B1</td><td>${onboarding} — ${esc(k.plan.name)} plan</td><td class="r">1</td><td class="r">${num(k.onboarding)}</td><td class="r">${num(k.onboarding)}</td></tr>`,
-  );
-  sec(
-    `C. ${hosting} — brand page, product pages, free designer downloads, dashboard, yearly file updates`,
-  );
-  rows.push(
-    `<tr><td>C1</td><td>${hosting} — ${esc(k.plan.name)} plan${k.plan.per ? ` (${k.n} products × ₹${num(k.plan.per)})` : ""}, per year</td><td class="r">${k.years} yr</td><td class="r">${num(k.annual)}</td><td class="r">${num(k.hostingGross)}</td></tr>`,
-  );
-  if (k.hostingDisc)
-    rows.push(
-      `<tr><td></td><td>${esc(label("years", "discount", "Multi-year discount"))} (${k.years} years, price fixed)</td><td></td><td class="r">–${pct(k.yDisc)}</td><td class="r">${num(-k.hostingDisc)}</td></tr>`,
+  if (k.hostingEnabled) {
+    sec(
+      `B. ${onboarding} (one-time) — brand page, product data template, product list with tiers, dashboard training`,
     );
+    rows.push(
+      `<tr><td>B1</td><td>${onboarding} — ${esc(k.plan.name)} plan</td><td class="r">1</td><td class="r">${num(k.onboarding)}</td><td class="r">${num(k.onboarding)}</td></tr>`,
+    );
+    sec(
+      `C. ${hosting} — brand page, product pages, free designer downloads, dashboard, yearly file updates`,
+    );
+    rows.push(
+      `<tr><td>C1</td><td>${hosting} — ${esc(k.plan.name)} plan${k.plan.per ? ` (${k.n} products × ₹${num(k.plan.per)})` : ""}, per year</td><td class="r">${k.years} yr</td><td class="r">${num(k.annual)}</td><td class="r">${num(k.hostingGross)}</td></tr>`,
+    );
+    if (k.hostingDisc)
+      rows.push(
+        `<tr><td></td><td>${esc(label("years", "discount", "Multi-year discount"))} (${k.years} years, price fixed)</td><td></td><td class="r">–${pct(k.yDisc)}</td><td class="r">${num(-k.hostingDisc)}</td></tr>`,
+      );
+    rows.push(
+      `<tr class="tot"><td></td><td>${esc(label("plans", "host", label("plans", "", "Total hosting")))}</td><td></td><td></td><td class="r">${num(k.hosting)}</td></tr>`,
+    );
+  }
   rows.push(
-    `<tr class="tot"><td></td><td>${esc(label("plans", "host", label("plans", "", "Total hosting")))}</td><td></td><td></td><td class="r">${num(k.hosting)}</td></tr>`,
-  );
-  rows.push(
-    `<tr class="tot"><td></td><td colspan="3" class="r">Subtotal (A + B + C)</td><td class="r">${num(k.subtotal)}</td></tr>`,
+    `<tr class="tot"><td></td><td colspan="3" class="r">${k.hostingEnabled ? "Subtotal (A + B + C)" : "Subtotal"}</td><td class="r">${num(k.subtotal)}</td></tr>`,
   );
   if (k.tax.zero)
     rows.push(
@@ -1090,12 +1094,12 @@ function quoteTable(c, k, R, label) {
 function paymentTable(k, label) {
   const tp = k.taxLines.reduce((a, b) => a + b.pct, 0);
   const t1 = Math.min(k.taxAmt, Math.round(k.m1 * tp)),
-    t2 = Math.min(k.taxAmt - t1, Math.round(k.m2 * tp)),
+    t2 = k.hostingEnabled ? Math.min(k.taxAmt - t1, Math.round(k.m2 * tp)) : k.taxAmt - t1,
     t3 = k.taxAmt - t1 - t2;
   const r = (n, w, a, t) =>
     `<tr><td>${n}</td><td>${w}</td><td class="r">${num(a)}</td><td class="r">${num(t)}</td><td class="r">${num(a + t)}</td></tr>`;
   return `<table class="grid"><colgroup><col width="8"><col width="50"><col width="14"><col width="13"><col width="15"></colgroup><thead><tr><th>#</th><th>Milestone</th><th class="r">Excl. tax ₹</th><th class="r">Tax ₹</th><th class="r">Total ₹</th></tr></thead><tbody>
-  ${r(1, `With order — ${esc(label("plans", "onb", "onboarding"))} + 50% of creation`, k.m1, t1)}${r(2, "Final approval — remaining 50% of creation", k.m2, t2)}${r(3, `Go-live — ${esc(label("plans", "host", label("plans", "", "hosting")))} for ${k.years} year(s)`, k.m3, t3)}
+  ${r(1, `With order — ${k.hostingEnabled ? esc(label("plans", "onb", "onboarding")) + " + " : ""}50% of creation`, k.m1, t1)}${r(2, "Final approval — remaining 50% of creation", k.m2, t2)}${k.hostingEnabled ? r(3, `Go-live — ${esc(label("plans", "host", label("plans", "", "hosting")))} for ${k.years} year(s)`, k.m3, t3) : ""}
   <tr class="tot"><td></td><td>Total</td><td class="r">${num(k.subtotal)}</td><td class="r">${num(k.taxAmt)}</td><td class="r">${num(k.total)}</td></tr></tbody></table>`;
 }
 function optionalTable(k, label) {
@@ -1109,7 +1113,7 @@ function scheduleTable(k, label) {
   <tr class="tot"><td></td><td colspan="7">Total — ${k.n} products</td><td class="r">${k.skus}</td><td class="r">${k.extraSkus}</td><td class="r">${k.fmtCount}</td><td class="r">${num(k.creationSub)}</td></tr></tbody></table>`;
 }
 function renewalTable(k, R, label) {
-  if (R.groupsEnabled?.plans === false || R.groupsEnabled?.years === false) return "";
+  if (!k.termsEnabled) return "";
   const annual = k.annual;
   const rows = R.years.map(([years, discount]) => {
     if (years === 1) {
@@ -1129,7 +1133,9 @@ function invoiceData(c, k, R, ST, params, quoteRef, date, label) {
   const sac = ST.sac || "";
   const add = (d, a) => lines.push({ desc: d, sac, qty: 1, amt: a });
   if (m === "M1" || m === "ALL") {
-    add(`${esc(label("plans", "onb", "Onboarding"))} — ${esc(k.plan.name)} plan`, k.onboarding);
+    if (k.hostingEnabled) {
+      add(`${esc(label("plans", "onb", "Onboarding"))} — ${esc(k.plan.name)} plan`, k.onboarding);
+    }
     add(
       `Content creation — 50% with order (${k.n} products, ${k.skus} ${esc(label("products", "skus", "SKUs"))}) per quotation ${quoteRef}`,
       Math.round(k.creation / 2),
@@ -1140,7 +1146,7 @@ function invoiceData(c, k, R, ST, params, quoteRef, date, label) {
       `Content creation — balance 50% on final approval per quotation ${quoteRef}`,
       k.m2,
     );
-  if (m === "M3" || m === "ALL")
+  if (k.hostingEnabled && (m === "M3" || m === "ALL"))
     add(
       `${esc(label("plans", "host", label("plans", "", "Hosting")))} — ${esc(k.plan.name)} plan, ${k.years} year(s)${k.yDisc ? `, multi-year price (–${pct(k.yDisc)})` : ""}`,
       k.hosting,

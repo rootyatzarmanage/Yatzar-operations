@@ -44,6 +44,7 @@ type Item = {
   du?: number; // duration in minutes
   rm?: number | null; // my reminder lead time in minutes
   completed?: boolean;
+  inactiveAt?: number;
 };
 type Timed = Item & { a: number; z: number; c: number; w: number };
 
@@ -107,6 +108,11 @@ const bdr = "border-gray-200 dark:border-[#303030]";
 /* ---------------------------------------------------------------- helpers */
 const pad = (n: number) => String(n).padStart(2, "0");
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const meetingEnd = (value: string, allDay: boolean) => {
+  const end = new Date(value);
+  // The calendar includes the selected end date for all-day meetings.
+  return allDay ? end.setHours(24, 0, 0, 0) : end.getTime();
+};
 const minutesOf = (v: string) => {
   const date = new Date(v);
   return date.getHours() * 60 + date.getMinutes();
@@ -188,6 +194,7 @@ export default function Calendar() {
   const canViewCalls = hasPermission(user, "Calls", "view");
   const canViewEvents = hasPermission(user, "Event Webinar", "view");
   const [calD, setCalD] = useState(() => new Date());
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const date = new URLSearchParams(location.search).get("date");
     if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) setCalD(new Date(`${date}T12:00:00`));
@@ -274,6 +281,7 @@ export default function Calendar() {
         tf: m.starts_at,
         tt: m.ends_at,
         ad: m.all_day,
+        inactiveAt: meetingEnd(m.ends_at || m.starts_at, m.all_day),
       });
     });
     if (canViewTasks) tasks.forEach((x) => {
@@ -292,10 +300,14 @@ export default function Calendar() {
         y: "Call",
         tf: c.call_start_time,
         du: (c.duration_minutes ?? 0) + (c.duration_seconds ?? 0) / 60,
+        inactiveAt: c.call_status === "Scheduled" ? Date.parse(c.call_start_time) : undefined,
       });
       if (c.follow_up_at) {
         const followUpDate = ymd(new Date(c.follow_up_at));
-        out.push({ k: "calls", id: c.id, t: `Follow up: ${c.subject}`, s: followUpDate, e: followUpDate, y: "Call", tf: c.follow_up_at });
+        out.push({
+          k: "calls", id: c.id, t: `Follow up: ${c.subject}`, s: followUpDate, e: followUpDate,
+          y: "Call", tf: c.follow_up_at, inactiveAt: Date.parse(c.follow_up_at),
+        });
       }
     });
     calEvents.forEach((c) => {
@@ -304,14 +316,31 @@ export default function Calendar() {
         : c.event_type === "Call" ? canViewCalls : canViewEvents;
       if (!allowed) return;
       const rm = c.my_response === "declined" ? null : c.my_reminder_minutes;
-      expand(c, range[0], range[1]).forEach((o) =>
-        out.push({ k: "ce", id: c.id, t: c.title, s: o.tf.slice(0, 10), e: o.tt.slice(0, 10), y: c.event_type, tf: o.tf, tt: o.tt, ad: c.all_day, rm }),
-      );
+      expand(c, range[0], range[1]).forEach((o) => {
+        const inactiveAt = c.event_type === "Meeting" ? meetingEnd(o.tt, c.all_day)
+          : c.event_type === "Call" ? Date.parse(o.tf) : undefined;
+        out.push({
+          k: "ce", id: c.id, t: c.title, s: o.tf.slice(0, 10), e: o.tt.slice(0, 10),
+          y: c.event_type, tf: o.tf, tt: o.tt, ad: c.all_day, rm, inactiveAt,
+        });
+      });
     });
     return out.filter((i) => filters[(i.k === "ev" || i.k === "ce" ? "Event" : i.y) as FilterKey]);
   }, [events, calEvents, range, tasks, meetings, calls, filters, canViewEvents, canViewTasks, canViewMeetings, canViewCalls]);
 
-  const today = ymd(new Date());
+  useEffect(() => {
+    const nextMinute = now - (now % 60_000) + 60_000;
+    const nextUpdate = items.reduce(
+      (next, item) => item.inactiveAt !== undefined && item.inactiveAt > now ? Math.min(next, item.inactiveAt) : next,
+      nextMinute,
+    );
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, nextUpdate - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [items, now]);
+
+  const today = ymd(new Date(now));
+  const itemOpacity = (item: Item) =>
+    item.completed || (item.inactiveAt !== undefined && item.inactiveAt <= now) ? 0.58 : 1;
 
   /* ---- navigation */
   const step = (n: number) => {
@@ -648,12 +677,12 @@ export default function Calendar() {
 
   const chip = (it: Item) => (
     <div
-      key={`${it.k}:${it.id}`}
+      key={`${it.k}:${it.id}:${it.tf ?? ""}`}
       data-ev=""
       title={it.y}
       onClick={(e) => { e.stopPropagation(); openItem(it); }}
       className="mt-1 cursor-pointer truncate rounded-md border-l-4 px-2 py-1 text-xs text-gray-800 dark:text-gray-100"
-      style={{ borderColor: colorOf(it.y), background: `${colorOf(it.y)}1a`, opacity: it.completed ? 0.58 : 1 }}
+      style={{ borderColor: colorOf(it.y), background: `${colorOf(it.y)}1a`, opacity: itemOpacity(it) }}
     >
       {it.t || "(no title)"}
     </div>
@@ -737,7 +766,7 @@ export default function Calendar() {
       });
       g.forEach((x) => { x.w = cols.length; });
     });
-    const now = new Date();
+    const currentTime = new Date(now);
     const slotClick = (h: number | null) => {
       if (h === null) return evOpen(undefined, k, k);
       evOpen(undefined, k, k, `${pad(h)}:00`, h > 22 ? "23:59" : `${pad(h + 1)}:00`, "Meeting");
@@ -771,7 +800,7 @@ export default function Calendar() {
             ))}
             {tm.map((x) => (
               <div
-                key={`${x.k}:${x.id}`}
+                key={`${x.k}:${x.id}:${x.tf ?? ""}`}
                 data-ev=""
                 title={x.y}
                 onClick={(e) => { e.stopPropagation(); openItem(x); }}
@@ -783,6 +812,7 @@ export default function Calendar() {
                   width: `calc(${100 / x.w}% - 4px)`,
                   borderColor: colorOf(x.y),
                   background: `${colorOf(x.y)}26`,
+                  opacity: itemOpacity(x),
                 }}
               >
                 <b className="block truncate">{x.t || "(no title)"}</b>
@@ -790,7 +820,7 @@ export default function Calendar() {
               </div>
             ))}
             {k === today && (
-              <div className="pointer-events-none absolute left-0 right-0 z-20" style={{ top: ((now.getHours() * 60 + now.getMinutes()) / 60) * HOUR_H }}>
+              <div className="pointer-events-none absolute left-0 right-0 z-20" style={{ top: ((currentTime.getHours() * 60 + currentTime.getMinutes()) / 60) * HOUR_H }}>
                 <span className="absolute -left-1.5 -top-[5px] h-2.5 w-2.5 rounded-full bg-red-500" />
                 <div className="border-t-2 border-red-500" />
               </div>
@@ -856,11 +886,17 @@ export default function Calendar() {
         </div>
 
         <section className="overflow-visible rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-[#303030] dark:bg-[#000]">
-          <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-5">
-            <div ref={menuRef} className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 px-3 py-4 sm:px-6 sm:py-5">
+            <div className="flex flex-wrap items-center gap-2">
               <button type="button" aria-label="Previous" onClick={() => step(-1)} className={iconBtn}><ChevronLeft size={17} /></button>
               <button type="button" aria-label="Next" onClick={() => step(1)} className={iconBtn}><ChevronRight size={17} /></button>
+              <CalendarMonthYear date={calD} onChange={(date, changed) => {
+                setCalD(date);
+                if (view === "year" && changed === "month") setView("month");
+              }} />
+            </div>
 
+            <div ref={menuRef} className="flex flex-wrap items-center gap-2">
               {(canCreateContacts) && <div className="relative">
                 <button type="button" onClick={() => setMenu(menu === "engagement" ? null : "engagement")} className={btnPrimary}><Plus size={15} /> Engagement <ChevronDown size={14} /></button>
                 {menu === "engagement" && (
@@ -912,28 +948,21 @@ export default function Calendar() {
                   </div>
                 )}
               </div>
+              <SearchableSelect
+                size="sm"
+                aria-label="Calendar view"
+                value={view}
+                onChange={(val) => setView(val as View)}
+                options={[
+                  { value: "day", label: "Day" },
+                  { value: "week", label: "Week" },
+                  { value: "month", label: "Month" },
+                  { value: "year", label: "Year" },
+                ]}
+                className="h-10 w-28 bg-white dark:bg-gray-900"
+              />
             </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              {view !== "month" && <h2 className="text-base font-semibold text-gray-900 dark:text-white">{title}</h2>}
-              <CalendarMonthYear date={calD} onChange={(date, changed) => {
-                setCalD(date);
-                if (view === "year" && changed === "month") setView("month");
-              }} />
-            </div>
-
-            <SearchableSelect
-              size="sm"
-              value={view}
-              onChange={(val) => setView(val as View)}
-              options={[
-                { value: "day", label: "Day" },
-                { value: "week", label: "Week" },
-                { value: "month", label: "Month" },
-                { value: "year", label: "Year" },
-              ]}
-              className="h-10 w-28 bg-white dark:bg-gray-900"
-            />
+            {view !== "month" && <h2 className="w-full text-base font-semibold text-gray-900 dark:text-white">{title}</h2>}
           </div>
 
           {(view === "week" || view === "month") && (
