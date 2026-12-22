@@ -2,7 +2,7 @@ import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { ArrowLeft, CheckCircle2, ChevronRight, Clock, Eye, FileText, Mail, Paperclip, Pencil, Plus, Search, Send, Tag, X } from "lucide-react";
 import { Component, type Dispatch, type ErrorInfo, type ReactNode, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import SummernoteEditor from "@/components/activities/SummernoteEditor";
-import { findTemplateVersion, getInventory, getInventoryRecord, saveInventoryBatch, saveInventoryProfile, saveInventorySettings, type InventoryBatchMessage, type InventoryRecord, type IssuedDocument, type Mail as InventoryMailType, type Profile, type Sender, type Template } from "@/api/inventory";
+import { findTemplateVersion, getInventory, getInventoryRecord, saveInventoryBatch, saveInventoryProfile, saveInventorySettings, withProfileDefaults, type InventoryBatchMessage, type InventoryRecord, type IssuedDocument, type Mail as InventoryMailType, type Sender, type Template } from "@/api/inventory";
 import { DocumentPreview, safeDocument } from "./DocumentPreview";
 import { CLIENT_FIELD_MAP, DEFAULT_RATE, DEFAULT_SETTINGS, SETTINGS_FIELD_MAP, documentFieldKeys, renderDoc, pageHTML } from "./documentEngine";
 import { Field, InventoryMessage, TextField, buttonClass, inputClass, primaryClass } from "./InventoryFields";
@@ -231,12 +231,7 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
   const render = (target: Target, item: Pick<Template, "body">, pending = false) => {
     try {
     const record = records[target.id];
-    const stored = record?.profile;
-    const profile: Profile = {
-      version: stored?.version ?? 0, fields: stored?.fields ?? {}, params: stored?.params ?? {},
-      products: stored?.products ?? [], steps: stored?.steps ?? {}, batches: stored?.batches ?? { delivered: 0, approved: 0 }, outcome: stored?.outcome ?? "",
-      options: stored?.options ?? { plan: rate.plans[0]?.name ?? "", years: rate.years[0]?.[0] ?? 1, express: false, existing: 0, optional: {} },
-    };
+    const profile = withProfileDefaults(record?.profile, rate.plans[0]?.name ?? "", rate.years[0]?.[0] ?? 1, config?.progress);
     const client = makeClient(profile, record?.defaults ?? {}, Array.isArray(record?.documents) ? record.documents : [], target.id);
     const targetFields = fieldsFor(target);
     for (const [key, value] of Object.entries(targetFields)) {
@@ -261,7 +256,7 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
     const params = { ...tpl.defaults, ...client.params, ...targetFields };
     let result: ReturnType<typeof renderDoc>;
     try {
-      result = renderDoc({ ...client, contactEmail: to[target.id], params },
+      result = renderDoc({ ...client, contactEmail: to[target.id], params, goLiveStep: config?.progress?.go_live_step },
         tpl, { draft: !pending, pending }, rate, renderCompany, { strip: true, label: workspaceLabel });
     } catch {
       return { html: safeDocument(item.body ?? ""), missing: [], calc: undefined, invoice: undefined, values: {}, fieldText: undefined, company: renderCompany, renderFailed: true };
@@ -402,10 +397,7 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
         /^(contacts|leads|customers)\.[a-z_]+$/.test(token) || Boolean(CLIENT_FIELD_MAP[token]) ||
         (!SETTINGS_FIELD_MAP[token] && /^[A-Z][A-Z0-9_]+$/.test(token)));
       if (!updated.length) continue;
-      const base: Profile = records[target.id]?.profile ?? {
-        version: 0, fields: {}, params: {}, products: [], options: { plan: rate.plans[0]?.name ?? "", years: rate.years[0]?.[0] ?? 1, express: false, existing: 0, optional: {} },
-        steps: {}, batches: { delivered: 0, approved: 0 }, outcome: "",
-      };
+      const base = withProfileDefaults(records[target.id]?.profile, rate.plans[0]?.name ?? "", rate.years[0]?.[0] ?? 1, config.progress);
       const profileFields = { ...(base.fields ?? {}) };
       const profileParams = { ...(base.params ?? {}) };
       for (const [token, value] of updated) {

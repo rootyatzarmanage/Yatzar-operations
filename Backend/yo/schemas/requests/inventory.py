@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, EmailStr, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, EmailStr, Field, StringConstraints, model_validator
 from typing_extensions import Annotated
 
 
@@ -157,6 +157,65 @@ class InventorySettingsInput(BaseModel):
     rate: RateInput | None = None
 
 
+ProgressKey = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_-]{1,40}$")]
+ProgressLabel = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+ProgressTemplateCode = Annotated[str, StringConstraints(pattern=r"^[A-Z0-9][A-Z0-9_-]{0,23}$")]
+
+
+class ProgressItemInput(BaseModel):
+    id: ProgressKey
+    label: ProgressLabel
+    template: ProgressTemplateCode | None = None
+    completion_template: ProgressTemplateCode | None = None
+    invoice_milestone: Literal["M1", "M2", "M3"] | None = None
+    optional: bool = False
+    initially_complete: bool = False
+    show_note: bool = True
+
+    @model_validator(mode="after")
+    def check_completion_template(self):
+        if self.invoice_milestone and not self.completion_template:
+            raise ValueError("Choose an automatic completion template for the invoice milestone.")
+        return self
+
+
+class ProgressStageInput(BaseModel):
+    id: ProgressKey
+    label: ProgressLabel
+    steps: list[ProgressItemInput] = Field(max_length=100)
+
+
+class ProgressOutcomeInput(BaseModel):
+    # Existing customer records use the original outcome label as the ID.
+    id: ProgressLabel
+    label: ProgressLabel
+
+
+class InventoryProgressInput(BaseModel):
+    revision: int = Field(ge=0)
+    stages: list[ProgressStageInput] = Field(max_length=30)
+    outcomes: list[ProgressOutcomeInput] = Field(max_length=50)
+    batch_step: ProgressKey | None = None
+    go_live_step: ProgressKey | None = None
+    note_label: ProgressLabel = "Note"
+    optional_label: ProgressLabel = "Not applicable"
+    delivered_label: ProgressLabel = "Delivered batches"
+    approved_label: ProgressLabel = "Approved batches"
+    outcome_label: ProgressLabel = "Outcome"
+
+    @model_validator(mode="after")
+    def check_workflow(self):
+        step_ids = [step.id for stage in self.stages for step in stage.steps]
+        if len(step_ids) > 100:
+            raise ValueError("A workflow can contain up to 100 checklist items.")
+        for ids in ([stage.id for stage in self.stages], step_ids, [outcome.id for outcome in self.outcomes]):
+            if len(set(ids)) != len(ids):
+                raise ValueError("Workflow stages, checklist items, and outcomes must have unique IDs.")
+        if any(key is not None and key not in step_ids for key in (self.batch_step, self.go_live_step)):
+            raise ValueError("Batch tracking and the go-live date must use a checklist item in the workflow.")
+        return self
+
+
 class PricingOptions(BaseModel):
     plan: str = Field(max_length=100)
     years: int = Field(ge=1, le=100)
@@ -183,9 +242,10 @@ class InventoryProfileInput(BaseModel):
     params: dict[str, str] = Field(max_length=100)
     products: list[ProductInput] = Field(max_length=500)
     options: PricingOptions
-    steps: dict[str, WorkflowStep] = Field(max_length=40)
+    steps: dict[str, WorkflowStep]
     batches: DeliveryBatches
     outcome: str = Field(max_length=100)
+    outcome_label: str = Field(default="", max_length=100)
 
 
 class IssueDocumentInput(BaseModel):

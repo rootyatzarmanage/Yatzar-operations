@@ -90,95 +90,6 @@ const STAGES = [
   "Go-live",
   "Account",
 ];
-const STEPS = [
-  { k: "lead", ph: "Enquiry", t: "Lead received and recorded" },
-  { k: "call", ph: "Enquiry", t: "Discovery call held", doc: "DCN" },
-  { k: "nda_sent", ph: "Enquiry", t: "NDA sent", doc: "NDA" },
-  { k: "nda_signed", ph: "Enquiry", t: "NDA signed by both parties" },
-  { k: "irq", ph: "Enquiry", t: "Information request sent", doc: "IRQ" },
-  { k: "data_q", ph: "Proposal", t: "Product list and SKU data received" },
-  {
-    k: "quote_sent",
-    ph: "Proposal",
-    t: "Quotation and product schedule sent",
-    doc: "QUO",
-  },
-  { k: "quote_ok", ph: "Proposal", t: "Quotation accepted / PO received" },
-  {
-    k: "mou",
-    ph: "Proposal",
-    t: "MoU signed (optional)",
-    doc: "MOU",
-    optional: true,
-  },
-  { k: "agr_sent", ph: "Order", t: "Services agreement sent", doc: "AGR" },
-  { k: "agr_signed", ph: "Order", t: "Services agreement signed" },
-  {
-    k: "vendor",
-    ph: "Order",
-    t: "Vendor registration completed",
-    doc: "CDS",
-    optional: true,
-  },
-  {
-    k: "inv1",
-    ph: "Order",
-    t: "Milestone 1 invoiced (onboarding + 50% creation)",
-    doc: "INV",
-  },
-  { k: "pay1", ph: "Order", t: "Milestone 1 paid", doc: "PRC" },
-  {
-    k: "kickoff",
-    ph: "Order",
-    t: "Kick-off held, order confirmed",
-    doc: "KOA",
-  },
-  { k: "data_full", ph: "Delivery", t: "Complete build data received" },
-  {
-    k: "batches",
-    ph: "Delivery",
-    t: "All batches delivered and approved",
-    doc: "BDN",
-    batches: true,
-  },
-  { k: "cca", ph: "Go-live", t: "Completion certificate signed", doc: "CCA" },
-  {
-    k: "inv2",
-    ph: "Go-live",
-    t: "Milestone 2 invoiced (balance 50% creation)",
-    doc: "INV",
-  },
-  { k: "pay2", ph: "Go-live", t: "Milestone 2 paid", doc: "PRC" },
-  {
-    k: "golive",
-    ph: "Go-live",
-    t: "Library live, go-live notice sent",
-    doc: "E05",
-  },
-  { k: "inv3", ph: "Go-live", t: "Hosting invoiced", doc: "INV" },
-  { k: "pay3", ph: "Go-live", t: "Hosting paid", doc: "PRC" },
-  {
-    k: "feedback",
-    ph: "Account",
-    t: "Feedback received",
-    doc: "FBK",
-    optional: true,
-  },
-  {
-    k: "renewal",
-    ph: "Account",
-    t: "Renewal notice sent (60 days before term end)",
-    doc: "RNW",
-  },
-  { k: "closed", ph: "Account", t: "Closed", closing: true },
-];
-const OUTCOMES = [
-  "Won — live and renewing",
-  "Won — exited after term",
-  "Lost — no order",
-  "Lost — not qualified",
-  "On hold",
-];
 const DOC_STATUSES = [
   "Issued",
   "Sent",
@@ -731,7 +642,9 @@ function buildCtx(c, tpl, meta, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS, label =
     : meta.draft
       ? "DRAFT — reference assigned on issue"
       : `Ref ${meta.ref}${tpl.versioned === false ? "" : ` · Rev ${meta.rev}`}`;
-  const goLive = c.steps.golive?.done && c.steps.golive.date;
+  const goLiveStep = c.goLiveStep === undefined ? "golive" : c.goLiveStep;
+  const goLiveItem = goLiveStep ? c.steps[goLiveStep] : undefined;
+  const goLive = goLiveItem?.done && goLiveItem.date;
   const v = {
     DATE: fmtDate(date),
     VALID_UNTIL: fmtDate(addDays(date, R.validity)),
@@ -1243,8 +1156,6 @@ const DEFAULT_SETTINGS = {
 export {
   DOC_CSS,
   STAGES,
-  STEPS,
-  OUTCOMES,
   DOC_STATUSES,
   CURRENCIES,
   STATES,

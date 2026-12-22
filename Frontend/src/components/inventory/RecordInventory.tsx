@@ -2,12 +2,13 @@ import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { useEffect, useMemo, useState } from "react";
 import {
   createInventoryFolder, deleteInventoryFile, downloadInventoryFile, findTemplateVersion, getDocument, getInventory, getInventoryMail, getInventoryRecord, issueDocument, moveInventoryFile, renameInventoryFile, saveInventoryProfile, setInventoryFileFavourite, subscribeToInventoryUpdates, uploadInventoryFile,
-  type Company, type InventoryRecord, type IssuedDocument, type Mail, type Profile, type Template,
+  withProfileDefaults, type Company, type InventoryRecord, type IssuedDocument, type Mail, type Profile, type Template,
 } from "@/api/inventory";
 import { DEFAULT_RATE, DEFAULT_SETTINGS, CLIENT_FIELD_MAP, SETTINGS_FIELD_MAP, PARAM_DEFS, STAGES, calc, documentFieldKeys, pageHTML, renderDoc } from "./documentEngine";
 import { DocumentPreview, downloadWord, printDocument, safeDocument } from "./DocumentPreview";
 import { Field, InventoryMessage, TextField, TemplateTypeSelect, buttonClass, inputClass, inventoryCard, primaryClass, tableClass } from "./InventoryFields";
-import { enabledPricingRate, makeClient, RecordPricing, RecordProgress } from "./RecordPricing";
+import { enabledPricingRate, makeClient, RecordPricing } from "./RecordPricing";
+import RecordProgress from "./RecordProgress";
 import InventoryComposer, { draftFromMail, type MailDraft } from "./InventoryComposer";
 import InventoryDialog from "./InventoryDialog";
 import RecordRegister from "./RecordRegister";
@@ -26,10 +27,6 @@ export type InventoryMailFlow = {
   templateVersion?: { code: string; version: number };
   target: { id: string; name: string; email: string; module: string; fields: Record<string, unknown> };
 };
-const blankProfile = (plan: string, years: number): Profile => ({
-  version: 0, fields: {}, params: {}, products: [], options: { plan, years, express: false, existing: 0, optional: {} },
-  steps: { lead: { done: true } }, batches: { delivered: 0, approved: 0 }, outcome: "",
-});
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Unable to complete the inventory action.";
 const labelFor = (key: string) => key.toLowerCase().replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase());
 export default function RecordInventory({ workspace, record, stage, customerNumber, canUpdate, canIssue, onOpenMail, onMailsChange, tab, setTab }: RecordInventoryProps & {
@@ -85,9 +82,11 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
       const rate = enabledPricingRate({
         ...DEFAULT_RATE, plans: [], years: [], ...settings.rate, ...settings.order_options,
       });
-      const initial = details.profile ?? blankProfile(
+      const initial = withProfileDefaults(
+        details.profile,
         rate.plans.find((plan) => plan.name === "Starter")?.name ?? rate.plans[0]?.name ?? "",
         rate.years[0]?.[0] ?? 1,
+        settings.progress,
       );
       setProfile(initial);
       setSavedProfile(initial);
@@ -180,7 +179,8 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
     for (const [key, setting] of Object.entries(SETTINGS_FIELD_MAP)) {
       if (profile.fields[key] !== undefined) settings[setting] = profile.fields[key];
     }
-    return renderDoc({ ...values, params }, item, { draft: !pending, pending }, rate, settings, { strip: pending && !item.internal, label });
+    return renderDoc({ ...values, params, goLiveStep: config.progress.go_live_step }, item,
+      { draft: !pending, pending }, rate, settings, { strip: pending && !item.internal, label });
   };
   const render = template ? getRender(template) : undefined;
   const documentFields = template ? Array.from(new Set([
@@ -251,8 +251,9 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
       const latest = await getInventoryRecord(workspace, record);
       setEntry(latest);
       if (latest.profile) {
-        setProfile(latest.profile);
-        setSavedProfile(latest.profile);
+        const updated = { ...profile, ...latest.profile };
+        setProfile(updated);
+        setSavedProfile(updated);
       }
       if (!item.internal && issued.can_attach) openMail([], undefined, issued);
     }, newReference ? "Document issued with a new reference." : "Document issued."),
@@ -306,7 +307,7 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
     {tab === "Pricing" && <RecordPricing profile={{ ...profile, options: pricingEnabled ? client.opt : profile.options }} setProfile={setProfile}
       defaults={entry.defaults} rate={rate} company={company} products={config.products} columns={config.columns}
       titles={config.order_option_titles} readOnly={!canUpdate || busy} pricingEnabled={pricingEnabled} />}
-    {tab === "Progress" && <RecordProgress profile={profile} setProfile={setProfile} readOnly={!canUpdate || busy}
+    {tab === "Progress" && <RecordProgress workflow={config.progress} profile={profile} setProfile={setProfile} readOnly={!canUpdate || busy}
       openDocument={openTemplate} documentCodes={recordTemplates.map((item) => item.code)} batchTotal={calc(client, rate, company).batches} />}
     {tab === "Documents" && <div className="grid items-start gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
       <aside className={`${inventoryCard} max-h-[75vh] overflow-y-auto`}>

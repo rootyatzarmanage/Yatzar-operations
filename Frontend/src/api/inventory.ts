@@ -92,7 +92,44 @@ export type Profile = {
   steps: Record<string, { done?: boolean; na?: boolean; date?: string; note?: string }>;
   batches: { delivered: number; approved: number };
   outcome: string;
+  outcome_label?: string;
 };
+
+export type ProgressItem = {
+  id: string;
+  label: string;
+  template: string | null;
+  completion_template: string | null;
+  invoice_milestone: "M1" | "M2" | "M3" | null;
+  optional: boolean;
+  initially_complete: boolean;
+  show_note: boolean;
+};
+export type ProgressStage = { id: string; label: string; steps: ProgressItem[] };
+export type ProgressWorkflow = {
+  revision: number;
+  stages: ProgressStage[];
+  outcomes: { id: string; label: string }[];
+  batch_step: string | null;
+  go_live_step: string | null;
+  note_label: string;
+  optional_label: string;
+  delivered_label: string;
+  approved_label: string;
+  outcome_label: string;
+};
+export type ProgressTemplate = Pick<Template, "code" | "reference_code" | "name" | "kind" | "params">;
+
+export function withProfileDefaults(profile: Profile | null | undefined, plan: string, years: number, workflow?: ProgressWorkflow): Profile {
+  const initialSteps = workflow?.stages.flatMap(({ steps }) => steps).filter(({ initially_complete }) => initially_complete) ?? [];
+  return {
+    version: 0, fields: {}, params: {}, products: [],
+    options: { plan, years, express: false, existing: 0, optional: {} },
+    steps: Object.fromEntries(initialSteps.map(({ id }) => [id, { done: true }])),
+    batches: { delivered: 0, approved: 0 }, outcome: "",
+    ...profile,
+  };
+}
 
 export type IssuedDocument = {
   id: string;
@@ -148,6 +185,8 @@ type Inventory = {
   company: Company;
   rate: Rate | null;
   order_options?: OrderOptionValues;
+  progress: ProgressWorkflow;
+  progress_templates: ProgressTemplate[];
   workspace_from: string | null;
   user_from: string;
   user_smtp_configured: boolean;
@@ -211,6 +250,11 @@ export const saveOrderOption = async (workspace: string, option: OrderOptionSave
   const saved = await request<{ rate: Rate | null; order_options: OrderOptionValues }>(
     `${inventoryPath(workspace)}/order-options`, json("PUT", option),
   );
+  notifyInventoryUpdate(workspace);
+  return saved;
+};
+export const saveInventoryProgress = async (workspace: string, workflow: ProgressWorkflow) => {
+  const saved = await request<ProgressWorkflow>(`${inventoryPath(workspace)}/progress`, json("PUT", workflow));
   notifyInventoryUpdate(workspace);
   return saved;
 };

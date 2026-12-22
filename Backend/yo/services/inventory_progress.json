@@ -1,0 +1,206 @@
+{
+  "revision": 0,
+  "stages": [
+    {
+      "id": "enquiry",
+      "label": "Enquiry",
+      "steps": [
+        {
+          "id": "lead",
+          "label": "Lead received and recorded",
+          "initially_complete": true
+        },
+        {
+          "id": "call",
+          "label": "Discovery call held",
+          "template": "DCN",
+          "completion_template": "DCN"
+        },
+        {
+          "id": "nda_sent",
+          "label": "NDA sent",
+          "template": "NDA",
+          "completion_template": "NDA"
+        },
+        {
+          "id": "nda_signed",
+          "label": "NDA signed by both parties"
+        },
+        {
+          "id": "irq",
+          "label": "Information request sent",
+          "template": "IRQ",
+          "completion_template": "IRQ"
+        }
+      ]
+    },
+    {
+      "id": "proposal",
+      "label": "Proposal",
+      "steps": [
+        {
+          "id": "data_q",
+          "label": "Product list and SKU data received"
+        },
+        {
+          "id": "quote_sent",
+          "label": "Quotation and product schedule sent",
+          "template": "QUO",
+          "completion_template": "QUO"
+        },
+        {
+          "id": "quote_ok",
+          "label": "Quotation accepted / PO received"
+        },
+        {
+          "id": "mou",
+          "label": "MoU signed (optional)",
+          "template": "MOU",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "id": "order",
+      "label": "Order",
+      "steps": [
+        {
+          "id": "agr_sent",
+          "label": "Services agreement sent",
+          "template": "AGR",
+          "completion_template": "AGR"
+        },
+        {
+          "id": "agr_signed",
+          "label": "Services agreement signed"
+        },
+        {
+          "id": "vendor",
+          "label": "Vendor registration completed",
+          "template": "CDS",
+          "optional": true
+        },
+        {
+          "id": "inv1",
+          "label": "Milestone 1 invoiced (onboarding + 50% creation)",
+          "template": "INV",
+          "completion_template": "INV",
+          "invoice_milestone": "M1"
+        },
+        {
+          "id": "pay1",
+          "label": "Milestone 1 paid",
+          "template": "PRC"
+        },
+        {
+          "id": "kickoff",
+          "label": "Kick-off held, order confirmed",
+          "template": "KOA",
+          "completion_template": "KOA"
+        }
+      ]
+    },
+    {
+      "id": "delivery",
+      "label": "Delivery",
+      "steps": [
+        {
+          "id": "data_full",
+          "label": "Complete build data received"
+        },
+        {
+          "id": "batches",
+          "label": "All batches delivered and approved",
+          "template": "BDN"
+        }
+      ]
+    },
+    {
+      "id": "go-live",
+      "label": "Go-live",
+      "steps": [
+        {
+          "id": "cca",
+          "label": "Completion certificate signed",
+          "template": "CCA"
+        },
+        {
+          "id": "inv2",
+          "label": "Milestone 2 invoiced (balance 50% creation)",
+          "template": "INV",
+          "completion_template": "INV",
+          "invoice_milestone": "M2"
+        },
+        {
+          "id": "pay2",
+          "label": "Milestone 2 paid",
+          "template": "PRC"
+        },
+        {
+          "id": "golive",
+          "label": "Library live, go-live notice sent",
+          "template": "E05",
+          "completion_template": "E05"
+        },
+        {
+          "id": "inv3",
+          "label": "Hosting invoiced",
+          "template": "INV",
+          "completion_template": "INV",
+          "invoice_milestone": "M3"
+        },
+        {
+          "id": "pay3",
+          "label": "Hosting paid",
+          "template": "PRC"
+        }
+      ]
+    },
+    {
+      "id": "account",
+      "label": "Account",
+      "steps": [
+        {
+          "id": "feedback",
+          "label": "Feedback received",
+          "template": "FBK",
+          "optional": true
+        },
+        {
+          "id": "renewal",
+          "label": "Renewal notice sent (60 days before term end)",
+          "template": "RNW",
+          "completion_template": "RNW"
+        },
+        {
+          "id": "closed",
+          "label": "Closed"
+        }
+      ]
+    }
+  ],
+  "outcomes": [
+    {
+      "id": "Won — live and renewing",
+      "label": "Won — live and renewing"
+    },
+    {
+      "id": "Won — exited after term",
+      "label": "Won — exited after term"
+    },
+    {
+      "id": "Lost — no order",
+      "label": "Lost — no order"
+    },
+    {
+      "id": "Lost — not qualified",
+      "label": "Lost — not qualified"
+    },
+    {
+      "id": "On hold",
+      "label": "On hold"
+    }
+  ],
+  "batch_step": "batches",
+  "go_live_step": "golive"
+}

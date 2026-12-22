@@ -24,12 +24,12 @@ from yo.models.workspace import Workspace
 from yo.schemas.requests.inventory import (
     DocumentStatusInput, InventoryBatchMailInput, InventoryColumnsInput, InventoryFileFavouriteInput, InventoryFileMoveInput,
     InventoryFileRenameInput, InventoryFolderInput,
-    InventoryMailInput, InventoryProfileInput,
+    InventoryMailInput, InventoryProfileInput, InventoryProgressInput,
     InventorySettingsInput, IssueDocumentInput, OrderOptionInput, ProductInput, SaveRateCard, TemplateInput,
 )
 from yo.schemas.responses.inventory import DocumentResponse, InventoryMailResponse
 from yo.services.inventory import (
-    DEFAULT_TEMPLATES, clean_html, document_can_be_attached, make_pdf, unique_addresses, update_progress,
+    DEFAULT_TEMPLATES, clean_html, document_can_be_attached, effective_progress, make_pdf, unique_addresses, update_progress,
 )
 from yo.services.role import RoleService
 from yo.services.workspace import WorkspaceService
@@ -129,6 +129,7 @@ async def get_inventory(workspace_id: UUID, session: DatabaseSession, current_us
     config = workspace.inventory_settings or {}
     rate = config.get("rate") or {}
     codes = template_reference_codes(config)
+    templates = effective_templates(config)
     employee = await session.scalar(select(Employee).where(
         Employee.user_id == current_user.id, Employee.status == 1, Employee.deleted_at.is_(None),
     ))
@@ -140,7 +141,12 @@ async def get_inventory(workspace_id: UUID, session: DatabaseSession, current_us
         "products": [] if section == "templates" else list(config.get("products", {}).values()),
         "columns": config.get("columns", {}),
         "order_option_titles": config.get("order_option_titles", {}),
-        "templates": [] if section == "products" else [{**template, "reference_code": codes[key]} for key, template in effective_templates(config).items()],
+        "templates": [] if section == "products" else [{**template, "reference_code": codes[key]} for key, template in templates.items()],
+        "progress": effective_progress(config),
+        "progress_templates": [
+            {**{field: template[field] for field in ("code", "name", "kind", "params")}, "reference_code": codes[key]}
+            for key, template in templates.items() if not template["internal"]
+        ] if section == "products" else [],
         "reserved_template_codes": sorted(codes.values()),
         "company": config.get("company", {}),
         "rate": configured_rate(rate),
@@ -240,6 +246,18 @@ async def put_order_option(workspace_id: UUID, payload: OrderOptionInput, sessio
     config["rate"] = rate
     workspace.inventory_settings = config
     return SuccessResponse(data={"rate": configured_rate(rate), "order_options": order_options_from_rate(rate)})
+
+
+@router.put("/progress")
+async def put_inventory_progress(workspace_id: UUID, payload: InventoryProgressInput, session: DatabaseSession, current_user: CurrentUser):
+    workspace = await inventory_workspace(session, current_user, workspace_id, "update", lock=True, menu="products")
+    config = workspace.inventory_settings or {}
+    if payload.revision != effective_progress(config)["revision"]:
+        raise ConflictException("The progress workflow changed. Reload Products before saving.")
+    workflow = payload.model_dump(mode="json")
+    workflow["revision"] += 1
+    workspace.inventory_settings = {**config, "progress": workflow}
+    return SuccessResponse(data=workflow)
 
 
 COLUMN_FIELDS = {
@@ -602,7 +620,7 @@ async def issue_inventory_document(workspace_id: UUID, contact_id: UUID, payload
     )
     session.add(document)
     await session.flush()
-    update_progress(contact, payload.code, payload.meta, now.date().isoformat())
+    update_progress(contact, payload.code, payload.meta, now.date().isoformat(), config)
     return SuccessResponse(data=document_response(document, workspace.inventory_settings or {}))
 
 
