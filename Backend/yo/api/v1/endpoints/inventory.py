@@ -4,9 +4,9 @@ from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import FileResponse, Response
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
@@ -19,9 +19,12 @@ from yo.core.schemas.responses import SuccessResponse
 from yo.models.contact import Contact
 from yo.models.employee import Employee
 from yo.models.inventory import InventoryDocument, InventoryFile, InventoryMail
+from yo.models.user import User
 from yo.models.workspace import Workspace
 from yo.schemas.requests.inventory import (
-    DocumentStatusInput, InventoryBatchMailInput, InventoryColumnsInput, InventoryMailInput, InventoryProfileInput,
+    DocumentStatusInput, InventoryBatchMailInput, InventoryColumnsInput, InventoryFileFavouriteInput, InventoryFileMoveInput,
+    InventoryFileRenameInput, InventoryFolderInput,
+    InventoryMailInput, InventoryProfileInput,
     InventorySettingsInput, IssueDocumentInput, OrderOptionInput, ProductInput, SaveRateCard, TemplateInput,
 )
 from yo.schemas.responses.inventory import DocumentResponse, InventoryMailResponse
@@ -31,7 +34,6 @@ from yo.services.inventory import (
 from yo.services.role import RoleService
 from yo.services.workspace import WorkspaceService
 from yo.core.storage import STORAGE_DIR
-from uuid import uuid4
 
 router = APIRouter(prefix="/inventory/{workspace_id}", tags=["Inventory"])
 MAX_RECORD_FILE_SIZE = 25 * 1024 * 1024
@@ -330,6 +332,40 @@ async def remove_template(workspace_id: UUID, code: str, session: DatabaseSessio
     return SuccessResponse(data=True)
 
 
+def register_files(workspace_id: UUID, contact_id: UUID, *, folders: bool = False):
+    return select(InventoryFile).where(
+        InventoryFile.contact_id == contact_id,
+        InventoryFile.workspace_id == workspace_id,
+        InventoryFile.is_folder.is_(folders),
+    )
+
+
+async def validate_register_folder(session, workspace_id: UUID, contact_id: UUID, folder_id: UUID | None):
+    if folder_id is not None and await session.scalar(
+        register_files(workspace_id, contact_id, folders=True).where(InventoryFile.id == folder_id)
+    ) is None:
+        raise AppException("Folder not found in this record.", 404)
+
+
+def register_folder_response(folder: InventoryFile):
+    return {
+        "id": str(folder.id), "name": folder.name,
+        "parent_id": str(folder.folder_id) if folder.folder_id else None,
+    }
+
+
+def register_uploader_name(user: User):
+    return " ".join(part for part in (user.first_name, user.last_name) if part) or user.username
+
+
+def register_file_response(file: InventoryFile):
+    return {
+        "id": str(file.id), "name": file.name, "content_type": file.content_type,
+        "size": file.size, "uploaded_at": file.uploaded_at,
+        "folder_id": str(file.folder_id) if file.folder_id else None,
+    }
+
+
 @router.get("/records/{contact_id}")
 async def get_inventory_record(workspace_id: UUID, contact_id: UUID, session: DatabaseSession, current_user: CurrentUser):
     workspace = await inventory_workspace(session, current_user, workspace_id)
@@ -340,9 +376,12 @@ async def get_inventory_record(workspace_id: UUID, contact_id: UUID, session: Da
     mails = await session.scalars(select(InventoryMail).where(
         InventoryMail.contact_id == contact_id, InventoryMail.workspace_id == workspace_id,
     ).order_by(InventoryMail.created_at.desc()))
-    files = await session.scalars(select(InventoryFile).where(
-        InventoryFile.contact_id == contact_id, InventoryFile.workspace_id == workspace_id,
-    ).order_by(InventoryFile.uploaded_at.desc()))
+    files = await session.execute(
+        register_files(workspace_id, contact_id).add_columns(User)
+        .join(User, User.id == InventoryFile.uploaded_by)
+        .order_by(InventoryFile.uploaded_at.desc())
+    )
+    folders = await session.scalars(register_files(workspace_id, contact_id, folders=True).order_by(InventoryFile.name))
     full_name = " ".join(value for value in (contact.first_name, contact.last_name) if value)
     fields = {
         "legalName": contact.company or full_name, "shortName": contact.company or contact.first_name or "",
@@ -359,17 +398,93 @@ async def get_inventory_record(workspace_id: UUID, contact_id: UUID, session: Da
     return SuccessResponse(data={
         "stage": contact.stage, "defaults": fields, "profile": contact.inventory_profile,
         "documents": [document_response(doc, workspace.inventory_settings or {}) for doc in documents],
-        "files": [{"id": str(file.id), "name": file.name, "content_type": file.content_type, "size": file.size,
-                   "uploaded_at": file.uploaded_at} for file in files],
+        "files": [
+            {
+                **register_file_response(file),
+                "favourite": current_user.id in file.favourite_user_ids,
+                "uploader_name": register_uploader_name(uploader),
+            }
+            for file, uploader in files
+        ],
+        "folders": [register_folder_response(folder) for folder in folders],
         "mails": [InventoryMailResponse.model_validate(mail) for mail in mails],
     })
 
 
+@router.post("/records/{contact_id}/folders")
+async def create_inventory_folder(workspace_id: UUID, contact_id: UUID, payload: InventoryFolderInput,
+                                  session: DatabaseSession, current_user: CurrentUser):
+    await inventory_workspace(session, current_user, workspace_id, "update")
+    await inventory_contact(session, current_user, workspace_id, contact_id, "update", lock=True)
+    await validate_register_folder(session, workspace_id, contact_id, payload.parent_id)
+    siblings = await session.scalars(
+        register_files(workspace_id, contact_id, folders=True).where(InventoryFile.folder_id == payload.parent_id)
+    )
+    if any(folder.name.casefold() == payload.name.casefold() for folder in siblings):
+        raise ConflictException("A folder with this name already exists here.")
+    folder = InventoryFile(
+        workspace_id=workspace_id, contact_id=contact_id, folder_id=payload.parent_id,
+        name=payload.name, is_folder=True, uploaded_by=current_user.id,
+    )
+    session.add(folder)
+    await session.flush()
+    return SuccessResponse(data=register_folder_response(folder))
+
+
+@router.patch("/records/{contact_id}/files/{file_id}")
+async def move_inventory_file(workspace_id: UUID, contact_id: UUID, file_id: UUID,
+                              payload: InventoryFileMoveInput, session: DatabaseSession, current_user: CurrentUser):
+    await inventory_workspace(session, current_user, workspace_id, "update")
+    await inventory_contact(session, current_user, workspace_id, contact_id, "update")
+    await validate_register_folder(session, workspace_id, contact_id, payload.folder_id)
+    row = await session.scalar(
+        register_files(workspace_id, contact_id).where(InventoryFile.id == file_id).with_for_update()
+    )
+    if row is None:
+        raise AppException("Uploaded file not found.", 404)
+    row.folder_id = payload.folder_id
+    return SuccessResponse(data=register_file_response(row))
+
+
+@router.patch("/records/{contact_id}/files/{file_id}/name")
+async def rename_inventory_file(workspace_id: UUID, contact_id: UUID, file_id: UUID,
+                                payload: InventoryFileRenameInput, session: DatabaseSession, current_user: CurrentUser):
+    await inventory_workspace(session, current_user, workspace_id, "update")
+    await inventory_contact(session, current_user, workspace_id, contact_id, "update")
+    if payload.name in {".", ".."} or re.search(r"[\\/\x00-\x1f\x7f]", payload.name):
+        raise AppException("Enter a valid file name without slashes or control characters.", 422)
+    row = await session.scalar(
+        register_files(workspace_id, contact_id).where(InventoryFile.id == file_id).with_for_update()
+    )
+    if row is None:
+        raise AppException("Uploaded file not found.", 404)
+    row.name = payload.name
+    return SuccessResponse(data=register_file_response(row))
+
+
+@router.put("/records/{contact_id}/files/{file_id}/favourite")
+async def set_inventory_file_favourite(workspace_id: UUID, contact_id: UUID, file_id: UUID,
+                                       payload: InventoryFileFavouriteInput, session: DatabaseSession, current_user: CurrentUser):
+    await inventory_workspace(session, current_user, workspace_id)
+    await inventory_contact(session, current_user, workspace_id, contact_id)
+    row = await session.scalar(
+        register_files(workspace_id, contact_id).where(InventoryFile.id == file_id).with_for_update()
+    )
+    if row is None:
+        raise AppException("Uploaded file not found.", 404)
+    if payload.favourite and current_user.id not in row.favourite_user_ids:
+        row.favourite_user_ids = [*row.favourite_user_ids, current_user.id]
+    elif not payload.favourite and current_user.id in row.favourite_user_ids:
+        row.favourite_user_ids = [user_id for user_id in row.favourite_user_ids if user_id != current_user.id]
+    return SuccessResponse(data=payload.favourite)
+
+
 @router.post("/records/{contact_id}/files")
 async def upload_inventory_file(workspace_id: UUID, contact_id: UUID, session: DatabaseSession,
-                                current_user: CurrentUser, file: UploadFile = File(...)):
+                                current_user: CurrentUser, file: UploadFile = File(...), folder_id: UUID | None = Form(None)):
     await inventory_workspace(session, current_user, workspace_id, "create")
     await inventory_contact(session, current_user, workspace_id, contact_id, "update")
+    await validate_register_folder(session, workspace_id, contact_id, folder_id)
     name = Path((file.filename or "upload").replace("\\", "/")).name[:255]
     if not name or name in {".", ".."}:
         raise AppException("Choose a valid file.", 400)
@@ -382,12 +497,13 @@ async def upload_inventory_file(workspace_id: UUID, contact_id: UUID, session: D
     directory = STORAGE_DIR / "inventory-records" / str(workspace_id) / str(contact_id)
     directory.mkdir(parents=True, exist_ok=True)
     (directory / storage_name).write_bytes(content)
-    row = InventoryFile(id=uuid4(), workspace_id=workspace_id, contact_id=contact_id, name=name,
+    row = InventoryFile(id=uuid4(), workspace_id=workspace_id, contact_id=contact_id, folder_id=folder_id, name=name,
         storage_name=storage_name, content_type=file.content_type or "application/octet-stream", size=len(content), uploaded_by=current_user.id)
     session.add(row)
     await session.flush()
-    return SuccessResponse(data={"id": str(row.id), "name": row.name, "content_type": row.content_type,
-        "size": row.size, "uploaded_at": row.uploaded_at})
+    return SuccessResponse(data={
+        **register_file_response(row), "favourite": False, "uploader_name": register_uploader_name(current_user),
+    })
 
 
 @router.get("/records/{contact_id}/files/{file_id}")
@@ -395,8 +511,7 @@ async def download_inventory_file(workspace_id: UUID, contact_id: UUID, file_id:
                                   session: DatabaseSession, current_user: CurrentUser):
     await inventory_workspace(session, current_user, workspace_id)
     await inventory_contact(session, current_user, workspace_id, contact_id)
-    row = await session.scalar(select(InventoryFile).where(InventoryFile.id == file_id,
-        InventoryFile.workspace_id == workspace_id, InventoryFile.contact_id == contact_id))
+    row = await session.scalar(register_files(workspace_id, contact_id).where(InventoryFile.id == file_id))
     if row is None:
         raise AppException("Uploaded file not found.", 404)
     path = STORAGE_DIR / "inventory-records" / str(workspace_id) / str(contact_id) / row.storage_name
@@ -410,8 +525,9 @@ async def delete_inventory_file(workspace_id: UUID, contact_id: UUID, file_id: U
                                 session: DatabaseSession, current_user: CurrentUser):
     await inventory_workspace(session, current_user, workspace_id, "update")
     await inventory_contact(session, current_user, workspace_id, contact_id, "update")
-    row = await session.scalar(select(InventoryFile).where(InventoryFile.id == file_id,
-        InventoryFile.workspace_id == workspace_id, InventoryFile.contact_id == contact_id).with_for_update())
+    row = await session.scalar(
+        register_files(workspace_id, contact_id).where(InventoryFile.id == file_id).with_for_update()
+    )
     if row is None:
         raise AppException("Uploaded file not found.", 404)
     path = STORAGE_DIR / "inventory-records" / str(workspace_id) / str(contact_id) / row.storage_name

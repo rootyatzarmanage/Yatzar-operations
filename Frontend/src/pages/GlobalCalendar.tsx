@@ -1,3 +1,4 @@
+import { usePageQuery } from "@/hooks/usePageQuery";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { getGlobalCalendar, type CalendarOverviewItem } from "@/api/notifications";
@@ -8,7 +9,11 @@ import CalendarMonthYear from "@/components/common/CalendarMonthYear";
 const localDate = (value: Date) => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
 
 export default function GlobalCalendar() {
-  const [month, setMonth] = useState(() => new Date());
+  const [pageQuery, updatePageQuery] = usePageQuery();
+  const monthParam = pageQuery.get("month");
+  const [defaultMonth] = useState(() => new Date());
+  const month = monthParam && /^\d{4}-(0[1-9]|1[0-2])$/.test(monthParam)
+    ? new Date(`${monthParam}-01T12:00:00`) : defaultMonth;
   const [items, setItems] = useState<CalendarOverviewItem[]>([]);
   const [error, setError] = useState("");
   const navigate = useNavigate();
@@ -45,7 +50,7 @@ export default function GlobalCalendar() {
     <section className="rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-[#303030] dark:bg-[#000]">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 p-5 dark:border-[#303030]">
         <div><h2 className="text-lg font-semibold">Calendar</h2><p className="mt-1 text-sm text-gray-500">Workspaces and activity totals by date.</p></div>
-        <CalendarMonthYear date={month} onChange={setMonth} />
+        <CalendarMonthYear date={month} onChange={(value) => updatePageQuery({ month: localDate(value).slice(0, 7) })} />
       </header>
       {error && <p role="alert" className="p-4 text-sm text-red-600">{error}</p>}
       <div className="grid grid-cols-7 border-b border-gray-200 text-center text-xs font-medium uppercase text-gray-500 dark:border-[#303030] dark:text-gray-400">{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <div key={day} className="p-3">{day}</div>)}</div>

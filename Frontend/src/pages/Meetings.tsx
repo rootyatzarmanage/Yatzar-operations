@@ -1,3 +1,4 @@
+import { usePageView } from "@/hooks/usePageQuery";
 
 import { listContacts } from "@/api/contacts";
 import { listCustomers } from "@/api/customers";
@@ -171,7 +172,7 @@ export default function Meetings({ embed }: EmbedProps = {}) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(makeEmptyForm);
   const [searchTerm, setSearchTerm] = useState("");
-  const [displayMode, setDisplayMode] = useState<"list" | "chart">("list");
+  const [displayMode, setDisplayMode] = usePageView("view", ["list", "chart"], "list");
   const [filterValues, setFilterValues] = useState({ platform: "", venue: "", relatedTo: "", assignedTo: "" });
   const [sortState, setSortState] = useState<{ key: MeetingSortKey; direction: "asc" | "desc" } | null>(null);
   const [entriesPerPage, setEntriesPerPage] = useState(5);

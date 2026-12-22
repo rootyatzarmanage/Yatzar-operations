@@ -1,3 +1,4 @@
+import { usePageView } from "@/hooks/usePageQuery";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
@@ -176,19 +177,16 @@ export default function RecordView({
     } catch { /* Storage can be disabled by browser privacy settings. */ }
     return "overview";
   };
-  const [tab, setTab] = useState<"overview" | "timeline" | RecordInventoryTab>(readSavedTab);
-  const [inventoryTab, setInventoryTab] = useState<RecordInventoryTab>(() => {
-    const saved = readSavedTab();
-    return inventoryTabs.includes(saved as RecordInventoryTab) ? saved as RecordInventoryTab : "Documents";
-  });
+  const [initialTab] = useState(readSavedTab);
+  const [tab, setTab] = usePageView<"overview" | "timeline" | RecordInventoryTab>(
+    "recordTab", ["overview", "timeline", ...inventoryTabs, ...(inventory ? ["Mail" as const] : [])], initialTab,
+  );
+  const inventoryTab = tab === "Mail" || inventoryTabs.includes(tab as RecordInventoryTab)
+    ? tab as RecordInventoryTab : "Documents";
   useEffect(() => {
-    if (!storageKey) return;
+    if (!storageKey || tab === "Mail") return;
     try { sessionStorage.setItem(storageKey, tab); } catch { /* Storage can be disabled by browser privacy settings. */ }
   }, [storageKey, tab]);
-  const openInventoryTab = (item: RecordInventoryTab) => {
-    setInventoryTab(item);
-    setTab(item);
-  };
   const [emailTab, setEmailTab] = useState<"Mails" | "Drafts" | "Scheduled">("Mails");
   const [mailFlow, setMailFlow] = useState<InventoryMailFlow>();
   const [mailNotice, setMailNotice] = useState("");
@@ -258,12 +256,12 @@ export default function RecordView({
       <div className="mb-3 flex overflow-x-auto border-b border-[#d8edf8] dark:border-gray-800" role="tablist" aria-label={`${singular} details`}>
         <button type="button" role="tab" aria-selected={tab === "overview"} onClick={() => setTab("overview")} className="app-tab">Overview</button>
         {inventoryTabs.map((item) => <button key={item} type="button" role="tab" aria-selected={tab === item}
-          onClick={() => openInventoryTab(item)} className="app-tab">{item}</button>)}
+          onClick={() => setTab(item)} className="app-tab">{item}</button>)}
         <button type="button" role="tab" aria-selected={tab === "timeline"} onClick={() => setTab("timeline")} className="app-tab">Timeline</button>
       </div>
       {inventory && inventoryTab && <div hidden={!inventoryTabs.some((item) => item === tab) && tab !== "Mail"}>
         <RecordInventory key={`${inventory.workspace}:${inventory.record}`} {...inventory}
-          onOpenMail={setMailFlow} onMailsChange={updateRecordMail} tab={inventoryTab} setTab={openInventoryTab} />
+          onOpenMail={setMailFlow} onMailsChange={updateRecordMail} tab={inventoryTab} setTab={setTab} />
       </div>}
 
       {tab === "timeline" ? <section className={`${card} min-h-96 p-5 sm:p-6`}>

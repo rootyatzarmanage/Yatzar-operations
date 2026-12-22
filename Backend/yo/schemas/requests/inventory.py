@@ -10,6 +10,23 @@ ColumnValues = dict[str, ColumnValue]
 DiscountRow = tuple[int, float] | tuple[int, float, ColumnValues]
 
 
+class InventoryFolderInput(BaseModel):
+    parent_id: UUID | None = None
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class InventoryFileMoveInput(BaseModel):
+    folder_id: UUID | None
+
+
+class InventoryFileRenameInput(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+
+
+class InventoryFileFavouriteInput(BaseModel):
+    favourite: bool
+
+
 class InventoryColumn(BaseModel):
     key: str = Field(pattern=r"^[a-zA-Z][a-zA-Z0-9_-]{0,55}$")
     label: str = Field(min_length=1, max_length=80)

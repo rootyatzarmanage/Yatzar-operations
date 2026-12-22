@@ -1,3 +1,4 @@
+import { usePageQuery } from "@/hooks/usePageQuery";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Filter, Pencil, Plus, X } from "lucide-react";
 import PageMeta from "@/components/common/PageMeta";
@@ -19,7 +20,6 @@ import Tasks from "@/pages/Task";
 import Meetings from "@/pages/Meetings";
 import Calls from "@/pages/Calls";
 import { hasPermission, useAuth } from "@/context/AuthContext";
-import { useLocation } from "react-router";
 import { useWorkspaceMembers } from "@/components/activities/WorkspaceAssigneeField";
 import { useWorkspace } from "@/context/WorkspaceContext";
 
@@ -171,7 +171,6 @@ function Swatch({ color }: { color: string }) {
 
 /* ------------------------------------------------------------------- page */
 export default function Calendar() {
-  const location = useLocation();
   const { user } = useAuth();
   const { currentWorkspace } = useWorkspace();
   const workspaceMembers = useWorkspaceMembers();
@@ -193,13 +192,20 @@ export default function Calendar() {
   const canViewMeetings = hasPermission(user, "Meetings", "view");
   const canViewCalls = hasPermission(user, "Calls", "view");
   const canViewEvents = hasPermission(user, "Event Webinar", "view");
-  const [calD, setCalD] = useState(() => new Date());
+  const [pageQuery, updatePageQuery] = usePageQuery();
+  const dateParam = pageQuery.get("date");
+  const [defaultDate] = useState(() => new Date());
+  const calD = useMemo(() => {
+    if (!dateParam || !/^\d{4}-\d{2}-\d{2}$/.test(dateParam)) return defaultDate;
+    const date = new Date(`${dateParam}T12:00:00`);
+    return Number.isNaN(date.getTime()) ? defaultDate : date;
+  }, [dateParam, defaultDate]);
   const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const date = new URLSearchParams(location.search).get("date");
-    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) setCalD(new Date(`${date}T12:00:00`));
-  }, [location.search]);
-  const [view, setView] = useState<View>("month");
+  const viewParam = pageQuery.get("view");
+  const view: View = viewParam === "day" || viewParam === "week" || viewParam === "year" ? viewParam : "month";
+  const setCalendarPage = (date: Date, nextView: View = view) => updatePageQuery({
+    date: ymd(date), view: nextView === "month" ? null : nextView,
+  });
   const [menu, setMenu] = useState<MenuKey>(null);
   const [filters, setFilters] = useState<Record<FilterKey, boolean>>({ Event: true, Task: true, Meeting: true, Call: true });
   const [events, setEvents] = useState<LocalEvent[]>(readEvents);
@@ -349,7 +355,7 @@ export default function Calendar() {
     else if (view === "week") d.setDate(d.getDate() + 7 * n);
     else if (view === "year") d.setFullYear(d.getFullYear() + n, d.getMonth(), 1);
     else d.setMonth(d.getMonth() + n, 1);
-    setCalD(d);
+    setCalendarPage(d);
   };
 
   const title = useMemo(() => {
@@ -699,7 +705,7 @@ export default function Calendar() {
           <button
             type="button"
             className="mb-3 text-sm font-semibold hover:text-brand-500 dark:text-white"
-            onClick={() => { setCalD(new Date(y, m, 1)); setView("month"); }}
+            onClick={() => setCalendarPage(new Date(y, m, 1), "month")}
           >
             {f.toLocaleDateString("en-US", { month: "long" })}
           </button>
@@ -716,7 +722,7 @@ export default function Calendar() {
                 <button
                   key={d}
                   type="button"
-                  onClick={() => { setCalD(new Date(`${k}T00:00`)); setView("day"); }}
+                  onClick={() => setCalendarPage(new Date(`${k}T12:00:00`), "day")}
                   className={`h-8 rounded-md text-xs hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700 ${
                     k === today ? "bg-brand-500 text-white hover:!bg-brand-500" : has ? "bg-blue-50 font-semibold text-brand-500 dark:bg-gray-700" : ""
                   }`}
@@ -890,10 +896,7 @@ export default function Calendar() {
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" aria-label="Previous" onClick={() => step(-1)} className={iconBtn}><ChevronLeft size={17} /></button>
               <button type="button" aria-label="Next" onClick={() => step(1)} className={iconBtn}><ChevronRight size={17} /></button>
-              <CalendarMonthYear date={calD} onChange={(date, changed) => {
-                setCalD(date);
-                if (view === "year" && changed === "month") setView("month");
-              }} />
+              <CalendarMonthYear date={calD} onChange={(date, changed) => setCalendarPage(date, view === "year" && changed === "month" ? "month" : view)} />
             </div>
 
             <div ref={menuRef} className="flex flex-wrap items-center gap-2">
@@ -952,7 +955,7 @@ export default function Calendar() {
                 size="sm"
                 aria-label="Calendar view"
                 value={view}
-                onChange={(val) => setView(val as View)}
+                onChange={(val) => setCalendarPage(calD, val as View)}
                 options={[
                   { value: "day", label: "Day" },
                   { value: "week", label: "Week" },

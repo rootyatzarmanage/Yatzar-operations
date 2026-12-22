@@ -1,3 +1,4 @@
+import { usePageView } from "@/hooks/usePageQuery";
 import InventoryBulkMail from "@/components/inventory/InventoryBulkMail";
 import { mailRecipientIds, mailRecipientSearch } from "@/utils/inventoryMailUrl";
 import { listOptions } from "@/api/options";
@@ -309,7 +310,7 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const [, setLeadSourcesLoading] = useState(true);
   const [, setLeadSourcesError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
-  const [displayMode, setDisplayMode] = useState<"list" | "chart" | "map">("list");
+  const [displayMode, setDisplayMode] = usePageView("view", ["list", "chart", "map"], "list");
   const [filterValues, setFilterValues] = useState<{ leadSource: string; department: string; workspace: string; owner: string; tag: string[] }>({ leadSource: "", department: "", workspace: "", owner: "", tag: [] });
   const [sortState, setSortState] = useState<{ key: ContactSortKey; direction: "asc" | "desc" } | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -752,8 +753,8 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
     const requestedReturnTagId = (location.state as { returnTagId?: unknown } | null)?.returnTagId;
     returnTagIdAfterTagEdit.current = typeof requestedReturnTagId === "string" ? requestedReturnTagId : null;
     openEditForm(contact);
-    navigate(location.pathname, { replace: true, state: null });
-  }, [contacts, location.pathname, location.state, navigate, openEditForm]);
+    navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state: null });
+  }, [contacts, location.pathname, location.search, location.hash, location.state, navigate, openEditForm]);
 
   const openViewForm = (contact: LocalContact) => {
     clearMessages();
@@ -830,8 +831,8 @@ const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
     if (!contact) return;
     handledOpenContactId.current = requestedId;
     openViewForm(contact);
-    navigate(location.pathname, { replace: true, state: null });
-  }, [contacts, location.pathname, location.state, navigate]);
+    navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state: null });
+  }, [contacts, location.pathname, location.search, location.hash, location.state, navigate]);
 
   const closeForm = () => {
     if (returnToPreviousAfterTagEdit.current) {

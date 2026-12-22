@@ -1,3 +1,4 @@
+import { usePageView } from "@/hooks/usePageQuery";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { listContacts, type Contact } from "@/api/contacts";
 import { listLeads, type LeadRecord } from "@/api/leads";
@@ -256,8 +257,8 @@ export default function Tasks({ embed }: EmbedProps = {}) {
   const [leads, setLeads] = useState<LeadRecord[]>([]);
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
   const [showForm, setShowForm] = useState(false);
-  const [activeTaskTab, setActiveTaskTab] = useState<"board" | "completed" | "reallocation">("board");
-  const [displayMode, setDisplayMode] = useState<"list" | "kanban" | "chart">("kanban");
+  const [activeTaskTab, setActiveTaskTab] = usePageView("tab", canReallocate ? ["board", "completed", "reallocation"] : ["board", "completed"], "board");
+  const [displayMode, setDisplayMode] = usePageView("view", ["list", "kanban", "chart"], "kanban");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [errors, setErrors] = useState<{ subject?: string }>({});

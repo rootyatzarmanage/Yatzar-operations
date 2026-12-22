@@ -1,3 +1,4 @@
+import { usePageView } from "@/hooks/usePageQuery";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { useEffect, useMemo, useState } from "react";
 import { deleteProduct, deleteTemplate, getInventory, saveInventoryColumns, saveInventorySettings, saveOrderOption, saveProduct, saveTemplate, type ColumnGroup, type InventoryColumn, type OrderOptionGroup, type OrderOptionTitles, type Product, type Rate, type Template } from "@/api/inventory";
@@ -45,13 +46,65 @@ const emptyRate: Rate = {
   optional: [],
 };
 const TEMPLATE_PREFIX: Record<string, string> = { Enquiry: "ENQ", Proposal: "PRO", Order: "ORD", Delivery: "DEL", "Go-live": "GOL", Account: "ACC" };
-const nextTemplateCode = (templates: Template[], stage: string, reserved: string[] = [], year = new Date().getFullYear()) => {
+// Match the backend's built-in order, including codes for templates hidden in a workspace.
+const BUILTIN_TEMPLATE_CODES = {
+  Enquiry: ["DCN", "IRQ", "NDA", "CDS", "E01"],
+  Proposal: ["QUO", "PSC", "MOU", "E02"],
+  Order: ["AGR", "OCF", "PRF", "INV", "KOA"],
+  Delivery: ["BDN", "CRF", "PRC", "E03", "E04"],
+  "Go-live": ["CCA", "E05"],
+  Account: ["RNW", "FBK", "CRN", "EXH"],
+};
+const STANDARD_TEMPLATE_CODE = /^[A-Z]+-\d{4}-\d{4,}$/;
+const LEGACY_TEMPLATE_YEAR = 2026;
+
+const availableTemplateCode = (stage: string, year: number, used: Set<string>) => {
   const prefix = `${TEMPLATE_PREFIX[stage] ?? "DOC"}-${year}-`;
-  const used = new Set([...reserved, ...templates.map((item) => item.reference_code ?? item.code)]);
   let number = 1;
   while (used.has(prefix + String(number).padStart(4, "0"))) number += 1;
   return prefix + String(number).padStart(4, "0");
 };
+
+const nextTemplateCode = (templates: Template[], stage: string, reserved: string[] = [], year = new Date().getFullYear()) => {
+  const used = new Set([...reserved, ...templates.map((item) => item.reference_code ?? item.code)]);
+  return availableTemplateCode(stage, year, used);
+};
+
+const withTemplateReferenceCodes = (inventory: Awaited<ReturnType<typeof getInventory>>) => {
+  if (inventory.reserved_template_codes) return inventory;
+
+  const templates = [...inventory.templates].sort((first, second) =>
+    first.code < second.code ? -1 : first.code > second.code ? 1 : 0);
+  const references = new Map(templates.filter(({ code }) => STANDARD_TEMPLATE_CODE.test(code)).map(({ code }) => [code, code]));
+  const used = new Set(references.values());
+  for (const { code, reference_code } of templates) {
+    if (!references.has(code) && reference_code && STANDARD_TEMPLATE_CODE.test(reference_code) && !used.has(reference_code)) {
+      references.set(code, reference_code);
+      used.add(reference_code);
+    }
+  }
+
+  const orderedStages = new Map(Object.entries(BUILTIN_TEMPLATE_CODES).flatMap(([stage, codes]) =>
+    codes.map((code) => [code, stage] as const)));
+  for (const { code, stage } of templates) {
+    if (!orderedStages.has(code)) orderedStages.set(code, stage);
+  }
+  for (const [code, stage] of orderedStages) {
+    if (references.has(code)) continue;
+    const reference = availableTemplateCode(stage, LEGACY_TEMPLATE_YEAR, used);
+    references.set(code, reference);
+    used.add(reference);
+  }
+
+  return {
+    ...inventory,
+    templates: inventory.templates.map((template) => ({ ...template, reference_code: references.get(template.code) })),
+    reserved_template_codes: [...used].sort(),
+  };
+};
+
+const PRODUCT_TABS = ["Products", "Order options", "Company details"] as const;
+
 export default function Inventory({ section }: { section: "products" | "templates" }) {
   const { currentWorkspace } = useWorkspace();
   const { user } = useAuth();
@@ -70,7 +123,7 @@ export default function Inventory({ section }: { section: "products" | "template
   const [createError, setCreateError] = useState("");
   const [query, setQuery] = useState("");
   const [columnEditor, setColumnEditor] = useState<{ group: ColumnGroup; title: string }>();
-  const [tab, setTab] = useState("Products");
+  const [tab, setTab] = usePageView("tab", PRODUCT_TABS, "Products");
   const [rate, setRate] = useState(emptyRate);
   const [company, setCompany] = useState(DEFAULT_SETTINGS);
   const [source, setSource] = useState(false);
@@ -90,7 +143,7 @@ export default function Inventory({ section }: { section: "products" | "template
     let current = true;
     getInventory(workspace, section).then((next) => {
       if (!current) return;
-      setData(next);
+      setData(section === "templates" ? withTemplateReferenceCodes(next) : next);
       const savedRate = { ...emptyRate, ...next.rate, ...next.order_options };
       setRate({
         ...savedRate,
@@ -251,7 +304,7 @@ export default function Inventory({ section }: { section: "products" | "template
       {!data && !error && <p role="status">Loading inventory…</p>}
       {data && section === "products" && <>
         <div role="tablist" aria-label="Products" className="app-tab-bar flex flex-wrap gap-x-6">
-          {["Products", "Order options", "Company details"].map((name) => <button key={name} type="button" role="tab"
+          {PRODUCT_TABS.map((name) => <button key={name} type="button" role="tab"
             aria-selected={tab === name} className="app-tab" onClick={() => { if (name !== tab) { setColumnEditor(undefined); setTab(name); } }}>{name}</button>)}
         </div>
         {columnEditor && canEdit ? <InventoryColumnEditor
@@ -426,7 +479,8 @@ export default function Inventory({ section }: { section: "products" | "template
           {templateEditable && !preview && <div className="flex flex-wrap items-center gap-3">
             <button type="button" disabled={busy || !template.name.trim() || !/^[A-Z0-9][A-Z0-9_-]{0,23}$/.test(template.code)} className={primaryClass}
               onClick={() => void save(async () => {
-                const saved = await saveTemplate(workspace, template);
+                const response = await saveTemplate(workspace, template);
+                const saved = { ...response, reference_code: response.reference_code ?? template.reference_code };
                 setData({ ...data, templates: [...data.templates.filter((item) => item.code !== saved.code), saved] });
                 setTemplateKind(saved.kind);
                 setTemplate(saved);
@@ -434,7 +488,7 @@ export default function Inventory({ section }: { section: "products" | "template
             {!!template.history?.length && <Field label="Load an earlier version">
               <select className={inputClass} value="" onChange={(event) => {
                 const earlier = template.history?.find((item) => item.version === Number(event.target.value));
-                if (earlier) setTemplate({ ...earlier, version: template.version, history: template.history });
+                if (earlier) setTemplate({ ...earlier, reference_code: template.reference_code, version: template.version, history: template.history });
               }}><option value="">Choose version</option>{template.history.map((item) => <option key={item.version} value={item.version}>Version {item.version}</option>)}</select>
             </Field>}
           </div>}

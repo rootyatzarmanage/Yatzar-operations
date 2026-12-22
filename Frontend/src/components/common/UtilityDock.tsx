@@ -397,7 +397,7 @@ export default function UtilityDock() {
             <h2 id="utility-reminders-title" className="flex items-center gap-2 text-sm font-semibold">
               <BellRing size={16} aria-hidden="true" />
               Reminders
-              {incompleteReminderCount > 0 && <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs">{incompleteReminderCount}</span>}
+              {incompleteReminderCount > 0 && <span className="rounded-full bg-error-700 px-2 py-0.5 text-xs text-white">{incompleteReminderCount}</span>}
             </h2>
             <button type="button" onClick={() => setActivePanel(null)} aria-label="Close reminders" className="rounded-md p-1 transition-colors hover:bg-red-500/20 hover:text-red-100">
               <X size={18} />
@@ -577,7 +577,7 @@ export default function UtilityDock() {
           className={`relative grid size-10 place-items-center rounded-lg transition ${activePanel === "reminders" ? "bg-[#00a6f4]/10 text-[#007db8] dark:bg-[#00a6f4]/15 dark:text-[#70ceff]" : "text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white"}`}
         >
           <BellRing size={18} aria-hidden="true" />
-          {incompleteReminderCount > 0 && <span className="absolute -end-1 -top-1 grid min-h-4 min-w-4 place-items-center rounded-full bg-[#00a6f4] px-1 text-[10px] font-semibold leading-none text-white" aria-label={`${incompleteReminderCount} unread reminders`}>{incompleteReminderCount > 99 ? "99+" : incompleteReminderCount}</span>}
+          {incompleteReminderCount > 0 && <span className="absolute -end-1 -top-1 grid min-h-4 min-w-4 place-items-center rounded-full bg-error-700 px-1 text-[10px] font-semibold leading-none text-white" aria-label={`${incompleteReminderCount} unread reminders`}>{incompleteReminderCount > 99 ? "99+" : incompleteReminderCount}</span>}
         </button>
         <button
           type="button"

@@ -1,4 +1,4 @@
-import { Route, BrowserRouter as Router, Routes, Outlet, useNavigate, useParams, Navigate } from "react-router";
+import { Route, BrowserRouter as Router, Routes, Outlet, useLocation, useNavigate, useParams, Navigate } from "react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { ScrollToTop } from "./components/common/ScrollToTop";
 import AppLayout from "./layout/AppLayout";
@@ -40,8 +40,9 @@ import { getWorkspace } from "@/api/workspaces";
 
 function ProtectedApp() {
   const { user, isLoading } = useAuth();
+  const { pathname, search, hash } = useLocation();
   if (isLoading) return null;
-  if (!user) return <Navigate to="/login" replace state={{ from: "/workspace" }} />;
+  if (!user) return <Navigate to="/login" replace state={{ from: pathname + search + hash }} />;
   return <AppLayout />;
 }
 
@@ -106,7 +107,8 @@ function LegacyWorkspaceRedirect({ section }: { section: string }) {
   const { currentWorkspace } = useWorkspace();
   const { workspaceId } = useParams();
   const targetWorkspaceId = workspaceId ?? currentWorkspace?.id;
-  return <Navigate to={targetWorkspaceId ? `/workspace/${targetWorkspaceId}/${section}` : "/workspace"} replace />;
+  const { search, hash } = useLocation();
+  return <Navigate to={targetWorkspaceId ? { pathname: `/workspace/${targetWorkspaceId}/${section}`, search, hash } : "/workspace"} replace />;
 }
 
 function TrashPermissionRoute({ children }: { children: ReactNode }) {

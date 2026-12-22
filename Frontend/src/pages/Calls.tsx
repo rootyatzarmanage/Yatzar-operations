@@ -1,3 +1,4 @@
+import { usePageView } from "@/hooks/usePageQuery";
 import { listContactStage, type Contact, type ContactStage } from "@/api/contacts";
 import {
   createCall,
@@ -161,7 +162,7 @@ export default function Calls({ embed }: EmbedProps = {}) {
   const [callForFilter, setCallForFilter] = useState<CallPersonFilter>("all");
   const callForButtonRef = useRef<HTMLButtonElement>(null);
   const [view, setView] = useState<View>("list");
-  const [displayMode, setDisplayMode] = useState<"list" | "chart">("list");
+  const [displayMode, setDisplayMode] = usePageView("view", ["list", "chart"], "list");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [errors, setErrors] = useState<FormErrors>({});

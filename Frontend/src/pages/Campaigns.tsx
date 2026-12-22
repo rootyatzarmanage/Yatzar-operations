@@ -1,3 +1,4 @@
+import { usePageView } from "@/hooks/usePageQuery";
 import {
   createCampaign,
   deleteCampaign,
@@ -160,7 +161,7 @@ export default function Campaign() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [displayMode, setDisplayMode] = useState<"list" | "chart">("list");
+  const [displayMode, setDisplayMode] = usePageView("view", ["list", "chart"], "list");
   const handledActionRef = useRef("");
 
   useEffect(() => {

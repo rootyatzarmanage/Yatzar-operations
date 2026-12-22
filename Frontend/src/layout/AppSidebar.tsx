@@ -205,11 +205,6 @@ const workspaceNavItems: NavItem[] = [
     name: "Tags",
     path: "/tags",
   },
-  {
-    icon: <Clock size={24} />,
-    name: "Attendance",
-    path: "/attendance",
-  },
 ];
 
 const submenuIcons: Record<string, React.ReactNode> = {
@@ -249,8 +244,7 @@ const AppSidebar: React.FC = () => {
             ? { ...subItem, path: `/workspace/${activeWorkspace.id}${subItem.path}` }
             : subItem)
           .filter((subItem) => canViewPath(user, subItem.path)) }
-        : activeWorkspace &&
-            (item.path === "/notifications" || item.path === "/attendance")
+        : activeWorkspace && item.path === "/notifications"
           ? item
         : activeWorkspace && item.path?.startsWith("/") && !item.path.startsWith("/workspace/")
           ? { ...item, path: `/workspace/${activeWorkspace.id}${item.path}` }
@@ -625,7 +619,7 @@ const AppSidebar: React.FC = () => {
           <div className="flex flex-col gap-4">
             <div>
               <h2
-                className={`mb-4 flex text-xs leading-5 text-gray-400 uppercase ${
+                className={`sidebar-menu-heading mb-4 flex ${
                   !sidebarContentVisible
                     ? "xl:justify-center"
                     : "justify-start"
@@ -647,7 +641,7 @@ const AppSidebar: React.FC = () => {
                     }}
                     title="Back to Workspace"
                     className={cn(
-                      "flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[#00a6f4] hover:bg-[#e0f5ff] dark:text-[#00a6f4] dark:hover:bg-[#00a6f4]/10",
+                      "sidebar-back-link flex items-center gap-2 rounded-lg px-3 py-2 text-[#00a6f4] hover:bg-[#e0f5ff] dark:text-[#00a6f4] dark:hover:bg-[#00a6f4]/10",
                       !sidebarContentVisible && "xl:justify-center",
                     )}
                   >
@@ -666,7 +660,7 @@ const AppSidebar: React.FC = () => {
               {!activeWorkspace && user && (
                 <div className="mt-4">
                   <h2
-                    className={`mb-4 flex text-xs leading-5 text-gray-400 uppercase ${
+                    className={`sidebar-menu-heading mb-4 flex ${
                       !sidebarContentVisible
                         ? "xl:justify-center"
                         : "justify-start"
