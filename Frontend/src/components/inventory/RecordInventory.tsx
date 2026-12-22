@@ -1,7 +1,7 @@
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { useEffect, useMemo, useState } from "react";
 import {
-  deleteInventoryFile, downloadInventoryFile, findTemplateVersion, getDocument, getInventory, getInventoryMail, getInventoryRecord, issueDocument, saveInventoryProfile, subscribeToInventoryUpdates, uploadInventoryFile,
+  createInventoryFolder, deleteInventoryFile, downloadInventoryFile, findTemplateVersion, getDocument, getInventory, getInventoryMail, getInventoryRecord, issueDocument, moveInventoryFile, renameInventoryFile, saveInventoryProfile, setInventoryFileFavourite, subscribeToInventoryUpdates, uploadInventoryFile,
   type Company, type InventoryRecord, type IssuedDocument, type Mail, type Profile, type Template,
 } from "@/api/inventory";
 import { DEFAULT_RATE, DEFAULT_SETTINGS, CLIENT_FIELD_MAP, SETTINGS_FIELD_MAP, PARAM_DEFS, STAGES, calc, documentFieldKeys, pageHTML, renderDoc } from "./documentEngine";
@@ -10,6 +10,7 @@ import { Field, InventoryMessage, TextField, TemplateTypeSelect, buttonClass, in
 import { enabledPricingRate, makeClient, RecordPricing, RecordProgress } from "./RecordPricing";
 import InventoryComposer, { draftFromMail, type MailDraft } from "./InventoryComposer";
 import InventoryDialog from "./InventoryDialog";
+import RecordRegister from "./RecordRegister";
 import { inventoryLabels } from "./InventoryColumns";
 
 export type RecordInventoryTab = "Documents" | "Register" | "Pricing" | "Progress" | "Mail";
@@ -389,20 +390,47 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
         </>}
       </section>}
     </div>}
-    {tab === "Register" && <section className={inventoryCard}>
-      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Uploaded files</h2><p className="text-xs text-gray-500">Store files of any type, up to 25 MB each.</p></div>
-        {canIssue && <label className={`${buttonClass} cursor-pointer`}>Upload file<input type="file" className="sr-only" disabled={busy} onChange={(event) => {
-          const input = event.currentTarget; const file = input.files?.[0]; input.value = ""; if (!file) return;
-          void perform(async () => { const saved = await uploadInventoryFile(workspace, record, file); setEntry((current) => current && { ...current, files: [saved, ...current.files] }); }, "File uploaded.");
-        }} /></label>}
-      </div>
-      {!entry.files.length ? <p className="text-sm text-gray-500">No files uploaded.</p> : <div className="overflow-x-auto"><table className={tableClass}>
-        <thead><tr>{["File", "Type", "Size", "Uploaded", "Actions"].map((label) => <th key={label}>{label}</th>)}</tr></thead>
-        <tbody>{entry.files.map((file) => <tr key={file.id}><td className="font-medium">{file.name}</td><td>{file.content_type}</td><td>{(file.size / 1024).toFixed(1)} KB</td><td>{new Date(file.uploaded_at).toLocaleString()}</td>
-          <td><div className="flex gap-2"><button type="button" className={buttonClass} onClick={() => void perform(() => downloadInventoryFile(workspace, record, file))}>Download</button>{canUpdate && <button type="button" className={buttonClass} disabled={busy} onClick={() => void perform(async () => { await deleteInventoryFile(workspace, record, file.id); setEntry((current) => current && { ...current, files: current.files.filter((item) => item.id !== file.id) }); }, "File deleted.")}>Delete</button>}</div></td>
-        </tr>)}</tbody>
-      </table></div>}
-    </section>}
+    {tab === "Register" && <RecordRegister
+      key={`${workspace}/${record}`}
+      workspace={workspace}
+      record={record}
+      files={entry.files}
+      folders={entry.folders ?? []}
+      busy={busy}
+      canUpload={canIssue}
+      canDelete={canUpdate}
+      onCreateFolder={(name, parentId) => void perform(async () => {
+        const folder = await createInventoryFolder(workspace, record, name, parentId);
+        setEntry((current) => current && { ...current, folders: [...(current.folders ?? []), folder] });
+      }, "Folder created.")}
+      onMove={(file, folderId) => void perform(async () => {
+        const moved = await moveInventoryFile(workspace, record, file.id, folderId);
+        setEntry((current) => current && {
+          ...current, files: current.files.map((item) => item.id === moved.id ? { ...item, folder_id: moved.folder_id } : item),
+        });
+      }, "File moved.")}
+      onRename={(file, name) => void perform(async () => {
+        const renamed = await renameInventoryFile(workspace, record, file.id, name);
+        setEntry((current) => current && {
+          ...current, files: current.files.map((item) => item.id === renamed.id ? { ...item, name: renamed.name } : item),
+        });
+      }, "File renamed.")}
+      onFavourite={(file) => void perform(async () => {
+        const favourite = await setInventoryFileFavourite(workspace, record, file.id, !file.favourite);
+        setEntry((current) => current && {
+          ...current, files: current.files.map((item) => item.id === file.id ? { ...item, favourite } : item),
+        });
+      })}
+      onUpload={(file, folderId) => void perform(async () => {
+        const saved = await uploadInventoryFile(workspace, record, file, folderId);
+        setEntry((current) => current && { ...current, files: [saved, ...current.files] });
+      }, "File uploaded.")}
+      onDownload={(file) => void perform(() => downloadInventoryFile(workspace, record, file))}
+      onDelete={(file) => void perform(async () => {
+        await deleteInventoryFile(workspace, record, file.id);
+        setEntry((current) => current && { ...current, files: current.files.filter((item) => item.id !== file.id) });
+      }, "File deleted.")}
+    />}
     {tab === "Mail" && <>
       <section className={inventoryCard}>
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Inventory mail</h2>

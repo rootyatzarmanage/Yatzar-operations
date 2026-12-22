@@ -1,3 +1,4 @@
+import { usePageView } from "@/hooks/usePageQuery";
 import {
   listContactStage,
   updateContact,
@@ -804,7 +805,7 @@ export default function EmailMarketing() {
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<CampaignSortKey | null>(null);
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
-  const [displayMode, setDisplayMode] = useState<"list" | "chart">("list");
+  const [displayMode, setDisplayMode] = usePageView("view", ["list", "chart"], "list");
 
   const [selectedCampaign, setSelectedCampaign] =
     useState<EmailCampaign | null>(null);

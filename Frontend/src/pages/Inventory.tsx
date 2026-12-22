@@ -1,3 +1,4 @@
+import { usePageView } from "@/hooks/usePageQuery";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { useEffect, useMemo, useState } from "react";
 import { deleteProduct, deleteTemplate, getInventory, saveInventoryColumns, saveInventorySettings, saveOrderOption, saveProduct, saveTemplate, type ColumnGroup, type InventoryColumn, type OrderOptionGroup, type OrderOptionTitles, type Product, type Rate, type Template } from "@/api/inventory";
@@ -52,6 +53,8 @@ const nextTemplateCode = (templates: Template[], stage: string, reserved: string
   while (used.has(prefix + String(number).padStart(4, "0"))) number += 1;
   return prefix + String(number).padStart(4, "0");
 };
+const PRODUCT_TABS = ["Products", "Order options", "Company details"] as const;
+
 export default function Inventory({ section }: { section: "products" | "templates" }) {
   const { currentWorkspace } = useWorkspace();
   const { user } = useAuth();
@@ -70,7 +73,7 @@ export default function Inventory({ section }: { section: "products" | "template
   const [createError, setCreateError] = useState("");
   const [query, setQuery] = useState("");
   const [columnEditor, setColumnEditor] = useState<{ group: ColumnGroup; title: string }>();
-  const [tab, setTab] = useState("Products");
+  const [tab, setTab] = usePageView("tab", PRODUCT_TABS, "Products");
   const [rate, setRate] = useState(emptyRate);
   const [company, setCompany] = useState(DEFAULT_SETTINGS);
   const [source, setSource] = useState(false);
@@ -251,7 +254,7 @@ export default function Inventory({ section }: { section: "products" | "template
       {!data && !error && <p role="status">Loading inventory…</p>}
       {data && section === "products" && <>
         <div role="tablist" aria-label="Products" className="app-tab-bar flex flex-wrap gap-x-6">
-          {["Products", "Order options", "Company details"].map((name) => <button key={name} type="button" role="tab"
+          {PRODUCT_TABS.map((name) => <button key={name} type="button" role="tab"
             aria-selected={tab === name} className="app-tab" onClick={() => { if (name !== tab) { setColumnEditor(undefined); setTab(name); } }}>{name}</button>)}
         </div>
         {columnEditor && canEdit ? <InventoryColumnEditor

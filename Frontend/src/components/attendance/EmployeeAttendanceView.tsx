@@ -1,3 +1,4 @@
+import { usePageView } from "@/hooks/usePageQuery";
 import { useEffect, useState } from "react";
 import { Building2, Clock, MapPin, Star } from "lucide-react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
@@ -272,7 +273,7 @@ function PunchLocationsCard({
 }
 
 export default function EmployeeAttendanceView() {
-  const [activeTab, setActiveTab] = useState<AttendanceTab>("summary");
+  const [activeTab, setActiveTab] = usePageView<AttendanceTab>("tab", TABS.map(({ id }) => id), "summary");
   const [settings, setSettings] =
     useState<EmployeeAttendanceSettings | null>(null);
   const [selectedOfficeId, setSelectedOfficeId] = useState("");

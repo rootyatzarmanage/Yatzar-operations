@@ -240,7 +240,8 @@ export default function Login() {
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [playPanelAnimation, setPlayPanelAnimation] = useState(false);
-  const destination = (location.state as { from?: string } | null)?.from ?? "/workspace";
+  const from: unknown = location.state?.from;
+  const destination = typeof from === "string" && /^\/(?![\/\\])/.test(from) ? from : "/workspace";
 
   useEffect(() => {
     const mediaQuery = window.matchMedia(LOGIN_ANIMATION_QUERY);

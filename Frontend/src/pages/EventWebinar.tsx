@@ -1,3 +1,4 @@
+import { usePageView } from "@/hooks/usePageQuery";
 import {
   createEventWebinar,
   deleteEventWebinar,
@@ -160,7 +161,7 @@ export default function EventWebinar() {
   const [saving, setSaving] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [currentUserId, setCurrentUserId] = useState("");
-  const [displayMode, setDisplayMode] = useState<"list" | "chart">("list");
+  const [displayMode, setDisplayMode] = usePageView("view", ["list", "chart"], "list");
   const handledActionRef = useRef("");
 
   useEffect(() => {

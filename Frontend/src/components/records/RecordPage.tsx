@@ -1,3 +1,4 @@
+import { usePageView } from "@/hooks/usePageQuery";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import InventoryBulkMail from "@/components/inventory/InventoryBulkMail";
 import type { RecordValues, StoredRecord } from "@/storage/localStore";
@@ -231,7 +232,7 @@ export default function RecordPage<T extends StoredRecord>({
   const filterPanelRef = useRef<HTMLDivElement | null>(null);
   const [filterValues, setFilterValues] = useState<Record<number, string>>({});
   const [sortState, setSortState] = useState<{ i: number; dir: "asc" | "desc" } | null>(null);
-  const [displayMode, setDisplayMode] = useState<"list" | "chart" | "map">("list");
+  const [displayMode, setDisplayMode] = usePageView("view", ["list", "chart", "map"], "list");
   const [relatedItems, setRelatedItems] = useState<{ title: string; items: { title: string; detail?: string }[] }[]>([]);
   const [timelineItems, setTimelineItems] = useState<{ title: string; detail?: string; date?: string }[]>([]);
   useEffect(() => {
@@ -442,8 +443,8 @@ export default function RecordPage<T extends StoredRecord>({
     if (!record) return;
     handledTagMemberEditId.current = requestedId;
     openEdit(record);
-    navigate(location.pathname, { replace: true, state: null });
-  }, [location.pathname, location.state, navigate, openEdit, records]);
+    navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state: null });
+  }, [location.pathname, location.search, location.hash, location.state, navigate, openEdit, records]);
 
   const openView = (record: T) => {
     setNotice("");
@@ -459,8 +460,8 @@ export default function RecordPage<T extends StoredRecord>({
     if (!record) return;
     handledOpenContactId.current = requestedId;
     openView(record);
-    navigate(location.pathname, { replace: true, state: null });
-  }, [location.pathname, location.state, navigate, records]);
+    navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state: null });
+  }, [location.pathname, location.search, location.hash, location.state, navigate, records]);
 
   const cleanValues = (source: RecordValues = values): RecordValues =>
     Object.fromEntries(

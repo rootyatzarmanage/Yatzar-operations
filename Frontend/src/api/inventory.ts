@@ -107,7 +107,17 @@ export type IssuedDocument = {
   issued_at: string;
   meta: Record<string, string | boolean>;
 };
-export type InventoryFile = { id: string; name: string; content_type: string; size: number; uploaded_at: string };
+export type InventoryFile = {
+  id: string;
+  name: string;
+  content_type: string;
+  size: number;
+  uploaded_at: string;
+  folder_id?: string | null;
+  favourite?: boolean;
+  uploader_name?: string;
+};
+export type InventoryFolder = { id: string; name: string; parent_id?: string | null };
 
 export type Sender = "workspace" | "user" | "manual";
 export type Mail = {
@@ -150,6 +160,7 @@ export type InventoryRecord = {
   profile: Profile | null;
   documents: IssuedDocument[];
   files: InventoryFile[];
+  folders?: InventoryFolder[];
   mails: Mail[];
 };
 
@@ -205,19 +216,32 @@ export const saveOrderOption = async (workspace: string, option: OrderOptionSave
 };
 export const getInventoryRecord = (workspace: string, record: string) =>
   request<InventoryRecord>(recordPath(workspace, record));
-export const uploadInventoryFile = (workspace: string, record: string, file: File) => {
-  const form = new FormData(); form.append("file", file);
+export const createInventoryFolder = (workspace: string, record: string, name: string, parentId?: string) =>
+  request<InventoryFolder>(`${recordPath(workspace, record)}/folders`, json("POST", { name, parent_id: parentId ?? null }));
+export const moveInventoryFile = (workspace: string, record: string, file: string, folderId: string | null) =>
+  request<InventoryFile>(`${recordPath(workspace, record)}/files/${file}`, json("PATCH", { folder_id: folderId }));
+export const uploadInventoryFile = (workspace: string, record: string, file: File, folderId?: string) => {
+  const form = new FormData();
+  form.append("file", file);
+  if (folderId) form.append("folder_id", folderId);
   return request<InventoryFile>(`${recordPath(workspace, record)}/files`, { method: "POST", body: form });
 };
 export const deleteInventoryFile = (workspace: string, record: string, file: string) =>
   request<boolean>(`${recordPath(workspace, record)}/files/${file}`, { method: "DELETE" });
-export const downloadInventoryFile = async (workspace: string, record: string, file: InventoryFile) => {
+export const renameInventoryFile = (workspace: string, record: string, file: string, name: string) =>
+  request<InventoryFile>(`${recordPath(workspace, record)}/files/${file}/name`, json("PATCH", { name }));
+export const setInventoryFileFavourite = (workspace: string, record: string, file: string, favourite: boolean) =>
+  request<boolean>(`${recordPath(workspace, record)}/files/${file}/favourite`, json("PUT", { favourite }));
+export const fetchInventoryFile = async (workspace: string, record: string, fileId: string, signal?: AbortSignal) => {
   const token = getAuthToken();
-  const response = await fetch(`${API_BASE}${recordPath(workspace, record)}/files/${file.id}`, {
-    credentials: "include", headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  const response = await fetch(`${API_BASE}${recordPath(workspace, record)}/files/${fileId}`, {
+    signal, credentials: "include", headers: token ? { Authorization: `Bearer ${token}` } : undefined,
   });
   if (!response.ok) throw new Error("Unable to download this file.");
-  const url = URL.createObjectURL(await response.blob());
+  return response.blob();
+};
+export const downloadInventoryFile = async (workspace: string, record: string, file: InventoryFile) => {
+  const url = URL.createObjectURL(await fetchInventoryFile(workspace, record, file.id));
   const link = document.createElement("a"); link.href = url; link.download = file.name; link.click(); URL.revokeObjectURL(url);
 };
 export const saveInventoryProfile = (workspace: string, record: string, profile: Profile) =>

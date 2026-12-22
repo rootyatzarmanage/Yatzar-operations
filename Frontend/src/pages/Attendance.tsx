@@ -1,3 +1,4 @@
+import { usePageView } from "@/hooks/usePageQuery";
 import { useEffect, useState } from "react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
@@ -17,7 +18,7 @@ const TABS: ReadonlyArray<{ id: AttendanceTab; label: string }> = [
 ];
 
 export default function Attendance() {
-  const [activeTab, setActiveTab] = useState<AttendanceTab>("summary");
+  const [activeTab, setActiveTab] = usePageView<AttendanceTab>("tab", TABS.map(({ id }) => id), "summary");
   const [pendingCount, setPendingCount] = useState<number>(0);
 
   useEffect(() => {

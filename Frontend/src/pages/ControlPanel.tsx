@@ -1,3 +1,4 @@
+import { usePageView } from "@/hooks/usePageQuery";
 import { useEffect, useState, type FormEvent } from "react";
 import { Bell, Mail, Plus, X } from "lucide-react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
@@ -47,7 +48,7 @@ export default function ControlPanel() {
   const [summaryTemplate, setSummaryTemplate] = useState(
     "<h2>Email marketing delivery summary</h2><p><strong>Campaign:</strong> {campaign_name}</p><p><strong>Subject:</strong> {campaign_subject}</p><p><strong>Sent on:</strong> {sent_on}</p><p>{successful_count} successful email(s) sent; {failed_count} unsuccessful.</p><p><strong>Successful:</strong> {successful_count}</p><p><strong>Unsuccessful recipients:</strong></p><ul>{failed_recipients}</ul>",
   );
-  const [activeSection, setActiveSection] = useState<"recipients" | "summary">("recipients");
+  const [activeSection, setActiveSection] = usePageView("tab", ["recipients", "summary"], "recipients");
   const [activitySettings, setActivitySettings] = useState<ActivityMailSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);

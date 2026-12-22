@@ -1,8 +1,8 @@
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid, false, text
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yo.core.database.base import Base
@@ -30,16 +30,35 @@ class InventoryDocument(Base):
 
 class InventoryFile(Base):
     __tablename__ = "inventory_files"
+    __table_args__ = (
+        CheckConstraint(
+            "is_folder OR (storage_name IS NOT NULL AND content_type IS NOT NULL AND size IS NOT NULL AND uploaded_by IS NOT NULL)",
+            name="ck_inventory_files_required_metadata",
+        ),
+        Index(
+            "ix_inventory_files_root_folder_name", "contact_id", "name", unique=True,
+            postgresql_where=text("is_folder AND folder_id IS NULL"),
+        ),
+        Index(
+            "ix_inventory_files_child_folder_name", "folder_id", "name", unique=True,
+            postgresql_where=text("is_folder AND folder_id IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id"), index=True)
     contact_id: Mapped[UUID] = mapped_column(ForeignKey("contacts.id", ondelete="CASCADE"), index=True)
+    folder_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("inventory_files.id", name="fk_inventory_files_folder_id", ondelete="SET NULL"), index=True,
+    )
+    is_folder: Mapped[bool] = mapped_column(default=False, server_default=false())
     name: Mapped[str] = mapped_column(String(255))
-    storage_name: Mapped[str] = mapped_column(String(80), unique=True)
-    content_type: Mapped[str] = mapped_column(String(255))
-    size: Mapped[int] = mapped_column(Integer)
+    storage_name: Mapped[str | None] = mapped_column(String(80), unique=True)
+    content_type: Mapped[str | None] = mapped_column(String(255))
+    size: Mapped[int | None] = mapped_column(Integer)
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
-    uploaded_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    uploaded_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    favourite_user_ids: Mapped[list[UUID]] = mapped_column(ARRAY(Uuid), default=list, server_default=text("'{}'"))
 
 
 class InventoryMail(Base):

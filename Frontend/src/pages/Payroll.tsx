@@ -1,3 +1,4 @@
+import { usePageView } from "@/hooks/usePageQuery";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
@@ -72,7 +73,7 @@ export default function Payroll({ screen = "payroll" }: PayrollProps) {
   const isPaymentsScreen = screen === "payments";
 
   const [month, setMonth] = useState<string>(currentMonthString);
-  const [activeTab, setActiveTab] = useState<PayrollTab>("run");
+  const [activeTab, setActiveTab] = usePageView<PayrollTab>("tab", ["run", "payslips"], "run");
   const [pageMode, setPageMode] = useState<PageMode>("list");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
