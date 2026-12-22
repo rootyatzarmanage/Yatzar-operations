@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, Download, Plus, Trash2 } from "lucide-react";
 import type { ColumnGroup, Company, InventoryColumn, InventoryColumns, OrderOptionTitles, Product, Profile, Rate } from "@/api/inventory";
-import { calc, CURRENCIES, inr, OUTCOMES, STAGES, STATES, STEPS } from "./documentEngine";
+import { calc, CURRENCIES, inr, STATES } from "./documentEngine";
 import { Field, Flag, NumberField, TextField, buttonClass, inputClass, inventoryCard, pricingTableClass, primaryClass } from "./InventoryFields";
 import { ColumnInput, columnValue, columnsFor, displayColumn, inventoryColumnLabel, orderOptionTitles, rateColumnValue } from "./InventoryColumns";
 import { downloadCsv } from "./DocumentPreview";
@@ -259,53 +259,5 @@ export function RecordPricing({ profile, setProfile, defaults, rate, company, pr
         ], "inventory-quote")}><Download size={16} />Export pricing</button>
       </section>
     </div> : <p className="px-1 text-sm text-gray-500">Enable a rate card in Products → Order options to calculate prices.</p>}
-  </div>;
-}
-
-export function RecordProgress({ profile, setProfile, readOnly, openDocument, documentCodes, batchTotal }: {
-  profile: Profile; setProfile: (profile: Profile) => void; readOnly: boolean;
-  openDocument: (code: string) => void; documentCodes: string[]; batchTotal: number;
-}) {
-  const applicable = STEPS.filter((step) => !profile.steps[step.k]?.na);
-  const done = applicable.filter((step) => profile.steps[step.k]?.done).length;
-  const percent = Math.round((done / (applicable.length || 1)) * 100);
-  const next = applicable.find((step) => !profile.steps[step.k]?.done);
-  const change = (key: string, patch: Profile["steps"][string]) => setProfile({
-    ...profile, steps: { ...profile.steps, [key]: { ...profile.steps[key], ...patch } },
-  });
-  return <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
-    <div className="space-y-4">
-      {STAGES.map((stage) => <section className={inventoryCard} key={stage}>
-        <h2 className="font-semibold">{stage}</h2>
-        {STEPS.filter((step) => step.ph === stage).map((step) => {
-          const value = profile.steps[step.k] ?? {};
-          return <div key={step.k} className="space-y-2 border-t border-gray-100 pt-3 dark:border-gray-800">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Flag label={step.t} checked={Boolean(value.done)} disabled={readOnly || value.na}
-                onChange={(active) => change(step.k, { done: active, date: active ? new Date().toISOString().slice(0, 10) : "" })} />
-              {step.optional && <Flag label="Not applicable" checked={Boolean(value.na)} disabled={readOnly}
-                onChange={(na) => change(step.k, { na, ...(na ? { done: false, date: "" } : {}) })} />}
-              {step.doc && documentCodes.includes(step.doc) && <button type="button" className={buttonClass} onClick={() => openDocument(step.doc!)}>Open template</button>}
-            </div>
-            {value.date && <p className="text-xs text-gray-500">Completed {value.date}</p>}
-            <TextField label="Note" value={value.note ?? ""} disabled={readOnly} onChange={(note) => change(step.k, { note })} />
-            {step.batches && <fieldset disabled={readOnly} className="grid gap-2 sm:grid-cols-2">
-              <NumberField label={`Delivered batches (${batchTotal} planned)`} value={profile.batches.delivered}
-                onChange={(delivered) => setProfile({ ...profile, batches: { ...profile.batches, delivered: Math.max(0, delivered) } })} />
-              <NumberField label="Approved batches" value={profile.batches.approved}
-                onChange={(approved) => setProfile({ ...profile, batches: { ...profile.batches, approved: Math.max(0, approved) } })} />
-            </fieldset>}
-          </div>;
-        })}
-      </section>)}
-    </div>
-    <section className={inventoryCard}>
-      <h2 className="font-semibold">{percent}% complete</h2>
-      <progress className="w-full accent-brand-500" max={100} value={percent} aria-label="Workflow completion" />
-      {next && <p className="text-sm text-gray-500">Next · {next.t}</p>}
-      <Field label="Outcome"><select className={inputClass} value={profile.outcome} disabled={readOnly} onChange={(event) => setProfile({ ...profile, outcome: event.target.value })}>
-        <option value="">Choose an outcome</option>{OUTCOMES.map((outcome) => <option key={outcome}>{outcome}</option>)}
-      </select></Field>
-    </section>
   </div>;
 }

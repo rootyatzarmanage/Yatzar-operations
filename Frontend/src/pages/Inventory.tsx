@@ -1,7 +1,7 @@
 import { usePageView } from "@/hooks/usePageQuery";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { useEffect, useMemo, useState } from "react";
-import { deleteProduct, deleteTemplate, getInventory, saveInventoryColumns, saveInventorySettings, saveOrderOption, saveProduct, saveTemplate, type ColumnGroup, type InventoryColumn, type OrderOptionGroup, type OrderOptionTitles, type Product, type Rate, type Template } from "@/api/inventory";
+import { deleteProduct, deleteTemplate, getInventory, saveInventoryColumns, saveInventoryProgress, saveInventorySettings, saveOrderOption, saveProduct, saveTemplate, type ColumnGroup, type InventoryColumn, type OrderOptionGroup, type OrderOptionTitles, type Product, type ProgressWorkflow, type Rate, type Template } from "@/api/inventory";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import SummernoteEditor from "@/components/activities/SummernoteEditor";
@@ -10,6 +10,7 @@ import { DEFAULT_SETTINGS, STAGES, TOKEN_HELP, documentFieldKeys } from "@/compo
 import InventoryDialog from "@/components/inventory/InventoryDialog";
 import { ColumnInput, InventoryColumnEditor, ManageColumnsButton, columnValue, columnsFor, displayColumn, inventoryColumnLabel } from "@/components/inventory/InventoryColumns";
 import { CompanySettings, OrderOptions } from "@/components/inventory/OrderOptions";
+import ProgressWorkflowEditor from "@/components/inventory/ProgressWorkflowEditor";
 import { Field, Flag, InventoryMessage, TextField, TemplateTypeSelect, buttonClass, inputClass, inventoryCard, pricingTableClass, primaryClass } from "@/components/inventory/InventoryFields";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
@@ -103,7 +104,7 @@ const withTemplateReferenceCodes = (inventory: Awaited<ReturnType<typeof getInve
   };
 };
 
-const PRODUCT_TABS = ["Products", "Order options", "Company details"] as const;
+const PRODUCT_TABS = ["Products", "Order options", "Company details", "Progress"] as const;
 
 export default function Inventory({ section }: { section: "products" | "templates" }) {
   const { currentWorkspace } = useWorkspace();
@@ -126,6 +127,7 @@ export default function Inventory({ section }: { section: "products" | "template
   const [tab, setTab] = usePageView("tab", PRODUCT_TABS, "Products");
   const [rate, setRate] = useState(emptyRate);
   const [company, setCompany] = useState(DEFAULT_SETTINGS);
+  const [progressDraft, setProgressDraft] = useState<ProgressWorkflow>();
   const [source, setSource] = useState(false);
   const [fieldSearch, setFieldSearch] = useState("");
   const [selectedMergeField, setSelectedMergeField] = useState("");
@@ -141,6 +143,8 @@ export default function Inventory({ section }: { section: "products" | "template
 
   useEffect(() => {
     let current = true;
+    setData(undefined);
+    setProgressDraft(undefined);
     getInventory(workspace, section).then((next) => {
       if (!current) return;
       setData(section === "templates" ? withTemplateReferenceCodes(next) : next);
@@ -370,6 +374,17 @@ export default function Inventory({ section }: { section: "products" | "template
           </form>}
         </> : tab === "Order options" ? <OrderOptions rate={rate} setRate={setRate} columns={data.columns}
           titles={data.order_option_titles} onManageColumns={openColumnEditor} canEdit={canEdit} onSave={saveOption} />
+          : tab === "Progress" ? <ProgressWorkflowEditor key={workspace}
+            workflow={progressDraft ?? data.progress} templates={data.progress_templates} canEdit={canEdit} busy={busy}
+            dirty={Boolean(progressDraft)} onChange={setProgressDraft} onDiscard={() => setProgressDraft(undefined)}
+            onSave={() => {
+              if (!progressDraft) return;
+              void save(async () => {
+                const progress = await saveInventoryProgress(workspace, progressDraft);
+                setData((current) => current?.progress === data.progress ? { ...current, progress } : current);
+                setProgressDraft((current) => current === progressDraft ? undefined : current);
+              }, "Progress workflow saved.");
+            }} />
           : <form className="space-y-4" onSubmit={(event) => {
           event.preventDefault();
           if (!canEdit) return;

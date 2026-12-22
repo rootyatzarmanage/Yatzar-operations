@@ -6,11 +6,10 @@ type Client = Record<string, unknown> & {
   steps: Profile["steps"];
   batches: Profile["batches"];
   params: Profile["params"];
+  goLiveStep?: string | null;
 };
 export const DOC_CSS: string;
 export const STAGES: string[];
-export const STEPS: { k: string; ph: string; t: string; doc?: string; optional?: boolean; batches?: boolean; closing?: boolean }[];
-export const OUTCOMES: string[];
 export const DOC_STATUSES: string[];
 export const CURRENCIES: string[];
 export const STATES: Record<string, string>;

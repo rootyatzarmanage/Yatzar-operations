@@ -16,6 +16,7 @@ from yo.models.activity_notification_recipient import ActivityNotificationRecipi
 from yo.models.contact import Contact
 from yo.models.inventory import InventoryDocument, InventoryMail
 from yo.models.workspace import Workspace
+from yo.schemas.requests.inventory import InventoryProgressInput
 
 logger = logging.getLogger(__name__)
 
@@ -41,10 +42,9 @@ def document_can_be_attached(document, settings):
     return version is not None and not version.get("internal", False)
 
 
-AUTO_STEPS = {
-    "DCN": "call", "NDA": "nda_sent", "IRQ": "irq", "QUO": "quote_sent",
-    "AGR": "agr_sent", "KOA": "kickoff", "E05": "golive", "RNW": "renewal",
-}
+DEFAULT_PROGRESS = InventoryProgressInput.model_validate_json(
+    Path(__file__).with_name("inventory_progress.json").read_text(encoding="utf-8")
+).model_dump(mode="json")
 SAFE_TAGS = set("a article b blockquote br caption col colgroup dd div dl dt em footer h1 h2 h3 h4 h5 header hr i li ol p section small span strong sub sup table tbody td th thead tfoot tr u ul".split())
 PDF_STYLE = """
 @page { size: A4; margin: 17mm; }
@@ -93,19 +93,40 @@ def unique_addresses(values, exclude=()):
     return addresses
 
 
-def update_progress(contact, code, meta, day):
-    keys = [AUTO_STEPS[code]] if code in AUTO_STEPS else []
-    if code == "INV":
-        milestone = meta.get("milestone")
-        keys = {"M1": ["inv1"], "M2": ["inv2"], "M3": ["inv3"], "ALL": ["inv1", "inv2", "inv3"]}.get(milestone, [])
-    if not keys:
+def effective_progress(settings):
+    return settings.get("progress") or DEFAULT_PROGRESS
+
+
+def progress_items(settings):
+    return [step for stage in effective_progress(settings)["stages"] for step in stage["steps"]]
+
+
+def matching_progress_items(items, code, milestone=None):
+    return [
+        step for step in items
+        if step.get("completion_template") == code
+        and (not step.get("invoice_milestone") or milestone in (step["invoice_milestone"], "ALL"))
+    ]
+
+
+def update_progress(contact, code, meta, day, settings):
+    items = progress_items(settings)
+    matches = matching_progress_items(items, code, meta.get("milestone"))
+    if not matches:
         return
     profile = contact.inventory_profile or {}
-    steps = dict(profile.get("steps", {}))
-    for key in keys:
-        if not steps.get(key, {}).get("done"):
-            steps[key] = {**steps.get(key, {}), "done": True, "na": False, "date": day}
-    contact.inventory_profile = {**profile, "steps": steps, "version": profile.get("version", 0) + 1}
+    steps = dict(profile.get("steps", {})) if contact.inventory_profile is not None else {
+        step["id"]: {"done": True} for step in items if step.get("initially_complete")
+    }
+    changed = False
+    for item in matches:
+        key = item["id"]
+        value = steps.get(key, {})
+        if not value.get("done"):
+            steps[key] = {**value, "done": True, "na": False, "date": day}
+            changed = True
+    if changed:
+        contact.inventory_profile = {**profile, "steps": steps, "version": profile.get("version", 0) + 1}
 
 
 def make_pdf(html):
@@ -184,10 +205,11 @@ async def deliver_inventory_mail(mail_id):
             row.status = "Partially Sent" if rejected else "Sent"
             if rejected:
                 row.error = "SMTP rejected one or more recipient addresses."
-            if row.template_code == "E05" and delivered:
+            settings = workspace.inventory_settings or {}
+            if row.template_code and delivered and matching_progress_items(progress_items(settings), row.template_code):
                 current = await session.get(Contact, row.contact_id, populate_existing=True, with_for_update=True)
                 if current and not current.deleted_at and current.workspace_id == row.workspace_id:
-                    update_progress(current, row.template_code, {}, datetime.now(timezone.utc).date().isoformat())
+                    update_progress(current, row.template_code, {}, datetime.now(timezone.utc).date().isoformat(), settings)
             for doc in docs:
                 if doc.status == "Issued" and delivered:
                     doc.status = "Sent"
