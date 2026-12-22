@@ -423,12 +423,18 @@ aside .menu-dropdown-item-inactive {
   color: #d1d5db;
 }
 
+.app-sidebar .menu-item,
+.app-sidebar .menu-dropdown-item,
+.app-sidebar .sidebar-back-link {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
 .app-sidebar .menu-item {
   min-height: 36px;
   border-radius: 6px;
   padding: 6px 10px;
-  font-size: 14px;
-  font-weight: 500;
 }
 
 .app-sidebar .menu-dropdown-item {
@@ -436,8 +442,6 @@ aside .menu-dropdown-item-inactive {
   gap: 12px;
   border-radius: 6px;
   padding: 6px 8px;
-  font-size: 14px;
-  font-weight: 400;
 }
 
 .app-sidebar .sidebar-collapsed-link {
@@ -489,6 +493,10 @@ aside .menu-dropdown-item-inactive {
 .app-sidebar .sidebar-section-label {
   margin: 12px 0 4px;
   padding: 0 8px;
+}
+
+.app-sidebar .sidebar-section-label,
+.app-sidebar .sidebar-menu-heading {
   color: #98a2b3;
   font-size: 12px;
   font-weight: 400;
