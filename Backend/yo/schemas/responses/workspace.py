@@ -1,7 +1,9 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, model_validator
+from yo.schemas.responses.role import PermissionResponse
 
 
 class WorkspaceResponse(BaseModel):
@@ -40,3 +42,29 @@ class WorkspaceResponse(BaseModel):
 class WorkspaceImageResponse(BaseModel):
     workspace_id: UUID
     image: str | None = None
+
+
+class WorkspaceTeamMemberResponse(BaseModel):
+    user_id: UUID
+    name: str
+    email: str
+    photo: str | None
+    role_id: UUID | None
+    employment_status: str | None = None
+    is_active: bool
+
+
+class WorkspaceTeamPermissionResponse(PermissionResponse):
+    visibility: Literal["individual", "all", "other"] | None = None
+
+
+class WorkspaceTeamRoleResponse(BaseModel):
+    id: UUID
+    name: str
+    editable: bool = False
+    permissions: list[WorkspaceTeamPermissionResponse]
+
+
+class WorkspaceTeamResponse(BaseModel):
+    members: list[WorkspaceTeamMemberResponse]
+    roles: list[WorkspaceTeamRoleResponse]

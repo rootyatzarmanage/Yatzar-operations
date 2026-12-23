@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
@@ -18,12 +18,20 @@ class UserRepository:
             joinedload(User.role),
             selectinload(User.employee).selectinload(Employee.workspaces),
             selectinload(User.workspaces),
-        ).where(User.is_active.is_(True), User.deleted_at.is_(None))
+        ).outerjoin(Employee, (Employee.user_id == User.id) & Employee.deleted_at.is_(None)).where(
+            User.is_active.is_(True), User.deleted_at.is_(None),
+            or_(Employee.id.is_(None), Employee.employment_status.is_(None),
+                func.lower(func.trim(Employee.employment_status)) == "active"),
+        )
         return query
 
     async def get_active_for_auth(self, *, user_id: UUID | None = None, identifier: str | None = None):
-        query = select(User).options(joinedload(User.role)).where(
+        query = select(User).options(joinedload(User.role)).outerjoin(
+            Employee, (Employee.user_id == User.id) & Employee.deleted_at.is_(None),
+        ).where(
             User.is_active.is_(True), User.deleted_at.is_(None),
+            or_(Employee.id.is_(None), Employee.employment_status.is_(None),
+                func.lower(func.trim(Employee.employment_status)) == "active"),
         )
         if user_id is not None:
             query = query.where(User.id == user_id)

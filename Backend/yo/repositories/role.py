@@ -120,30 +120,56 @@ class RoleRepository:
             for key in ("tasks", "calls", "meetings")
         }
 
-    async def active_workspace_activity_members(self, workspace_id: UUID) -> list[dict]:
+    async def activity_visibility_modes_for_workspace(self, role_id: UUID, workspace_id: UUID) -> dict[str, str]:
         result = await self.session.execute(
-            select(User, Employee)
+            select(Menu.key, RoleActivityVisibility.visibility)
+            .join(RoleActivityVisibility, RoleActivityVisibility.menu_id == Menu.id)
+            .where(
+                RoleActivityVisibility.role_id == role_id,
+                RoleActivityVisibility.workspace_id == workspace_id,
+                Menu.key.in_(("tasks", "calls", "meetings")),
+                Menu.deleted_at.is_(None),
+                Menu.is_active.is_(True),
+            )
+        )
+        return {key: mode for key, mode in result.all()}
+
+    async def active_workspace_members(
+        self, workspace_id: UUID, *, for_activity: bool = False, include_inactive: bool = False,
+    ) -> list[tuple[User, Employee | None, Role | None]]:
+        result = await self.session.execute(
+            select(User, Employee, Role)
             .join(user_workspaces, user_workspaces.c.user_id == User.id)
             .outerjoin(Employee, Employee.user_id == User.id)
+            .outerjoin(Role, (Role.id == User.role_id) & Role.deleted_at.is_(None))
             .where(
                 user_workspaces.c.workspace_id == workspace_id,
-                User.is_active.is_(True),
+                *([] if include_inactive else [User.is_active.is_(True)]),
                 User.deleted_at.is_(None),
             )
             .order_by(User.first_name, User.last_name, User.username)
         )
         members = []
-        for user, employee in result.all():
-            if employee and (
+        for user, employee, role in result.all():
+            if for_activity and employee and (
                 employee.status != 1
                 or employee.deleted_at is not None
                 or (employee.employment_status and employee.employment_status.strip().lower() != "active")
             ):
                 continue
-            name = (employee.display_name or employee.employee_name) if employee else None
-            name = name or " ".join(part for part in (user.first_name, user.last_name) if part).strip() or user.username
-            members.append({"user_id": user.id, "name": name})
+            members.append((user, employee, role))
         return members
+
+    @staticmethod
+    def workspace_member_name(user: User, employee: Employee | None) -> str:
+        name = (employee.display_name or employee.employee_name) if employee else None
+        return name or " ".join(part for part in (user.first_name, user.last_name) if part).strip() or user.username
+
+    async def active_workspace_activity_members(self, workspace_id: UUID) -> list[dict]:
+        return [
+            {"user_id": user.id, "name": self.workspace_member_name(user, employee)}
+            for user, employee, _ in await self.active_workspace_members(workspace_id, for_activity=True)
+        ]
 
     async def save_activity_visibility(
         self,

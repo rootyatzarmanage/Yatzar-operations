@@ -10,6 +10,7 @@ export const menuIcons = {
   Workspace: WorkspaceIcon,
   "Activity Logs": Activity,
   Analytics: ChartNoAxesColumn,
+  "Workspace Team": UsersIcon,
   Contacts: UsersRound,
   Leads: UserRoundPlus,
   Customers: UserRoundCheck,

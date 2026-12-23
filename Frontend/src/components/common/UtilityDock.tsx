@@ -566,7 +566,7 @@ export default function UtilityDock() {
           className={`relative grid size-10 place-items-center rounded-lg transition ${activePanel === "announcements" ? "bg-[#00a6f4]/10 text-[#007db8] dark:bg-[#00a6f4]/15 dark:text-[#70ceff]" : "text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white"}`}
         >
           <Megaphone size={18} aria-hidden="true" />
-          {unreadAnnouncementCount > 0 && <span className="absolute -end-1 -top-1 grid min-h-4 min-w-4 place-items-center rounded-full bg-[#00a6f4] px-1 text-[10px] font-semibold leading-none text-white" aria-label={`${unreadAnnouncementCount} unread announcements`}>{unreadAnnouncementCount > 99 ? "99+" : unreadAnnouncementCount}</span>}
+          {unreadAnnouncementCount > 0 && <span className="absolute -end-1 -top-1 grid min-h-4 min-w-4 place-items-center rounded-full bg-error-700 px-1 text-[10px] font-semibold leading-none text-white" aria-label={`${unreadAnnouncementCount} unread announcements`}>{unreadAnnouncementCount > 99 ? "99+" : unreadAnnouncementCount}</span>}
         </button>
         <button
           type="button"

@@ -131,6 +131,8 @@ export default function AppPermission() {
   const currentMenuPage = Math.min(menuPage, menuTotalPages);
   const menuPageNumbers = getVisiblePageNumbers(currentMenuPage, menuTotalPages);
   const menuStartIndex = (currentMenuPage - 1) * menuItemsPerPage;
+  const permissionTotal = menuItems.reduce((total, { name }) =>
+    total + operations.length + Number(activityMenuFor(name) === "tasks"), 0);
   const visibleMenuItems = menuItems.slice(
     menuStartIndex,
     menuStartIndex + menuItemsPerPage,
@@ -711,9 +713,11 @@ export default function AppPermission() {
                 </thead>
                 <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
                   {visibleRoles.map((role) => {
-                    const enabled = Object.values(role.permissions)
-                      .flatMap((menu) => Object.values(menu))
-                      .filter(Boolean).length;
+                    const enabled = menuItems.reduce((total, { name }) => {
+                      const values = role.permissions[name];
+                      const actions = operations.filter(({ key }) => values?.[key]);
+                      return total + actions.length + Number(activityMenuFor(name) === "tasks" && Boolean(values?.can_reallocate));
+                    }, 0);
                     return (
                       <tr key={role.id} className="hover:bg-gray-50 dark:hover:bg-white/2">
                         <td className="px-5 py-4">
@@ -725,7 +729,7 @@ export default function AppPermission() {
                           </div>
                         </td>
                         <td className="px-5 py-4 text-sm text-gray-600 dark:text-gray-300">
-                          {enabled} of {menuItems.length * operations.length} permissions enabled
+                          {enabled} of {permissionTotal} permissions enabled
                         </td>
                         <td className="px-5 py-4">
                           <div className="flex justify-end gap-1">

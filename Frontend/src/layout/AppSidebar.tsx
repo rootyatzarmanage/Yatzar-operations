@@ -42,6 +42,7 @@ function permissionMenuForPath(path: string): string | null {
     "/others": "Teams",
     "/app-permission": "App Permission",
     "/workspace": "Workspace",
+    "/team": "Workspace Team",
     "/activity-logs": "Activity Logs",
     "/contacts": "Contacts",
     "/tags": "Tags",
@@ -78,7 +79,7 @@ function canViewPath(user: Parameters<typeof hasPermission>[0], path: string) {
   return menu ? hasPermission(user, menu) : true;
 }
 
-const { "App Permission": PermissionIcon, "Activity Logs": ActivityLogsIcon, "Email Marketing": EmailMarketingIcon, "Event Webinar": EventWebinarIcon } = menuIcons;
+const { "App Permission": PermissionIcon, "Activity Logs": ActivityLogsIcon, "Email Marketing": EmailMarketingIcon, "Event Webinar": EventWebinarIcon, "Workspace Team": WorkspaceTeamIcon } = menuIcons;
 
 const navItems: NavItem[] = [
   {
@@ -158,10 +159,17 @@ const employeePaymentsNavItems: NavItem[] = [
 
 const workspaceNavItems: NavItem[] = [
   {
+    icon: <GridIcon fontSize={24} />,
+    name: "Overview",
+    subItems: [
+      { name: "Analytics", path: "/analytics", icon: <menuIcons.Analytics size={18} /> },
+      { name: "Team", path: "/team", icon: <WorkspaceTeamIcon width={18} height={18} /> },
+    ],
+  },
+  {
     icon: <MessageSquare size={24} />,
     name: "Engagement",
     subItems: [
-      { name: "Analytics", path: "/analytics", icon: <menuIcons.Analytics size={18} /> },
       { name: "Contacts", path: "/contacts" },
       { name: "Leads", path: "/leads" },
       { name: "Customer", path: "/customers" },
@@ -233,6 +241,11 @@ const AppSidebar: React.FC = () => {
   const activeWorkspace = workspaceRouteId && currentWorkspace?.id === workspaceRouteId
     ? currentWorkspace
     : null;
+  useEffect(() => {
+    if (location.pathname === "/workspace" && location.state?.leaveWorkspace) {
+      leaveWorkspace();
+    }
+  }, [location, leaveWorkspace]);
   const sidebarContentVisible = Boolean(
     isExpanded || isMobileOpen,
   );
@@ -467,7 +480,7 @@ const AppSidebar: React.FC = () => {
                     <span
                       role="status"
                       aria-label={`${unreadNotificationCount} unread notifications`}
-                      className="absolute -end-3 -top-2 flex min-w-4 items-center justify-center rounded-full bg-error-500 px-1 text-[10px] leading-4 text-white"
+                      className="absolute -end-3 -top-2 flex min-w-4 items-center justify-center rounded-full bg-error-700 px-1 text-[10px] leading-4 text-white"
                     >
                       {unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}
                     </span>
@@ -635,10 +648,7 @@ const AppSidebar: React.FC = () => {
                 <div className="mb-4 flex flex-col gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      leaveWorkspace();
-                      navigate("/workspace");
-                    }}
+                    onClick={() => navigate("/workspace", { state: { leaveWorkspace: true } })}
                     title="Back to Workspace"
                     className={cn(
                       "sidebar-back-link flex items-center gap-2 rounded-lg px-3 py-2 text-[#00a6f4] hover:bg-[#e0f5ff] dark:text-[#00a6f4] dark:hover:bg-[#00a6f4]/10",

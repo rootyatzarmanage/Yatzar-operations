@@ -2,9 +2,14 @@ from typing import List
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile, status
+from pydantic import BaseModel, EmailStr
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 
 from yo.core.database import DatabaseSession
-from yo.models.user import user_workspaces
+from yo.core.exceptions import AppException
+from yo.models.employee import Employee, employee_workspaces
+from yo.models.user import User, user_workspaces
 from yo.core.auth.dependencies import CurrentUser
 from yo.core.auth.permissions import require_permission, require_workspace_admin
 from yo.core.schemas.responses import SuccessResponse
@@ -12,11 +17,19 @@ from yo.schemas.requests.workspace import (
     WorkspaceCreateRequest,
     WorkspaceUpdateRequest,
 )
-from yo.schemas.responses.workspace import WorkspaceImageResponse, WorkspaceResponse
+from yo.schemas.responses.workspace import WorkspaceImageResponse, WorkspaceResponse, WorkspaceTeamResponse
+from yo.services.role import RoleService
 from yo.services.workspace import WorkspaceService
 
 
 router = APIRouter(prefix="/workspaces", tags=["Workspaces"])
+
+class WorkspaceTeamAddRequest(BaseModel):
+    email: EmailStr
+
+class WorkspaceTeamPermissionsRequest(BaseModel):
+    role_id: UUID
+    changes: dict[str, dict[str, bool]]
 
 
 @router.post(
@@ -67,6 +80,68 @@ async def workspace_options(
         message="Workspace options retrieved successfully",
         data=[WorkspaceResponse.model_validate(item) for item in workspaces],
     )
+
+
+@router.get("/{workspace_id}/team", response_model=SuccessResponse[WorkspaceTeamResponse])
+async def get_workspace_team(
+    workspace_id: UUID, session: DatabaseSession, current_user: CurrentUser,
+) -> SuccessResponse[WorkspaceTeamResponse]:
+    team = await RoleService(session).workspace_team(workspace_id, current_user)
+    return SuccessResponse(message="Workspace team retrieved successfully", data=team)
+
+
+@router.post("/{workspace_id}/team", response_model=SuccessResponse[None])
+async def add_workspace_team_member(
+    workspace_id: UUID, request: WorkspaceTeamAddRequest, session: DatabaseSession, current_user: CurrentUser,
+) -> SuccessResponse[None]:
+    await RoleService(session).check_workspace_team_access(workspace_id, current_user, "create")
+    user_id = await session.scalar(select(User.id).where(
+        func.lower(User.email) == request.email.lower(),
+        User.is_active.is_(True),
+        User.deleted_at.is_(None),
+    ).with_for_update())
+    if user_id is None:
+        raise AppException("No active account has this sign-in email.", 404)
+    await session.execute(insert(user_workspaces).values(
+        user_id=user_id, workspace_id=workspace_id,
+    ).on_conflict_do_nothing())
+    employee_id = await session.scalar(select(Employee.id).where(
+        Employee.user_id == user_id, Employee.deleted_at.is_(None),
+    ))
+    if employee_id is not None:
+        await session.execute(insert(employee_workspaces).values(
+            employee_id=employee_id, workspace_id=workspace_id,
+        ).on_conflict_do_nothing())
+    return SuccessResponse(message="Workspace member added", data=None)
+
+
+@router.delete("/{workspace_id}/team/{user_id}", response_model=SuccessResponse[None])
+async def remove_workspace_team_member(
+    workspace_id: UUID, user_id: UUID, session: DatabaseSession, current_user: CurrentUser,
+) -> SuccessResponse[None]:
+    await RoleService(session).check_workspace_team_access(workspace_id, current_user, "delete")
+    if user_id == current_user.id:
+        raise AppException("You cannot remove your own workspace membership here.", 422)
+    await session.execute(select(User.id).where(User.id == user_id).with_for_update())
+    await session.execute(user_workspaces.delete().where(
+        user_workspaces.c.user_id == user_id, user_workspaces.c.workspace_id == workspace_id,
+    ))
+    await session.execute(employee_workspaces.delete().where(
+        employee_workspaces.c.workspace_id == workspace_id,
+        employee_workspaces.c.employee_id.in_(select(Employee.id).where(Employee.user_id == user_id)),
+    ))
+    return SuccessResponse(message="Workspace member removed", data=None)
+
+
+@router.patch("/{workspace_id}/team/{user_id}/permissions", response_model=SuccessResponse[None])
+async def update_workspace_team_member_permissions(
+    workspace_id: UUID, user_id: UUID, request: WorkspaceTeamPermissionsRequest,
+    session: DatabaseSession, current_user: CurrentUser,
+) -> SuccessResponse[None]:
+    await RoleService(session).update_workspace_member_permissions(
+        workspace_id, current_user, user_id, request.role_id, request.changes,
+    )
+    return SuccessResponse(message="Role permissions updated", data=None)
 
 
 @router.get(

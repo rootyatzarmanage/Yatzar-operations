@@ -1,19 +1,32 @@
 from typing import Sequence
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from yo.core.exceptions import AppException, ConflictException, NotFoundException
 from yo.models.permission import Role, RolePermission
+from yo.models.user import User, user_workspaces
 from yo.repositories.role import RoleRepository
 from yo.schemas.requests.role import ActivityVisibilityUpdateRequest, RoleCreateRequest
 from yo.schemas.responses.role import WorkspaceActivityVisibilityResponse
+from yo.schemas.responses.workspace import (
+    WorkspaceTeamMemberResponse,
+    WorkspaceTeamPermissionResponse,
+    WorkspaceTeamResponse,
+    WorkspaceTeamRoleResponse,
+)
 from yo.services.workspace import WorkspaceService
 from yo.core.cache import AsyncTTLCache
 from yo.core.config import settings
 
 
 permission_cache = AsyncTTLCache[UUID, dict](settings.PERMISSION_CACHE_TTL_SECONDS, max_size=2048)
+
+WORKSPACE_TEAM_MENU_KEYS = {
+    "analytics", "workspaceTeam", "contacts", "leads", "customers", "tasks", "meetings",
+    "calls", "inventory", "templates", "products", "campaigns", "emailMarketing", "eventWebinar", "tags",
+}
 
 
 async def clear_permission_cache() -> None:
@@ -192,17 +205,119 @@ class RoleService:
         role = user.role
         if not role or role.deleted_at is not None:
             return []
+        return list((await self._effective_permissions_by_menu(role)).values())
+
+    async def _effective_permissions_by_menu(self, role: Role) -> dict[str, dict]:
         permissions = await self._permission_map(role.id)
         superadmin = role.is_system and role.name == "Super Admin"
-        return [
-            {
+        return {
+            key: {
                 "menu": values["menu"],
                 **{
                     action: superadmin or bool(values[action])
                     for action in ("create", "view", "update", "delete")
                 },
                 "task_visibility": values.get("task_visibility", "individual"),
-                "can_reallocate": superadmin or bool(values.get("can_reallocate", False)),
+                "can_reallocate": key != "workspaceTeam" and (superadmin or bool(values.get("can_reallocate", False))),
             }
-            for values in permissions.values()
-        ]
+            for key, values in permissions.items()
+        }
+
+    async def workspace_team(self, workspace_id: UUID, viewer: User) -> WorkspaceTeamResponse:
+        await self.check_workspace_team_access(workspace_id, viewer, "view")
+        viewer_permissions = await self._effective_permissions_by_menu(viewer.role)
+        superadmin = viewer.role.is_system and viewer.role.name == "Super Admin"
+        can_inspect_roles = superadmin or (
+            viewer_permissions.get("workspaceTeam", {}).get("update", False)
+            and viewer_permissions.get("appPermission", {}).get("view", False)
+        )
+
+        members = []
+        roles = {}
+        workspace_members = await self.repository.active_workspace_members(workspace_id, include_inactive=True)
+        if not any(user.id == viewer.id for user, _, _ in workspace_members):
+            # The auth query does not load `viewer.employee`. Accessing that
+            # relationship here would trigger sync lazy loading in an async
+            # request and raise MissingGreenlet. Resolve the role explicitly
+            # and omit the optional employee relation for this fallback row.
+            viewer_role = await self.repository.get_by_id(viewer.role_id) if viewer.role_id else None
+            workspace_members.append((viewer, None, viewer_role))
+        for user, employee, role in workspace_members:
+            members.append(WorkspaceTeamMemberResponse(
+                user_id=user.id,
+                name=self.repository.workspace_member_name(user, employee),
+                email=user.email,
+                photo=user.profile_image or (employee.photo if employee else None),
+                role_id=role.id if role and (can_inspect_roles or user.id == viewer.id) else None,
+                employment_status=employee.employment_status if employee else None,
+                is_active=user.is_active,
+            ))
+            if role and role.id not in roles and (can_inspect_roles or user.id == viewer.id):
+                permissions = await self._effective_permissions_by_menu(role)
+                activity_modes = await self.repository.activity_visibility_modes_for_workspace(role.id, workspace_id)
+                roles[role.id] = WorkspaceTeamRoleResponse(
+                    id=role.id,
+                    name=role.name,
+                    editable=can_inspect_roles
+                    and (superadmin or viewer_permissions.get("appPermission", {}).get("update", False))
+                    and not (role.is_system and role.name == "Super Admin"),
+                    permissions=[
+                        WorkspaceTeamPermissionResponse(
+                            **values,
+                            visibility=activity_modes.get(key) if values["view"] else None,
+                        )
+                        for key, values in permissions.items()
+                        if key in WORKSPACE_TEAM_MENU_KEYS
+                    ],
+                )
+        members.sort(key=lambda member: (member.name.casefold(), member.email.casefold()))
+        return WorkspaceTeamResponse(members=members, roles=list(roles.values()))
+
+    async def check_workspace_team_access(self, workspace_id: UUID, viewer: User, action: str) -> None:
+        await self.check_permission(viewer, "workspaceTeam", "view")
+        if action != "view":
+            await self.check_permission(viewer, "workspaceTeam", action)
+        await WorkspaceService(self.session).ensure_access(viewer.id, workspace_id)
+
+    async def update_workspace_member_permissions(
+        self, workspace_id: UUID, viewer: User, user_id: UUID, role_id: UUID,
+        changes: dict[str, dict[str, bool]],
+    ) -> None:
+        await self.check_workspace_team_access(workspace_id, viewer, "update")
+        await self.check_permission(viewer, "appPermission", "view")
+        await self.check_permission(viewer, "appPermission", "update")
+        assigned_role = await self.session.scalar(
+            select(User.role_id).join(user_workspaces, user_workspaces.c.user_id == User.id).where(
+                User.id == user_id, User.is_active.is_(True), User.deleted_at.is_(None),
+                user_workspaces.c.workspace_id == workspace_id,
+            ).with_for_update(of=User)
+        )
+        if assigned_role != role_id:
+            raise ConflictException("The member or their role has changed. Refresh the team and try again.")
+        role = await self.session.scalar(select(Role).where(
+            Role.id == role_id, Role.deleted_at.is_(None),
+        ).with_for_update())
+        if role is None or (role.is_system and role.name == "Super Admin"):
+            raise AppException("This role cannot be edited here.", 403)
+
+        menus = {menu.name: menu for menu in await self.repository.menus() if menu.key in WORKSPACE_TEAM_MENU_KEYS}
+        actions = {"view", "create", "update", "delete"}
+        if any(name not in menus or not values.keys() <= actions for name, values in changes.items()):
+            raise AppException("Only workspace module permissions can be edited here.", 422)
+        existing = {item.menu_id: item for item in await self.repository.permissions_for_role(role_id)}
+        for name, values in changes.items():
+            menu_id = menus[name].id
+            permission = existing.get(menu_id)
+            if permission is None:
+                permission = RolePermission(role_id=role_id, menu_id=menu_id)
+                self.repository.add_permission(permission)
+            elif permission.deleted_at is not None:
+                for action in actions:
+                    setattr(permission, f"can_{action}", False)
+                permission.can_reallocate = False
+                permission.task_visibility = "individual"
+                permission.deleted_at = None
+            for action, enabled in values.items():
+                setattr(permission, f"can_{action}", enabled)
+        await self.session.flush()
+        await permission_cache.delete(role_id)

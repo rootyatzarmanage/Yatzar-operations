@@ -52,7 +52,7 @@ export default function NotificationDropdown() {
         aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
       >
         {unreadCount > 0 && (
-          <span aria-hidden="true" className="absolute inset-e-0 top-0.5 z-10 flex h-5 min-w-5 items-center justify-center rounded-full bg-orange-500 px-1 text-[10px] font-semibold leading-none text-white shadow-sm">
+          <span aria-hidden="true" className="absolute inset-e-0 top-0.5 z-10 flex h-5 min-w-5 items-center justify-center rounded-full bg-error-700 px-1 text-[10px] font-semibold leading-none text-white shadow-sm">
             {unreadCount > 99 ? "99+" : unreadCount}
           </span>
         )}

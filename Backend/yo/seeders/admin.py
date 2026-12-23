@@ -21,6 +21,7 @@ MENU_SEEDS = [
     ("Products", "products", "/inventory/products"),
     ("Activity Logs", "activityLogs", "/activity-logs"),
     ("Analytics", "analytics", "/analytics"),
+    ("Workspace Team", "workspaceTeam", "/team"),
     ("Contacts", "contacts", "/contacts"),
     ("Tags", "tags", "/tags"),
     ("Leads", "leads", "/leads"),

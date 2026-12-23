@@ -118,7 +118,8 @@ class EmployeeService:
         return User(
             id=uuid4(), username=payload.username, email=str(payload.login_email),
             password_hash=await run_in_threadpool(hash_password, payload.password), role=role,
-            is_active=payload.is_active, created_by=user_id, updated_by=user_id,
+            is_active=(payload.is_active and (payload.employment_status or "").strip().lower() == "active"),
+            created_by=user_id, updated_by=user_id,
         )
 
     async def _get_workspaces(
@@ -195,6 +196,11 @@ class EmployeeService:
             raise HTTPException(422, "is_active cannot be null.")
 
         user_values = {}
+        if employee.user is not None and ("employment_status" in values or "is_active" in account):
+            if "employment_status" not in values:
+                values["employment_status"] = "Active" if account["is_active"] else "Inactive"
+            employee_is_active = str(values["employment_status"] or "").strip().lower() == "active"
+            account["is_active"] = employee_is_active
         if account:
             if employee.user is None:
                 raise HTTPException(400, "Employee does not have a user account yet.")

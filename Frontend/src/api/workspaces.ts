@@ -1,4 +1,5 @@
 import { API_BASE, request } from "@/api/client";
+import type { ActivityVisibilityMode, RoleRecord } from "@/api/roles";
 
 export type WorkspaceStatus = "Enabled" | "Disabled";
 
@@ -69,6 +70,52 @@ export async function listWorkspaces(): Promise<Workspace[]> {
 
 export function getWorkspace(workspaceId: string): Promise<Workspace> {
   return request(`/workspaces/${encodeURIComponent(workspaceId)}`);
+}
+
+export type WorkspaceTeamMember = {
+  user_id: string;
+  name: string;
+  email: string;
+  photo: string | null;
+  role_id: string | null;
+  employment_status: string | null;
+  is_active: boolean;
+};
+
+export type WorkspaceTeamPermission = RoleRecord["permissions"][number] & {
+  visibility: ActivityVisibilityMode | null;
+};
+
+export type WorkspaceTeamRole = Pick<RoleRecord, "id" | "name"> & {
+  editable: boolean;
+  permissions: WorkspaceTeamPermission[];
+};
+
+export type WorkspaceTeamPermissionChanges = Record<string, Partial<Pick<WorkspaceTeamPermission, "view" | "create" | "update" | "delete">>>;
+
+export type WorkspaceTeam = {
+  members: WorkspaceTeamMember[];
+  roles: WorkspaceTeamRole[];
+};
+
+export function getWorkspaceTeam(workspaceId: string, signal: AbortSignal) {
+  return request<WorkspaceTeam>(`/workspaces/${encodeURIComponent(workspaceId)}/team`, { signal });
+}
+
+export function addWorkspaceTeamMember(workspaceId: string, email: string) {
+  return request<null>(`/workspaces/${encodeURIComponent(workspaceId)}/team`, {
+    method: "POST", body: JSON.stringify({ email }),
+  });
+}
+
+export function removeWorkspaceTeamMember(workspaceId: string, userId: string) {
+  return request<null>(`/workspaces/${encodeURIComponent(workspaceId)}/team/${encodeURIComponent(userId)}`, { method: "DELETE" });
+}
+
+export function updateWorkspaceTeamPermissions(workspaceId: string, userId: string, roleId: string, changes: WorkspaceTeamPermissionChanges) {
+  return request<null>(`/workspaces/${encodeURIComponent(workspaceId)}/team/${encodeURIComponent(userId)}/permissions`, {
+    method: "PATCH", body: JSON.stringify({ role_id: roleId, changes }),
+  });
 }
 
 export function createWorkspace(payload: WorkspaceCreatePayload): Promise<Workspace> {

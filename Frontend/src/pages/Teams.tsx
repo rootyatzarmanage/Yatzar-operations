@@ -530,6 +530,9 @@ function employeeToFormValues(employee: EmployeeRecord): TeamFormValues {
   values.smtp_port ||= "587";
   values.smtp_encryption ||= "TLS";
   values.smtp_status ||= "Disabled";
+  if (values.employment_status) {
+    values.is_active = values.employment_status.trim().toLowerCase() === "active" ? "true" : "false";
+  }
   Object.entries(DEFAULT_SALARY_VALUES).forEach(([key, defVal]) => {
     values[key] ||= defVal;
   });
@@ -961,6 +964,8 @@ export default function Teams() {
     setFormValues((current) => ({
       ...current,
       [name]: value,
+      ...(name === "employment_status" ? { is_active: value.trim().toLowerCase() === "active" ? "true" : "false" } : {}),
+      ...(name === "is_active" ? { employment_status: value === "true" ? "Active" : "Inactive" } : {}),
       ...(name === "country" ? { state: "", district: "" } : {}),
       ...(name === "state" ? { district: "" } : {}),
       ...(name === "permanent_country"

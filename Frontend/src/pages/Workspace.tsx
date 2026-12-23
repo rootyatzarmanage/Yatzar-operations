@@ -792,7 +792,7 @@ export default function Workspace() {
                         }`}
                       >
                         <Link
-                          to={`/workspace/${workspace.id}/contacts`}
+                          to={`/workspace/${workspace.id}`}
                           onClick={() => { setWorkspaceMenuId(null); enterWorkspace({ id: workspace.id, name: workspace.name }); }}
                           aria-label={`Open workspace ${workspace.name}`}
                           className="absolute inset-0 z-20 rounded-[14px]"

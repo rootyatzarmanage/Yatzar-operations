@@ -1,5 +1,7 @@
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { useEffect, useMemo, useState } from "react";
+import { TriangleAlert } from "lucide-react";
+import { useBlocker } from "react-router";
 import {
   createInventoryFolder, deleteInventoryFile, downloadInventoryFile, findTemplateVersion, getDocument, getInventory, getInventoryMail, getInventoryRecord, issueDocument, moveInventoryFile, renameInventoryFile, saveInventoryProfile, setInventoryFileFavourite, subscribeToInventoryUpdates, uploadInventoryFile,
   withProfileDefaults, type Company, type InventoryRecord, type IssuedDocument, type Mail, type Profile, type Template,
@@ -47,8 +49,23 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [leaveError, setLeaveError] = useState("");
   useAutoDismissMessage(message, setMessage);
   const dirty = profile !== savedProfile;
+  const guardProgress = tab === "Progress" && canUpdate && dirty;
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => guardProgress && (
+    currentLocation.pathname !== nextLocation.pathname ||
+    new URLSearchParams(currentLocation.search).get("recordTab") !== new URLSearchParams(nextLocation.search).get("recordTab")
+  ));
+  useEffect(() => {
+    if (!guardProgress) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [guardProgress]);
   const recordTemplates = config?.templates.filter((item) => !item.internal) ?? [];
   const availableTemplates = recordTemplates.filter((item) => item.kind === templateKind);
   const currentTemplate = availableTemplates.find((item) => item.code === code) ?? availableTemplates[0];
@@ -298,8 +315,8 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
   };
   const visibleIssuedPreview = issuedPreview?.id === selectedVersion?.id ? issuedPreview : undefined;
   return <div className="space-y-4 text-gray-800 dark:text-gray-200" aria-busy={busy}>
-    <InventoryMessage error={error} message={message} />
-    {canUpdate && (tab === "Pricing" || tab === "Progress") && <div className="flex flex-wrap items-center justify-end gap-3">
+    {tab !== "Progress" && <InventoryMessage error={error} message={message} />}
+    {canUpdate && tab === "Pricing" && <div className="flex flex-wrap items-center justify-end gap-3">
       <p className="min-h-5 text-sm text-gray-500">{dirty ? "You have unsaved record details." : "\u00a0"}</p>
       <button type="button" className={primaryClass} disabled={busy || !dirty}
         onClick={() => void perform(saveDetails, "Record details saved.")}>Save details</button>
@@ -308,7 +325,46 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
       defaults={entry.defaults} rate={rate} company={company} products={config.products} columns={config.columns}
       titles={config.order_option_titles} readOnly={!canUpdate || busy} pricingEnabled={pricingEnabled} />}
     {tab === "Progress" && <RecordProgress workflow={config.progress} profile={profile} setProfile={setProfile} readOnly={!canUpdate || busy}
-      openDocument={openTemplate} documentCodes={recordTemplates.map((item) => item.code)} batchTotal={calc(client, rate, company).batches} />}
+      openDocument={openTemplate} documentCodes={recordTemplates.map((item) => item.code)} batchTotal={calc(client, rate, company).batches}
+      save={canUpdate ? { dirty, busy, run: () => void perform(saveDetails, "Progress saved.") } : undefined} message={message} error={error} />}
+    {blocker.state === "blocked" && <InventoryDialog title="Unsaved progress" onClose={() => {
+      if (busy) return;
+      setLeaveError("");
+      blocker.reset();
+    }}>
+      <div className="space-y-4">
+        <div className="flex items-start gap-3">
+          <div className="shrink-0 rounded-lg bg-warning-50 p-2 text-warning-700 dark:bg-warning-500/10 dark:text-warning-300">
+            <TriangleAlert aria-hidden="true" size={20} />
+          </div>
+          <div>
+            <h2 className="font-semibold text-gray-900 dark:text-white">Unsaved progress</h2>
+            <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">Save your changes before leaving this page, or discard them to continue.</p>
+          </div>
+        </div>
+        <InventoryMessage error={leaveError} />
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className={buttonClass} disabled={busy} onClick={() => {
+            setLeaveError("");
+            blocker.reset();
+          }}>Keep editing</button>
+          <button type="button" className={`${buttonClass} text-error-700 dark:text-error-300`} disabled={busy} onClick={() => {
+            setLeaveError("");
+            setProfile(savedProfile);
+            blocker.proceed();
+          }}>Discard</button>
+          <button type="button" className={primaryClass} disabled={busy} onClick={() => void perform(async () => {
+            setLeaveError("");
+            try {
+              await saveDetails();
+              blocker.proceed();
+            } catch (reason) {
+              setLeaveError(errorText(reason));
+            }
+          })}>{busy ? "Saving…" : "Save"}</button>
+        </div>
+      </div>
+    </InventoryDialog>}
     {tab === "Documents" && <div className="grid items-start gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
       <aside className={`${inventoryCard} max-h-[75vh] overflow-y-auto`}>
         <TemplateTypeSelect value={templateKind} onChange={setTemplateKind} />
