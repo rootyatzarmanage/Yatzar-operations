@@ -45,7 +45,7 @@ export type FormSection = {
   fields: FieldDef[];
 };
 
-export type Column<T> = { header: string; render: (record: T) => ReactNode; get?: (record: T) => unknown };
+export type Column<T> = { header: string; fieldKey?: string; render: (record: T) => ReactNode; get?: (record: T) => unknown };
 
 export type RecordStore<T extends StoredRecord> = {
   list: () => T[] | Promise<T[]>;
@@ -243,10 +243,40 @@ export default function RecordPage<T extends StoredRecord>({
     document.addEventListener("pointerdown", closeOnOutsideClick);
     return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
   }, [panel]);
-  const columnOptions = useMemo(() => columns.map((column) => ({ id: column.header, label: column.header })), [columns]);
+  const listColumns = useMemo(() => {
+    const existingFields = new Set(columns.map((column) => column.fieldKey));
+    const defaults = columns.map((column) => ({
+      ...column, id: column.header, label: column.header, defaultVisible: true,
+    }));
+    const fields = sections.flatMap((section) => section.fields)
+      .filter((field) => !existingFields.has(field.key))
+      .map((field) => {
+        const label = field.key.startsWith("other") && !field.label.toLowerCase().startsWith("other")
+          ? `Other address · ${field.label}`
+          : field.key === "phoneCountryCode" ? "Phone country code" : field.label;
+        return {
+          id: `field:${field.key}`,
+          label,
+          header: label,
+          defaultVisible: false,
+          render: (record: T) => {
+            const value = record[field.key];
+            if (typeof value === "boolean") return value ? "Yes" : "No";
+            const option = field.options?.find((option) => typeof option !== "string" && option.value === value);
+            if (option && typeof option !== "string") return option.label;
+            return String(value ?? "") || "—";
+          },
+        };
+      });
+    return [...defaults, ...fields];
+  }, [columns, sections]);
   const columnStorageKey = `yatzar:visible-columns:${permissionMenu.toLowerCase()}:${currentWorkspace?.id ?? "all"}`;
-  const { visibleColumns, saveVisibleColumns } = usePersistentVisibleColumns(columnStorageKey, columnOptions);
-  const displayedColumns = columns.filter((column) => visibleColumns.includes(column.header));
+  const { layout, saveLayout } = usePersistentVisibleColumns(columnStorageKey, listColumns);
+  const columnsById = new Map(listColumns.map((column) => [column.id, column]));
+  const displayedColumns = layout.visible.flatMap((id) => {
+    const column = columnsById.get(id);
+    return column ? [column] : [];
+  });
   const chartFields = columns.map((column) => ({ label: column.header, get: column.get ?? ((record: T) => {
     const sort = sorts.find((item) => item.label === column.header);
     if (sort) return sort.get(record);
@@ -990,7 +1020,7 @@ export default function RecordPage<T extends StoredRecord>({
               {showExport && (
                 <button type="button" onClick={exportCsv} className={toolBtn}>Export CSV</button>
               )}
-              <ManageColumns columns={columnOptions} visibleColumns={visibleColumns} onSave={saveVisibleColumns} />
+              <ManageColumns columns={listColumns} layout={layout} onSave={saveLayout} />
               {panel === "filter" && (
                 <div ref={filterPanelRef} role="dialog" aria-label="Record filters" className="absolute end-0 top-12 z-[1000] w-64 space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark">
                   {filters.map((f, i) => {
@@ -1069,10 +1099,10 @@ export default function RecordPage<T extends StoredRecord>({
                   </th>}
                   {displayedColumns.map((column) => {
                     const sortIndex = sorts.findIndex((sort) => sort.label === column.header);
-                    if (sortIndex < 0) return <th key={column.header} className={headerClass}>{column.header}</th>;
+                    if (sortIndex < 0) return <th key={column.id} className={headerClass}>{column.header}</th>;
                     return (
                       <SortableTableHeader
-                        key={column.header}
+                        key={column.id}
                         className={headerClass}
                         direction={sortState?.i === sortIndex ? sortState.dir : undefined}
                         onSort={() => toggleSort(sortIndex)}
@@ -1103,7 +1133,7 @@ export default function RecordPage<T extends StoredRecord>({
                       />
                     </td>}
                     {displayedColumns.map((column) => (
-                      <td key={column.header} className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
+                      <td key={column.id} className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
                         {column.render(record)}
                       </td>
                     ))}

@@ -1,6 +1,5 @@
-import { ArrowUpRight, Check, ChevronRight, Eye, Minus, Search, ShieldCheck, UsersRound } from "lucide-react";
+import { Check, ChevronRight, Eye, Minus, Pencil, Plus, Search, UserMinus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
 import { getStorageFileUrl } from "@/api/storage";
 import {
   addWorkspaceTeamMember, getWorkspaceTeam, removeWorkspaceTeamMember, updateWorkspaceTeamPermissions,
@@ -11,12 +10,12 @@ import PageMeta from "@/components/common/PageMeta";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 
-const panelClass = "min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-theme-xs dark:border-gray-800 dark:bg-gray-900";
-const headerClass = "border-b border-gray-200 px-4 py-4 sm:px-5 dark:border-gray-800";
+const panelClass = "min-w-0 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark";
+const headerClass = "border-b border-gray-200 px-4 py-4 sm:p-5 dark:border-gray-800";
 const inputClass = "h-9 w-full rounded-lg border border-gray-200 bg-white ps-9 pe-3 text-sm text-gray-800 outline-none placeholder:text-gray-500 focus:border-brand-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-400";
 
 const buttonClass = "rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:hover:bg-white/5";
-const primaryClass = "rounded-lg bg-brand-500 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50";
+const primaryClass = "inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50";
 
 const actions = [
   { key: "view", label: "View" },
@@ -123,32 +122,19 @@ function TeamDirectory({ workspaceId }: { workspaceId: string }) {
   const canInspectMember = member && (canInspectTeam || member.user_id === user?.id);
   const editing = changes !== null && Boolean(role?.editable);
 
-  return <div className="space-y-4">
-    <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-sky-100 bg-gradient-to-r from-sky-50 via-white to-white px-4 py-4 shadow-theme-xs sm:px-5 dark:border-sky-500/20 dark:from-sky-500/10 dark:via-gray-900 dark:to-gray-900">
-      <div>
-        <p className="text-sm font-semibold text-gray-900 dark:text-white">Workspace directory</p>
-        <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">Members and their access for this workspace</p>
-      </div>
-      <div className="flex items-center gap-2 text-xs">
-        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-medium text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">{data.members.length - inactiveCount} active</span>
-        {inactiveCount > 0 && <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 font-medium text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">{inactiveCount} inactive</span>}
-      </div>
-    </section>
-    <div className={`grid items-start gap-4 xl:gap-5 ${canInspectMember ? "xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]" : ""}`}>
+  return <div className={`grid items-start gap-4 xl:gap-5 ${canInspectMember ? "xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]" : ""}`}>
     {actionError && <p role="alert" className="rounded-lg bg-error-50 px-4 py-3 text-sm text-error-700 xl:col-span-full dark:bg-error-500/10 dark:text-error-300">{actionError}</p>}
     <section aria-labelledby="workspace-members-title" className={panelClass}>
       <header className={`${headerClass} space-y-3`}>
-        <div className="flex items-center justify-between gap-2">
-          <h3 id="workspace-members-title" className="flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-white">
-            <UsersRound size={17} aria-hidden="true" className="text-sky-700 dark:text-sky-300" /> Workspace members
-          </h3>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs tabular-nums text-gray-600 dark:text-gray-400">
-              {query ? `${members.length} of ${data.members.length}` : data.members.length} {data.members.length === 1 ? "member" : "members"}
-            </span>
-            {canAdd && <button type="button" className={primaryClass} disabled={saving || editing || adding}
-              onClick={() => { setAdding(true); setActionError(""); }}>Add member</button>}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 id="workspace-members-title" className="text-base font-medium text-[#1d2939] dark:text-white/90">Workspace members</h3>
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {data.members.length - inactiveCount} active · {inactiveCount} inactive
+            </p>
           </div>
+          {canAdd && <button type="button" className={primaryClass} disabled={saving || editing || adding}
+            onClick={() => { setAdding(true); setActionError(""); }}><Plus size={16} aria-hidden="true" /> Add member</button>}
         </div>
         {data.members.length > 0 && <TeamSearch label="Search members" value={memberSearch} disabled={editing} onChange={setMemberSearch} />}
         {adding && <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
@@ -168,7 +154,7 @@ function TeamDirectory({ workspaceId }: { workspaceId: string }) {
       </header>
 
       {members.length ? <div className="max-h-[min(34rem,65dvh)] overflow-auto">
-        <table className="w-full text-start text-sm">
+        <table className="w-full min-w-[26rem] text-start text-sm">
           <thead className="sticky top-0 z-10 bg-gray-50 text-start text-xs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">
             <tr>
               <th scope="col" className="px-4 py-2.5 text-start font-medium sm:px-5">Member</th>
@@ -230,9 +216,9 @@ function TeamDirectory({ workspaceId }: { workspaceId: string }) {
                       </button>
                       <button type="button" className={buttonClass} disabled={saving} onClick={() => setRemovingId("")}>Cancel</button>
                     </div>
-                    : <button type="button" className={`${buttonClass} text-error-700`} disabled={saving || editing}
-                      aria-label={`Remove ${item.name} from workspace`} onClick={() => { setRemovingId(item.user_id); setActionError(""); }}>
-                      Remove
+                    : <button type="button" className="inline-flex size-8 items-center justify-center rounded-lg text-error-600 hover:bg-error-50 disabled:opacity-50 dark:text-error-400 dark:hover:bg-error-500/10" disabled={saving || editing}
+                      title="Remove member" aria-label={`Remove ${item.name} from workspace`} onClick={() => { setRemovingId(item.user_id); setActionError(""); }}>
+                      <UserMinus size={16} aria-hidden="true" />
                     </button>)}
                 </td>}
               </tr>;
@@ -247,22 +233,14 @@ function TeamDirectory({ workspaceId }: { workspaceId: string }) {
     {canInspectMember && <section ref={permissionPanel} tabIndex={-1} aria-labelledby="workspace-permissions-title" className={`${panelClass} scroll-mt-24`}>
       <header className={`${headerClass} space-y-3`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
-              <ShieldCheck size={18} aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <h3 id="workspace-permissions-title" className="text-sm font-semibold text-gray-900 dark:text-white">Role permissions</h3>
-              <p className="text-xs wrap-anywhere text-gray-600 dark:text-gray-400">{member.name} · {role?.name ?? "No role"}</p>
-            </div>
+          <div className="min-w-0">
+            <h3 id="workspace-permissions-title" className="text-base font-medium text-[#1d2939] dark:text-white/90">Role permissions</h3>
+            <p className="mt-1 text-xs wrap-anywhere text-gray-500 dark:text-gray-400">{member.name} · {role?.name ?? "No role"}</p>
           </div>
-          {role?.editable && !editing && <button type="button" className={primaryClass} disabled={saving}
-            onClick={() => { setChanges({}); setAdding(false); setRemovingId(""); setActionError(""); }}>Edit permissions</button>}
-          {role && !editing && hasPermission(user, "App Permission") && <Link
-            to={{ pathname: "/app-permission", search: new URLSearchParams({ role_id: role.id, role_action: "view" }).toString() }}
-            className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/5">
-            App Permission <ArrowUpRight size={13} aria-hidden="true" />
-          </Link>}
+          {role?.editable && !editing && <button type="button" className={`${primaryClass} ms-auto`} disabled={saving}
+            onClick={() => { setChanges({}); setAdding(false); setRemovingId(""); setActionError(""); }}>
+            <Pencil size={15} aria-hidden="true" /> Edit permissions
+          </button>}
         </div>
         {editing && role && changes && <div className="space-y-2">
           <p className="text-xs text-gray-600 dark:text-gray-400">Changes apply to everyone assigned the {role.name} role across workspaces.</p>
@@ -328,7 +306,6 @@ function TeamDirectory({ workspaceId }: { workspaceId: string }) {
         {!role ? "This member has no assigned role." : moduleSearch.trim() ? "No modules match your search." : "This role has no workspace permissions."}
       </p>}
     </section>}
-    </div>
   </div>;
 }
 

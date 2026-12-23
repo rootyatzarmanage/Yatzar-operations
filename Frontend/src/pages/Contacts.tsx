@@ -57,6 +57,7 @@ import {
   useState,
   type ChangeEvent,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
@@ -227,6 +228,18 @@ const contactColumnOptions = [
   { id: "phone", label: "Phone" },
   { id: "workspaces", label: "Workspaces" },
   { id: "leadSource", label: "Lead Source" },
+  ...contactBulkImportFields
+    .filter(({ key }) => !["company", "tagName", "email", "phone", "leadSource", "department"].includes(key))
+    .map(({ key, label }) => ({
+      id: key,
+      label: key === "contactOwner" ? "Contact owner" : key === "phoneCountryCode" ? "Phone country code" : label,
+      defaultVisible: false,
+    })),
+  ...[
+    { id: "photoUrl", label: "Contact photo" },
+    { id: "latitude", label: "Latitude" },
+    { id: "longitude", label: "Longitude" },
+  ].map((column) => ({ ...column, defaultVisible: false })),
 ];
 const defaultLeadSources = [
   "Website",
@@ -301,8 +314,8 @@ export default function Contacts({ embed }: EmbedProps = {}) {
   const canSelectRows = canDelete || canUpdate || canSendInventoryMail;
   const [contactsLoading, setContactsLoading] = useState(true);
   const contactColumnsStorageKey = `yatzar:visible-columns:contacts:${currentWorkspace?.id ?? "all"}`;
-  const { visibleColumns, saveVisibleColumns } = usePersistentVisibleColumns(contactColumnsStorageKey, contactColumnOptions);
-  const isColumnVisible = (id: string) => visibleColumns.includes(id);
+  const { layout, saveLayout } = usePersistentVisibleColumns(contactColumnsStorageKey, contactColumnOptions);
+  const columnOptionsById = new Map(contactColumnOptions.map((column) => [column.id, column]));
   const [contacts, setContacts] = useState<LocalContact[]>([]);
   const [contactImportSummary, setContactImportSummary] = useState<SpreadsheetImportSummary | null>(null);
   const [leadSources, setLeadSources] = useState<string[]>(defaultLeadSources);
@@ -1479,7 +1492,7 @@ const handleBulkTag = async () => {
                 setPage(1);
               }}
             />
-            <ManageColumns columns={contactColumnOptions} visibleColumns={visibleColumns} onSave={saveVisibleColumns} />
+            <ManageColumns columns={contactColumnOptions} layout={layout} onSave={saveLayout} />
           </div>
         </div>
         
@@ -1544,13 +1557,19 @@ const handleBulkTag = async () => {
                       aria-label="Select all contacts on this page"
                     />
                   </th>}
-                  {isColumnVisible("contactName") && <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "name" ? sortState.direction : undefined} onSort={() => toggleContactSort("name")}>Contact Name</SortableTableHeader>}
-                  {isColumnVisible("company") && <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "company" ? sortState.direction : undefined} onSort={() => toggleContactSort("company")}>Company</SortableTableHeader>}
-                  {isColumnVisible("tags") && <th className={tableHeaderClass}>Tags</th>}
-                  {isColumnVisible("email") && <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "email" ? sortState.direction : undefined} onSort={() => toggleContactSort("email")}>Email</SortableTableHeader>}
-                  {isColumnVisible("phone") && <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "phone" ? sortState.direction : undefined} onSort={() => toggleContactSort("phone")}>Phone</SortableTableHeader>}
-                  {isColumnVisible("workspaces") && <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "workspace" ? sortState.direction : undefined} onSort={() => toggleContactSort("workspace")}>Workspaces</SortableTableHeader>}
-                  {isColumnVisible("leadSource") && <SortableTableHeader className={tableHeaderClass} direction={sortState?.key === "leadSource" ? sortState.direction : undefined} onSort={() => toggleContactSort("leadSource")}>Lead Source</SortableTableHeader>}
+                  {layout.visible.map((id) => {
+                    const label = columnOptionsById.get(id)?.label;
+                    const sortKeys: Partial<Record<string, ContactSortKey>> = {
+                      contactName: "name", company: "company", email: "email", phone: "phone",
+                      workspaces: "workspace", leadSource: "leadSource",
+                    };
+                    const sortKey = sortKeys[id];
+                    return sortKey
+                      ? <SortableTableHeader key={id} className={tableHeaderClass}
+                          direction={sortState?.key === sortKey ? sortState.direction : undefined}
+                          onSort={() => toggleContactSort(sortKey)}>{label}</SortableTableHeader>
+                      : <th key={id} className={tableHeaderClass}>{label}</th>;
+                  })}
                   <th className="px-3 py-3 text-center text-xs font-medium tracking-wide whitespace-nowrap text-gray-500 uppercase sm:px-5 dark:text-gray-400">
                     Actions
                   </th>
@@ -1569,33 +1588,47 @@ const handleBulkTag = async () => {
                         aria-label={`Select ${contactName(contact)}`}
                       />
                     </td>}
-                    {isColumnVisible("contactName") && <td className="px-3 py-4 text-sm font-medium text-gray-800 sm:px-5 dark:text-white/90">
-                      <div className="flex flex-col items-start gap-1">
-                        <span>{contactName(contact)}</span>
-                      </div>
-                    </td>}
-                    {isColumnVisible("company") && <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{contact.company || "—"}</td>}
-                    {isColumnVisible("tags") && <td className="px-3 py-4 sm:px-5">
-                      <div className="flex max-w-64 flex-wrap gap-1.5">
-                        {contactTagIds(contact).map((id) => {
-                          const tag = tags.find((item) => item.id === id);
-                          return tag ? <TagBadge key={tag.id} name={tag.name} color={tag.color} size="sm" /> : null;
-                        })}
-                        {!contactTagIds(contact).some((id) => tags.some((tag) => tag.id === id)) && <span className="text-sm text-gray-400">—</span>}
-                      </div>
-                    </td>}
-                    {isColumnVisible("email") && <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
-                      {contact.email || "—"}
-                    </td>}
-                    {isColumnVisible("phone") && <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
-                      {[contact.phoneCountryCode, contact.phone].filter(Boolean).join(" ")}
-                    </td>}
-                    {isColumnVisible("workspaces") && <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
-                      {workspaceIds.length
-                        ? workspaceIds.map((id) => workspaceNames.get(id) ?? id).join(", ")
-                        : "—"}
-                    </td>}
-                    {isColumnVisible("leadSource") && <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">{contact.leadSource || "—"}</td>}
+                    {layout.visible.map((id) => {
+                      let value: ReactNode;
+                      switch (id) {
+                        case "contactName":
+                          value = <span className="font-medium text-gray-800 dark:text-white/90">{contactName(contact)}</span>;
+                          break;
+                        case "tags": {
+                          const assigned = contactTagIds(contact).flatMap((tagId) => {
+                            const tag = tags.find((item) => item.id === tagId);
+                            return tag ? [tag] : [];
+                          });
+                          value = assigned.length ? (
+                            <div className="flex max-w-64 flex-wrap gap-1.5">
+                              {assigned.map((tag) => <TagBadge key={tag.id} name={tag.name} color={tag.color} size="sm" />)}
+                            </div>
+                          ) : null;
+                          break;
+                        }
+                        case "phone":
+                          value = [contact.phoneCountryCode, contact.phone].filter(Boolean).join(" ");
+                          break;
+                        case "workspaces":
+                          value = workspaceIds.map((workspaceId) => workspaceNames.get(workspaceId) ?? workspaceId).join(", ");
+                          break;
+                        case "contactOwner":
+                          value = contact.contactOwner ? contactOwnerName(contact.contactOwner) : null;
+                          break;
+                        case "photoUrl":
+                          value = contact.photoUrl ? (
+                            <img src={contact.photoUrl} alt="" className="size-8 rounded-full object-cover" loading="lazy" />
+                          ) : null;
+                          break;
+                        default: {
+                          const fieldValue = contact[id as keyof LocalContact];
+                          value = typeof fieldValue === "boolean" ? (fieldValue ? "Yes" : "No") : String(fieldValue ?? "");
+                        }
+                      }
+                      return <td key={id} className="max-w-64 break-words px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
+                        {value || "—"}
+                      </td>;
+                    })}
                     <td className="px-3 py-4 sm:px-5">
                       <div className="flex items-center justify-center gap-1 text-sm font-medium sm:gap-3">
                         {canUpdate && <button

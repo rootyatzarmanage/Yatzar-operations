@@ -1,75 +1,67 @@
-import { Check, SlidersHorizontal, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, Check, SlidersHorizontal, X } from "lucide-react";
+import { useEffect, useState } from "react";
 
-type ColumnOption = { id: string; label: string };
+type ColumnOption = { id: string; label: string; defaultVisible?: boolean };
+type ColumnLayout = { order: string[]; visible: string[] };
 
-function readVisibleColumns(storageKey: string, columns: ColumnOption[]): string[] {
-  const allIds = columns.map((column) => column.id);
+function readLayout(storageKey: string): Partial<ColumnLayout> {
   try {
-    const stored = window.localStorage.getItem(storageKey);
-    if (stored) {
-      const parsed: unknown = JSON.parse(stored);
-      if (Array.isArray(parsed)) {
-        const selected = parsed.filter((id): id is string => typeof id === "string" && allIds.includes(id));
-        return [...new Set([...selected, ...allIds.filter((id) => !parsed.includes(id))])];
-      }
-    }
+    const stored = JSON.parse(window.localStorage.getItem(storageKey) ?? "null");
+    // Older preferences stored only the visible IDs.
+    if (Array.isArray(stored)) return { visible: stored };
+    if (stored && Array.isArray(stored.order) && Array.isArray(stored.visible)) return stored;
   } catch {
-    // Use the default columns when storage is unavailable or malformed.
+    // Use the defaults when storage is unavailable or malformed.
   }
-  return allIds;
+  return {};
 }
 
 export function usePersistentVisibleColumns(storageKey: string, columns: ColumnOption[]) {
-  const columnIds = columns.map((column) => column.id);
-  const columnIdsKey = columnIds.join("\u0000");
-  const [savedState, setSavedState] = useState(() => ({
-    storageKey,
-    ids: readVisibleColumns(storageKey, columns),
-  }));
+  const [saved, setSaved] = useState(() => ({ storageKey, ...readLayout(storageKey) }));
+  const preferences = saved.storageKey === storageKey ? saved : readLayout(storageKey);
+  const ids = columns.map(({ id }) => id);
+  const defaults = columns.filter(({ defaultVisible }) => defaultVisible !== false).map(({ id }) => id);
+  const order = [...new Set([...(preferences.order ?? []), ...ids])].filter((id) => ids.includes(id));
+  const layout = { order, visible: order.filter((id) => (preferences.visible ?? defaults).includes(id)) };
 
-  useEffect(() => {
-    setSavedState({ storageKey, ids: readVisibleColumns(storageKey, columns) });
-  }, [storageKey, columnIdsKey]);
-
-  const visibleColumns = savedState.storageKey === storageKey
-    ? savedState.ids
-    : readVisibleColumns(storageKey, columns);
-
-  const saveVisibleColumns = (ids: string[]) => {
-    const validIds = ids.filter((id) => columnIds.includes(id));
+  const saveLayout = (next: ColumnLayout) => {
     try {
-      window.localStorage.setItem(storageKey, JSON.stringify(validIds));
+      window.localStorage.setItem(storageKey, JSON.stringify(next));
     } catch {
-      // Keep the selection for this page session even if storage is unavailable.
+      // Keep the selection for this page session.
     }
-    setSavedState({ storageKey, ids: validIds });
+    setSaved({ storageKey, ...next });
   };
 
-  return { visibleColumns, saveVisibleColumns };
+  return { layout, saveLayout };
 }
 
 type ManageColumnsProps = {
   columns: ColumnOption[];
-  visibleColumns: string[];
-  onSave: (ids: string[]) => void;
+  layout: ColumnLayout;
+  onSave: (layout: ColumnLayout) => void;
 };
 
-export default function ManageColumns({ columns, visibleColumns, onSave }: ManageColumnsProps) {
+export default function ManageColumns({ columns, layout, onSave }: ManageColumnsProps) {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<string[]>(visibleColumns);
+  const [draft, setDraft] = useState(layout);
   const [search, setSearch] = useState("");
-  const filteredColumns = useMemo(
-    () => columns.filter((column) => column.label.toLowerCase().includes(search.trim().toLowerCase())),
-    [columns, search],
-  );
+  const byId = new Map(columns.map((column) => [column.id, column]));
+  const filteredColumns = draft.order
+    .map((id) => byId.get(id))
+    .filter((column): column is ColumnOption => Boolean(column))
+    .filter((column) => column.label.toLowerCase().includes(search.trim().toLowerCase()));
 
-  useEffect(() => {
-    if (open) {
-      setDraft(visibleColumns);
-      setSearch("");
-    }
-  }, [open, visibleColumns]);
+  const move = (id: string, targetId: string) => {
+    setDraft((current) => {
+      const order = [...current.order];
+      const from = order.indexOf(id);
+      const to = order.indexOf(targetId);
+      if (from === -1 || to === -1) return current;
+      [order[from], order[to]] = [order[to], order[from]];
+      return { ...current, order };
+    });
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -84,7 +76,7 @@ export default function ManageColumns({ columns, visibleColumns, onSave }: Manag
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => { setDraft(layout); setSearch(""); setOpen(true); }}
         aria-label="Manage columns"
         title="Manage columns"
         className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-600 shadow-theme-xs transition hover:bg-gray-50 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-gray-800 dark:bg-gray-dark dark:text-gray-300 dark:hover:bg-white/5"
@@ -120,18 +112,35 @@ export default function ManageColumns({ columns, visibleColumns, onSave }: Manag
               />
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-6 py-2">
-              {filteredColumns.map((column) => {
-                const checked = draft.includes(column.id);
+              {filteredColumns.map((column, index) => {
+                const checked = draft.visible.includes(column.id);
                 return (
-                  <label key={column.id} className="flex cursor-pointer items-center gap-2 border-b border-gray-100 py-2.5 text-sm text-gray-700 last:border-0 hover:text-gray-950 dark:border-gray-800 dark:text-gray-300 dark:hover:text-white">
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => setDraft((current) => checked ? current.filter((id) => id !== column.id) : [...current, column.id])}
-                      className="size-4 rounded accent-brand-500"
-                    />
-                    {column.label}
-                  </label>
+                  <div key={column.id} className="flex items-center justify-between gap-2 border-b border-gray-100 py-2 text-sm text-gray-700 last:border-0 dark:border-gray-800 dark:text-gray-300">
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => setDraft((current) => ({
+                          ...current,
+                          visible: checked ? current.visible.filter((id) => id !== column.id) : [...current.visible, column.id],
+                        }))}
+                        className="size-4 shrink-0 rounded accent-brand-500"
+                      />
+                      {column.label}
+                    </label>
+                    <div className="flex shrink-0 gap-1">
+                      {([-1, 1] as const).map((direction) => {
+                        const target = filteredColumns[index + direction];
+                        const Icon = direction === -1 ? ArrowUp : ArrowDown;
+                        const label = `Move ${column.label} ${direction === -1 ? "up" : "down"}`;
+                        return <button key={direction} type="button" aria-label={label} title={label}
+                          disabled={!target} onClick={() => target && move(column.id, target.id)}
+                          className="rounded p-1.5 hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-white/10">
+                          <Icon size={14} aria-hidden="true" />
+                        </button>;
+                      })}
+                    </div>
+                  </div>
                 );
               })}
               {filteredColumns.length === 0 && <p className="py-6 text-center text-sm text-gray-500">No columns match “{search}”.</p>}

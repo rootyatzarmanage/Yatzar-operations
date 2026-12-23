@@ -41,16 +41,16 @@ const leadColumns = (tags: Tag[]): Column<LeadRecord>[] => [
       <span>{leadName(r)}</span>
     </span>;
   } },
-  { header: "Tags", get: (r) => leadTagIds(r).map((id) => tags.find((tag) => tag.id === id)?.name).filter(Boolean).join(", "), render: (r) => {
+  { header: "Tags", fieldKey: "tagIds", get: (r) => leadTagIds(r).map((id) => tags.find((tag) => tag.id === id)?.name).filter(Boolean).join(", "), render: (r) => {
     const assigned = leadTagIds(r).map((id) => tags.find((tag) => tag.id === id)).filter((tag): tag is Tag => Boolean(tag));
     return assigned.length ? <span className="flex max-w-64 flex-wrap gap-1.5">{assigned.map((tag) => <TagBadge key={tag.id} name={tag.name} color={tag.color} size="sm" />)}</span> : "—";
   } },
-  { header: "Company", render: (r) => text(r.company) || "—" },
-  { header: "Email", render: (r) => text(r.email) || "—" },
-  { header: "Phone", render: (r) => [text(r.phoneCountryCode), text(r.phone)].filter(Boolean).join(" ") || "—" },
-  { header: "Lead Source", render: (r) => text(r.leadSource) || "—" },
-  { header: "Lead Status", render: (r) => text(r.leadStatus) || "—" },
-  { header: "Lead Owner", render: (r) => text(r.ownerName) || (r.leadOwner ? "Former user" : "—") },
+  { header: "Company", fieldKey: "company", render: (r) => text(r.company) || "—" },
+  { header: "Email", fieldKey: "email", render: (r) => text(r.email) || "—" },
+  { header: "Phone", fieldKey: "phone", render: (r) => [text(r.phoneCountryCode), text(r.phone)].filter(Boolean).join(" ") || "—" },
+  { header: "Lead Source", fieldKey: "leadSource", render: (r) => text(r.leadSource) || "—" },
+  { header: "Lead Status", fieldKey: "leadStatus", render: (r) => text(r.leadStatus) || "—" },
+  { header: "Lead Owner", fieldKey: "leadOwner", render: (r) => text(r.ownerName) || (r.leadOwner ? "Former user" : "—") },
 ];
 
 const bulkImportFields = [

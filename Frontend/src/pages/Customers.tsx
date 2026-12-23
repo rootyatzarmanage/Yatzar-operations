@@ -42,15 +42,15 @@ const customerColumns = (tags: Tag[]): Column<CustomerRecord>[] => [
       <span>{customerName(r)}</span>
     </span>;
   } },
-  { header: "Company", get: (r) => r.company, render: (r) => text(r.company) || "—" },
-  { header: "Tags", get: (r) => customerTagIds(r).map((id) => tags.find((tag) => tag.id === id)?.name).filter(Boolean).join(", "), render: (r) => {
+  { header: "Company", fieldKey: "company", get: (r) => r.company, render: (r) => text(r.company) || "—" },
+  { header: "Tags", fieldKey: "tagIds", get: (r) => customerTagIds(r).map((id) => tags.find((tag) => tag.id === id)?.name).filter(Boolean).join(", "), render: (r) => {
     const assigned = customerTagIds(r).map((id) => tags.find((tag) => tag.id === id)).filter((tag): tag is Tag => Boolean(tag));
     return assigned.length ? <span className="flex max-w-64 flex-wrap gap-1.5">{assigned.map((tag) => <TagBadge key={tag.id} name={tag.name} color={tag.color} size="sm" />)}</span> : "—";
   } },
-  { header: "Email", render: (r) => text(r.email) || "—" },
-  { header: "Phone", render: (r) => [text(r.phoneCountryCode), text(r.phone)].filter(Boolean).join(" ") || "—" },
-  { header: "Department", render: (r) => text(r.department) || "—" },
-  { header: "Purchased Products", render: (r) => {
+  { header: "Email", fieldKey: "email", render: (r) => text(r.email) || "—" },
+  { header: "Phone", fieldKey: "phone", render: (r) => [text(r.phoneCountryCode), text(r.phone)].filter(Boolean).join(" ") || "—" },
+  { header: "Department", fieldKey: "department", render: (r) => text(r.department) || "—" },
+  { header: "Purchased Products", fieldKey: "purchasedProducts", render: (r) => {
     const products = purchasedProducts(r.purchasedProducts);
     return products.length
       ? <span>{products.map((product) => `${product.name} × ${product.quantity ?? 1}`).join(", ")}</span>
