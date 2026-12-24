@@ -1,3 +1,7 @@
+import { calculateOrderTabs } from "./orderTabSettings.js";
+import { compileFormula } from "./pricingFormula.js";
+import { defaultTierConditions, effectivePricingRates, matchedBasisTokens, pricingInputValues, pricingRuleSign } from "./pricingFormulaSettings.js";
+
 // Document rendering and rate calculations from the supplied Asset Client Document Desk.
 const DOC_CSS = `
 .doc{font-family:Arial,Helvetica,sans-serif;font-size:10pt;color:#1a1a1a;line-height:1.42}
@@ -368,11 +372,13 @@ const ruleMetrics = {
 };
 const comparisons = { gt: "above", gte: "at least", eq: "equal to", lt: "below", lte: "at most" };
 const skuModes = { excess: "Each SKU above the limit", all: "All SKUs on that product", once: "Once for that product" };
-function ruleCondition(rule) {
+function ruleCondition(rule, conditions = []) {
+  if (rule.conditionKey) return conditions.find(({ key }) => key === rule.conditionKey)?.name ?? "Pricing condition";
   return !rule.metric || rule.metric === "always" ? ruleMetrics.always
     : `${ruleMetrics[rule.metric]} ${comparisons[rule.comparison ?? "gt"]} ${num(rule.threshold ?? 0)}`;
 }
 function skuRuleText(rate, label) {
+  if (rate.pricingFormulas?.sku) return "Extra SKU amount calculated by the workspace formula.";
   const unit = rate.skuMode === "once" ? "once for the product"
     : rate.skuMode === "all" ? "for every SKU on the product" : "for each additional SKU";
   return `Above ${rate.inclSku} ${label("products", "skus", "SKUs")} per product, ${adjustmentOperation(rate, "sku") === "subtract" ? "deduct" : "charge"} ${inr(rate.sku)} ${unit}.`;
@@ -418,12 +424,16 @@ const calculationBases = {
 };
 const isPercentage = (basis) => ["tiers", "sku", "formats", "creation", "afterDiscount"].includes(basis);
 
-function creationAdjustments(rules, items, bases, startingAmount) {
+function creationAdjustments(rules, items, bases, startingAmount, evaluate, fields, conditions) {
   const metrics = { products: items.length, skus: items.reduce((n, item) => n + item.skus, 0),
     extraSkus: bases.extraSku, formats: bases.format, subtotal: bases.creation };
   let balance = startingAmount;
   const adjustments = [];
   for (const [index, rule] of rules.filter((entry) => entry.enabled !== false).entries()) {
+    if (rule.conditionKey) {
+      const condition = conditions.find(({ key }) => key === rule.conditionKey);
+      if (!condition || !evaluate(condition.name, condition.formula, fields, 0)) continue;
+    }
     const threshold = rule.threshold ?? 0;
     const matches = (value) => ({
       gt: value > threshold, gte: value >= threshold, eq: value === threshold,
@@ -433,27 +443,38 @@ function creationAdjustments(rules, items, bases, startingAmount) {
     const values = perProduct ? items.map((item) => item.skus) : [metrics[rule.metric]];
     const matched = !rule.metric || rule.metric === "always" ? [bases.order] : values.filter(matches);
     if (!matched.length) continue;
-    let base = bases[rule.basis];
-    if (rule.basis === "excess") base = matched.reduce((n, value) => n + Math.max(0, value - threshold), 0);
-    if (rule.basis === "matched") base = matched.reduce((n, value) => n + value, 0);
-    if (perProduct && rule.basis === "product") base = matched.length;
-    if (perProduct && isPercentage(rule.basis)) {
-      const eligible = items.filter((item) => matches(item.skus));
-      const key = { tiers: "rate", sku: "skuAmt", formats: "fmtAmt", creation: "line", afterDiscount: "line" }[rule.basis];
-      base = eligible.reduce((n, item) => n + item[key], 0);
-      if (rule.basis === "afterDiscount" && bases.volumeBase) {
-        const eligibleBase = eligible.reduce((n, item) => n + item.volumeBase, 0);
+    const eligible = perProduct ? items.filter((item) => matches(item.skus)) : items;
+    const matchedValue = matched.reduce((total, value) => total + value, 0);
+    const excessValue = matched.reduce((total, value) => total + Math.max(0, value - threshold), 0);
+    const readBasis = (basis) => {
+      if (basis === "matched") return matchedValue;
+      if (basis === "excess") return excessValue;
+      if (!perProduct) return bases[basis];
+      if (basis === "product") return eligible.length;
+      const key = { tiers: "rate", sku: "skuAmt", formats: "fmtAmt", creation: "line", afterDiscount: "line",
+        extraSku: "extra", format: "fmts" }[basis];
+      if (!key) return bases[basis];
+      let base = eligible.reduce((total, item) => total + item[key], 0);
+      if (basis === "afterDiscount" && bases.volumeBase) {
+        const eligibleBase = eligible.reduce((total, item) => total + item.volumeBase, 0);
         base -= Math.round(bases.disc * eligibleBase / bases.volumeBase);
       }
-    }
-    if (perProduct && ["extraSku", "format"].includes(rule.basis)) {
-      base = items.reduce((n, item) => n + (matches(item.skus) ? item[rule.basis === "extraSku" ? "extra" : "fmts"] : 0), 0);
-    }
-    const amount = Math.round(Math.max(0, base) * rule.value);
-    const applied = rule.operation === "subtract" ? -Math.min(amount, Math.max(0, balance)) : amount;
+      return base;
+    };
+    const base = readBasis(rule.basis);
+    const standard = Math.round(Math.max(0, base) * rule.value);
+    const matchedFields = rule.signedFormula ? {
+      ORDER_COUNT: bases.order, MATCHED_VALUE: matchedValue, EXCESS_VALUE: excessValue,
+      ...Object.fromEntries(Object.entries(matchedBasisTokens).map(([basis, token]) => [token, readBasis(basis)])),
+    } : {};
+    const amount = evaluate(rule.name, rule.formula, {
+      ...fields, ...matchedFields, BASIS: base, RATE: rule.value, BALANCE: balance, MATCH_COUNT: matched.length,
+    }, rule.signedFormula ? 0 : standard);
+    const applied = rule.signedFormula || rule.operation === "add" ? amount
+      : rule.formula ? -amount : -Math.min(amount, Math.max(0, balance));
     balance += applied;
     const rate = isPercentage(rule.basis) ? pct(rule.value) : inr(rule.value);
-    adjustments.push({ index, label: rule.name, condition: ruleCondition(rule), basis: adjustmentBases[rule.basis], rate, base, amount: applied });
+    adjustments.push({ index, label: rule.name, condition: ruleCondition(rule, conditions), basis: rule.formula ? "Formula" : adjustmentBases[rule.basis], rate: rule.formula ? "" : rate, base: rule.formula ? undefined : base, amount: applied });
   }
   return adjustments;
 }
@@ -461,7 +482,7 @@ function creationAdjustments(rules, items, bases, startingAmount) {
 function adjustmentOperation(rate, key) {
   return rate.adjustmentOperations?.[key] ?? (key === "volume" || key === "term" ? "subtract" : "add");
 }
-const adjustmentSign = (rate, key) => adjustmentOperation(rate, key) === "subtract" ? -1 : 1;
+const adjustmentSign = pricingRuleSign;
 const adjustmentPrefix = (rate, key) => adjustmentSign(rate, key) < 0 ? "−" : "+";
 
 function skuCharge(skus, rate) {
@@ -470,36 +491,69 @@ function skuCharge(skus, rate) {
   return { extra, skuUnits, skuAmt: skuUnits * rate.sku * adjustmentSign(rate, "sku") };
 }
 
-function termAdjustment(rate, annual, years, discount) {
-  const base = rate.termBase === "annual" ? annual : annual * years;
-  return Math.round(base * discount) * adjustmentSign(rate, "term");
-}
-
 function termDiscount(c, years, standard) {
   const override = c.opt.termDiscounts?.[years];
   return Number.isFinite(override) && override >= 0 && override <= 1 ? override : standard;
 }
 
 function calc(c, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
+  R = effectivePricingRates(R);
+  const inputValues = pricingInputValues(R);
   if (R.enabled === false) {
     R = { ...R, tiers: { Simple: 0, Standard: 0, Complex: 0 }, sku: 0, fmtPct: 0, expressOn: false,
-      existingOn: false, plans: [], years: [], optional: [], vol: [], adjustments: [] };
+      existingOn: false, plans: [], years: [], optional: [], vol: [], adjustments: [], pricingFormulas: {}, pricingRuleConditions: {}, pricingFieldOverrides: {}, formulaColumns: [], customOrderTabs: [] };
   }
+  const formulaErrors = [];
+  const compiled = new Map();
+  const evaluate = (label, formula, fields, fallback) => {
+    if (!formula) return fallback;
+    try {
+      const key = formula + "|" + Object.keys(fields).join(",");
+      if (!compiled.has(key)) compiled.set(key, compileFormula(formula, Object.keys(fields)));
+      return compiled.get(key)(fields);
+    } catch (error) {
+      const message = `${label}. ${error.message}`;
+      if (!formulaErrors.includes(message)) formulaErrors.push(message);
+      return fallback;
+    }
+  };
+  const removed = new Set(R.disabledPricingRules ?? []);
+  const canApply = (key, fields, defaultCondition = true) => {
+    if (removed.has(key)) return false;
+    const formula = R.pricingRuleConditions?.[key];
+    return formula ? Boolean(evaluate(`${key} condition`, formula, { ...inputValues, ...fields }, 0)) : defaultCondition;
+  };
+  const signedRules = new Set(R.signedPricingRules ?? []);
+  const amount = (key, fields, fallback, inactive = 0) => {
+    if (!canApply(key, fields)) return inactive;
+    const sign = signedRules.has(key) ? pricingRuleSign(R, key) : 1;
+    return evaluate(key, R.pricingFormulas?.[key], { ...inputValues, ...fields }, fallback * sign) * sign;
+  };
   const items = (c.products || [])
     .filter((p) => String(p.name || "").trim())
     .map((p) => {
-      const tier =
-        p.q1 === "Y" ? "Complex" : p.q2 === "Y" ? "Standard" : "Simple";
+      const defaultTier = p.q1 === "Y" ? "Complex" : p.q2 === "Y" ? "Standard" : "Simple";
       const skus = Math.max(0, Number(p.skus) || 0);
       const fmts = Math.max(0, Number(p.formats) || 0);
+      const productCounts = { SKU_COUNT: skus, FORMAT_COUNT: fmts };
+      const questions = { TIER_Q1: Number(p.q1 === "Y"), TIER_Q2: Number(p.q2 === "Y") };
+      const selectedTier = Object.keys(defaultTierConditions).find((candidate) =>
+        canApply(candidate, { ...productCounts, ...questions, TIER_RATE: R.tiers[candidate] }, candidate === defaultTier));
+      const tier = selectedTier ?? defaultTier;
       const tierUnits = { product: 1, skus, formats: fmts }[R.tierBases?.[tier] ?? "product"];
-      const rate = R.tiers[tier] * tierUnits;
-      const { extra, skuUnits, skuAmt } = skuCharge(skus, R);
+      const productFields = { ...productCounts, TIER_RATE: R.tiers[tier] };
+      const rate = selectedTier ? evaluate(tier, R.pricingFormulas?.[tier], { ...inputValues, ...productFields },
+        R.tiers[tier] * tierUnits) : 0;
+      const { extra, skuUnits, skuAmt: standardSku } = skuCharge(skus, R);
+      const skuSign = adjustmentSign(R, "sku");
+      const skuAmt = amount("sku", { ...productFields, INCLUDED_SKUS: R.inclSku, SKU_RATE: R.sku }, standardSku * skuSign) * skuSign;
       const formatBase = {
         tiers: rate, tiersAndSkus: rate + skuAmt, sku: skuAmt,
         Simple: R.tiers.Simple, Standard: R.tiers.Standard, Complex: R.tiers.Complex,
       }[R.formatBase ?? "tiers"];
-      const fmtAmt = Math.round(Math.max(0, formatBase) * R.fmtPct * fmts) * adjustmentSign(R, "formats");
+      const fmtAmt = amount("formats", { ...productFields, TIER_AMOUNT: rate, SKU_AMOUNT: skuAmt,
+        SIMPLE_RATE: R.tiers.Simple, STANDARD_RATE: R.tiers.Standard, COMPLEX_RATE: R.tiers.Complex, FORMAT_RATE: R.fmtPct,
+      }, Math.round(Math.max(0, formatBase) * R.fmtPct * fmts)) * adjustmentSign(R, "formats");
       const volumeBase = { creation: rate + skuAmt + fmtAmt, tiersAndSkus: rate + skuAmt,
         tiers: rate, sku: skuAmt, formats: fmtAmt }[R.volumeBase ?? "creation"];
       return {
@@ -528,23 +582,60 @@ function calc(c, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
   const fmtAmt = sum("fmtAmt");
   const creationSub = tiers + skuAmt + fmtAmt;
   const volumeBase = sum("volumeBase");
-  const band = R.groupsEnabled?.vol === false ? undefined
+  const band = R.groupsEnabled?.vol === false || removed.has("volume") ? undefined
     : R.vol.filter(([min, , extra]) => min <= n && extra?.enabled !== false)
       .sort(([a], [b]) => b - a)[0];
   const discPct = band?.[1] ?? 0;
-  const disc = -Math.round(Math.max(0, volumeBase) * discPct) * adjustmentSign(R, "volume");
-  const afterDisc = creationSub - disc;
+  const creationFields = { PRODUCT_COUNT: n, SKU_COUNT: sum("skus"), EXTRA_SKUS: sum("extra"),
+    FORMAT_COUNT: sum("fmts"), TIER_TOTAL: tiers, SKU_TOTAL: skuAmt, FORMAT_TOTAL: fmtAmt, CREATION_SUBTOTAL: creationSub };
+  const disc = band ? -amount("volume", { ...creationFields, VOLUME_RATE: discPct },
+    Math.round(Math.max(0, volumeBase) * discPct)) * adjustmentSign(R, "volume") : 0;
+  const customVolume = calculateOrderTabs(R.customOrderTabs, {
+    ...creationFields, ...inputValues, AFTER_VOLUME: creationSub - disc, VOLUME_ADJUSTMENT: -disc,
+  }, evaluate, "volume");
+  const volumeAdjustment = customVolume.totals.volume - disc;
+  const afterDisc = creationSub + volumeAdjustment;
   const expressBase = { tiers, creation: creationSub, afterDiscount: afterDisc, sku: skuAmt, formats: fmtAmt }[R.expressBase ?? "afterDiscount"];
-  const express = R.expressOn !== false && c.opt.express ? Math.round(Math.max(0, expressBase) * R.expressPct) * adjustmentSign(R, "express") : 0;
+  const express = R.expressOn !== false && c.opt.express ? amount("express", {
+    ...creationFields, AFTER_VOLUME: afterDisc, VOLUME_ADJUSTMENT: volumeAdjustment, EXPRESS_RATE: R.expressPct,
+  }, Math.round(Math.max(0, expressBase) * R.expressPct)) * adjustmentSign(R, "express") : 0;
   const existingFiles = R.existingOn === false ? 0 : Math.max(0, Number(c.opt.existing) || 0);
   const existingQty = existingFiles ? { files: existingFiles, products: n, order: 1 }[R.existingBase ?? "files"] : 0;
-  const existing = existingQty * R.existing * adjustmentSign(R, "existing");
+  const existing = existingFiles ? amount("existing", { EXISTING_FILES: existingFiles, PRODUCT_COUNT: n, EXISTING_RATE: R.existing },
+    existingQty * R.existing) * adjustmentSign(R, "existing") : 0;
   const startingAmount = afterDisc + express + existing;
+  const orderFields = { ...inputValues, ...creationFields, AFTER_VOLUME: afterDisc, VOLUME_ADJUSTMENT: volumeAdjustment,
+    EXPRESS_AMOUNT: express, EXISTING_FILES: existingFiles, EXISTING_AMOUNT: existing, CREATION_BASE: startingAmount };
+  const originalOrderFields = { ...orderFields };
+  for (const [key, field] of Object.entries(R.pricingFieldOverrides ?? {})) {
+    if (!Object.hasOwn(originalOrderFields, key)) continue;
+    if (field.hidden) delete orderFields[key];
+    else if (field.formula) orderFields[key] = evaluate(field.name ?? key, field.formula, originalOrderFields, originalOrderFields[key]);
+  }
+  const formulaColumns = (R.formulaColumns ?? []).map((column) => {
+    const value = evaluate(column.name, column.formula, orderFields, 0);
+    orderFields[column.key] = value;
+    return { ...column, value };
+  });
   const adjustments = creationAdjustments(R.adjustments ?? [], items, {
-    tiers, sku: skuAmt, formats: fmtAmt, creation: creationSub, afterDiscount: afterDisc, volumeBase, disc,
+    tiers, sku: skuAmt, formats: fmtAmt, creation: creationSub, afterDiscount: afterDisc, volumeBase, disc: -volumeAdjustment,
     product: n, extraSku: sum("extra"), format: sum("fmts"), order: n || existingFiles ? 1 : 0,
-  }, startingAmount);
-  const creation = adjustments.reduce((total, rule) => total + rule.amount, startingAmount);
+  }, startingAmount, evaluate, orderFields, R.pricingConditions ?? []);
+  const creationAfterAdjustments = adjustments.reduce((total, rule) => total + rule.amount, startingAmount);
+  const savedFieldAdjustments = formulaColumns.filter((column) => column.apply !== "reference").map((column) => ({
+    label: column.name, condition: "Every order", basis: "Calculated pricing field", rate: "",
+    amount: column.value * (column.apply === "subtract" ? -1 : 1),
+  }));
+  const standardCreation = savedFieldAdjustments.reduce((total, rule) => total + rule.amount, creationAfterAdjustments);
+  const baseCreation = amount("creationTotal", { ...orderFields,
+    CREATION_AFTER_ADJUSTMENTS: creationAfterAdjustments,
+    SAVED_FIELD_ADJUSTMENTS: standardCreation - creationAfterAdjustments,
+  }, standardCreation, standardCreation);
+  if (!R.pricingFormulas?.creationTotal || removed.has("creationTotal")) adjustments.push(...savedFieldAdjustments);
+  else if (baseCreation !== creationAfterAdjustments) {
+    adjustments.push({ label: "Creation total adjustment", condition: "Every order", basis: "Formula", rate: "",
+      amount: baseCreation - creationAfterAdjustments });
+  }
   const plans = R.plans.filter((p) => p.enabled !== false).sort((a, b) => a.max - b.max);
   const suggestedPlan = plans.find((p) => n <= p.max) ?? plans.at(-1);
   const plan = c.opt.autoPlan ? suggestedPlan : plans.find((p) => p.name === c.opt.plan) ?? suggestedPlan;
@@ -553,35 +644,71 @@ function calc(c, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
   const termsEnabled = hostingEnabled && R.groupsEnabled?.years !== false && terms.length > 0;
   const onboardingPlan = plans.find((p) => p.name === c.opt.onboardingPlan) ?? plan;
   const onboardingQty = R.onboardingBase === "products" ? n : 1;
-  const onboarding = hostingEnabled ? onboardingPlan.onb * onboardingQty * adjustmentSign(R, "onboarding") : 0;
-  const annual = hostingEnabled ? {
+  const baseOnboarding = hostingEnabled ? amount("onboarding", { ONBOARDING_RATE: onboardingPlan.onb, PRODUCT_COUNT: n },
+    onboardingPlan.onb * onboardingQty) * adjustmentSign(R, "onboarding") : 0;
+  const standardAnnual = hostingEnabled ? {
     plan: plan.per ? plan.per * n : plan.host, flat: plan.host,
     products: plan.per * n, combined: plan.host + plan.per * n,
   }[R.hostingBase ?? "plan"] : 0;
   const requestedYears = Number(c.opt.years) || 1;
   const term = termsEnabled ? terms.find(([years]) => years === requestedYears) ?? terms[0] : undefined;
-  const [years, defaultDiscount] = term ?? [1, 0];
+  const customHosting = R.customOrderTabs?.some((tab) => tab.enabled && tab.target === "hosting");
+  const [years, defaultDiscount] = term ?? [customHosting ? requestedYears : 1, 0];
   const yDisc = termsEnabled ? termDiscount(c, years, defaultDiscount) : 0;
-  const hostingGross = annual * years * adjustmentSign(R, "hosting"),
-    hostingDisc = -termAdjustment(R, annual, years, yDisc),
-    hosting = hostingGross - hostingDisc;
+  const hostingAmount = (termYears) => hostingEnabled ? amount("hosting", {
+    FLAT_RATE: plan.host, PER_PRODUCT_RATE: plan.per, PRODUCT_COUNT: n, TERM_YEARS: termYears,
+  }, standardAnnual * termYears) : 0;
+  const annual = hostingAmount(1);
+  const hostingAdjustment = (termYears, discount, gross) => amount("term", {
+    ANNUAL_HOSTING: annual, GROSS_HOSTING: gross, TERM_YEARS: termYears, TERM_RATE: discount,
+  }, Math.round((R.termBase === "annual" ? annual : gross) * discount)) * adjustmentSign(R, "term");
+  const gross = hostingAmount(years);
+  const hostingGross = gross * adjustmentSign(R, "hosting");
+  const hostingDisc = termsEnabled ? -hostingAdjustment(years, yDisc, gross) : 0;
+  const baseHosting = hostingGross - hostingDisc;
+  const customFields = { ...orderFields, CREATION_TOTAL: baseCreation, ONBOARDING_TOTAL: baseOnboarding,
+    HOSTING_TOTAL: baseHosting, TERM_YEARS: termsEnabled ? years : requestedYears };
+  const customOptions = calculateOrderTabs(R.customOrderTabs, customFields, evaluate, undefined, c.opt.customOptional);
+  const customOrderLines = [...customVolume.lines, ...customOptions.lines];
+  for (const line of customOrderLines.filter(({ target }) => target === "creation")) {
+    adjustments.push({ label: line.label, condition: "Order options", basis: "Formula", rate: "", amount: line.amount });
+  }
+  const creation = baseCreation + customOptions.totals.creation;
+  const onboarding = baseOnboarding + customOptions.totals.onboarding;
+  const hosting = baseHosting + customOptions.totals.hosting;
+  const hostingPayable = (hostingEnabled && !removed.has("hosting")) || customOrderLines.some(({ target }) => target === "hosting");
+  const renewalAmount = (termYears, discount) => {
+    const renewalGross = hostingAmount(termYears);
+    const renewalBase = renewalGross * adjustmentSign(R, "hosting") + hostingAdjustment(termYears, discount, renewalGross);
+    const customRenewal = calculateOrderTabs(R.customOrderTabs, { ...customFields,
+      CREATION_TOTAL: creation, ONBOARDING_TOTAL: onboarding, HOSTING_TOTAL: renewalBase, TERM_YEARS: termYears,
+    }, evaluate, "hosting");
+    return renewalBase + customRenewal.totals.hosting;
+  };
   const subtotal = creation + onboarding + hosting;
-  const tax = taxInfo(c, R, ST);
+  const configuredTax = taxInfo(c, R, ST);
+  const tax = removed.has("gst") ? { ...configuredTax, lines: [] } : configuredTax;
+  const taxAmount = (taxable, rate) => amount("gst", { TAXABLE_AMOUNT: taxable, GST_RATE: rate }, Math.round(taxable * rate));
   const taxLines = tax.lines.map(([l, p]) => ({
     label: `${l} ${pct(p)}`,
     pct: p,
-    amt: Math.round(subtotal * p),
+    amt: taxAmount(subtotal, p),
   }));
   const taxAmt = taxLines.reduce((a, b) => a + b.amt, 0);
   const quantityByUnit = new Map((R.optionalUnits ?? []).map((unit) => [unit.name, unit.quantity]));
   const counts = { order: 1, products: n, skus: sum("skus"), extraSkus: sum("extra"), formats: sum("fmts"),
     years: hostingEnabled ? years : 0, months: hostingEnabled ? years * 12 : 0 };
-  const optional = (R.groupsEnabled?.optional === false ? [] : R.optional.filter((row) => row.enabled !== false)).map((o) => {
+  const optional = (removed.has("optional") || R.groupsEnabled?.optional === false ? [] : R.optional.filter((row) => row.enabled !== false)).map((o) => {
     const selected = Number(c.opt.optional?.[o.k]) || 0;
     const quantity = R.optionalBase && R.optionalBase !== "unit" ? R.optionalBase : quantityByUnit.get(o.unit) ?? "manual";
     const qty = selected && quantity !== "manual" ? counts[quantity] : selected;
     const rate = o.rate * adjustmentSign(R, "optional");
-    return { ...o, rate, quantity, qty, amt: qty * rate };
+    const total = selected ? amount("optional", {
+      ITEM_QUANTITY: qty, ITEM_RATE: o.rate, MANUAL_QUANTITY: selected, ORDER_COUNT: counts.order,
+      PRODUCT_COUNT: n, SKU_COUNT: counts.skus, EXTRA_SKUS: counts.extraSkus, FORMAT_COUNT: counts.formats,
+      TERM_YEARS: counts.years, TERM_MONTHS: counts.months,
+    }, qty * o.rate) * adjustmentSign(R, "optional") : 0;
+    return { ...o, rate, quantity, qty, amt: total, selected: Boolean(selected) };
   });
   const m1 = onboarding + Math.round(creation / 2),
     m2 = creation - Math.round(creation / 2),
@@ -594,6 +721,10 @@ function calc(c, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
     : 0;
   return {
     items,
+    formulaErrors,
+    formulaColumns,
+    taxAmount,
+    renewalAmount,
     n,
     skus: sum("skus"),
     extraSkus: sum("extra"),
@@ -618,6 +749,10 @@ function calc(c, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
     creation,
     plan,
     hostingEnabled,
+    hostingPayable,
+    customOrderLines,
+    baseOnboarding,
+    baseHosting,
     termsEnabled,
     onboarding,
     onboardingQty,
@@ -634,7 +769,7 @@ function calc(c, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS) {
     taxAmt,
     total: subtotal + taxAmt,
     optional,
-    optTotal: optional.reduce((a, b) => a + b.amt, 0),
+    optTotal: optional.reduce((a, b) => a + b.amt, customOptions.totals.optional),
     m1,
     m2,
     m3,
@@ -978,8 +1113,8 @@ function buildCtx(c, tpl, meta, R = DEFAULT_RATE, ST = DEFAULT_SETTINGS, label =
     PRICING_PLANS: pricingPlans(c, k, R, label),
     RATE_CARD: creationRates(R, label),
     SCHEDULE_TABLE: scheduleTable(k, label),
-    PAYMENT_TABLE: paymentTable(k, label),
-    OPTIONAL_TABLE: k.optional.length ? optionalTable(k, label) : "",
+    PAYMENT_TABLE: paymentTable(k, label, R),
+    OPTIONAL_TABLE: k.optional.length || k.customOrderLines.some(({ target }) => target === "optional") ? optionalTable(k, label) : "",
     RENEWAL_TABLE: renewalTable(c, k, R, label),
   };
   if (
@@ -1078,8 +1213,9 @@ function renderDoc(
   ST = DEFAULT_SETTINGS,
   opts = {},
 ) {
+  R = effectivePricingRates(R);
   const ctx = buildCtx(c, tpl, meta, R, ST, opts.label);
-  const missing = new Set();
+  const missing = new Set(ctx.calc.formulaErrors);
   let html = renderSections(tpl.body, ctx.flags);
   html = fillTokens(html, ctx.values, c.params || {}, missing);
   if (R.enabled === false && [...missing].some((key) => Object.hasOwn(PRICING_FIELDS, key))) {
@@ -1177,7 +1313,7 @@ function creationRates(R, label) {
     calculationBases.expressBase[R.expressBase ?? "afterDiscount"], adjustmentPrefix(R, "express") + pct(R.expressPct)]);
   if (R.existingOn !== false) rows.push([label("rate", "existing", "Existing files"), calculationBases.existingBase[R.existingBase ?? "files"], inr(R.existing * adjustmentSign(R, "existing"))]);
   for (const rule of R.adjustments ?? []) {
-    if (rule.enabled !== false) rows.push([rule.name, ruleCondition(rule) + " · " + adjustmentBases[rule.basis],
+    if (rule.enabled !== false) rows.push([rule.name, ruleCondition(rule, R.pricingConditions) + " · " + (rule.formula ? "Formula" : adjustmentBases[rule.basis]),
       (rule.operation === "subtract" ? "−" : "+") + (isPercentage(rule.basis) ? pct(rule.value) : inr(rule.value))]);
   }
   return `<table class="grid"><thead><tr><th>Item</th><th>Applies to</th><th class="r">Rate</th></tr></thead>
@@ -1203,37 +1339,45 @@ function quoteTable(c, k, R, label) {
     Standard: "Standard products — several parts, opening/moving or connected",
     Complex: "Complex products — powered equipment or configurable systems",
   };
-  ["Simple", "Standard", "Complex"].forEach((t) => {
-    if (k.tierCount(t) || !k.n)
-      it(desc[t] + (R.tierBases?.[t] && R.tierBases[t] !== "product" ? " · " + tierBases[R.tierBases[t]] : ""), k.tierUnits(t), num(R.tiers[t]), k.tierAmt(t));
+  const usesFormula = (key) => Boolean(R.pricingFormulas?.[key]);
+  ["Simple", "Standard", "Complex"].forEach((tier) => {
+    if (R.disabledPricingRules?.includes(tier) || (!k.tierCount(tier) && k.n)) return;
+    if (usesFormula(tier)) it(desc[tier], k.tierCount(tier), "Formula", k.tierAmt(tier));
+    else it(desc[tier] + (R.tierBases?.[tier] && R.tierBases[tier] !== "product" ? " · " + tierBases[R.tierBases[tier]] : ""),
+      k.tierUnits(tier), num(R.tiers[tier]), k.tierAmt(tier));
   });
-  if (k.extraSkus)
+  if (k.extraSkus || k.skuAmt)
     it(
-      `${esc(label("rate", "sku", "Extra " + label("products", "skus", "SKUs")))} — ${skuModes[R.skuMode ?? "excess"]}`,
-      k.skuUnits,
-      num(R.sku * adjustmentSign(R, "sku")),
+      `${esc(label("rate", "sku", "Extra " + label("products", "skus", "SKUs")))} — ${usesFormula("sku") ? "Formula" : skuModes[R.skuMode ?? "excess"]}`,
+      usesFormula("sku") ? "" : k.skuUnits,
+      usesFormula("sku") ? "" : num(R.sku * adjustmentSign(R, "sku")),
       k.skuAmt,
     );
-  if (k.fmtCount)
+  if (k.fmtCount || k.fmtAmt)
     it(
-      esc(label("products", "formats", "Extra file formats")) + " — " + calculationBases.formatBase[R.formatBase ?? "tiers"] + " per extra format",
+      esc(label("products", "formats", "Extra file formats")) + (usesFormula("formats") ? "" : " — " + calculationBases.formatBase[R.formatBase ?? "tiers"] + " per extra format"),
       k.fmtCount,
-      adjustmentPrefix(R, "formats") + pct(R.fmtPct),
+      usesFormula("formats") ? "Formula" : adjustmentPrefix(R, "formats") + pct(R.fmtPct),
       k.fmtAmt,
     );
   it("Creation subtotal", "", "", k.creationSub, "tot");
-  if (k.disc)
+  if (k.disc && usesFormula("volume")) it(esc(label("vol", "discount", "Volume adjustment")), "", "Formula", -k.disc);
+  else if (k.disc)
     it(`${esc(label("vol", "discount", label("vol", "", "Volume discount")))} (${k.n} products${k.volumeBase === k.creationSub ? "" : ", on " + inr(k.volumeBase)})`, "", adjustmentPrefix(R, "volume") + pct(k.discPct), -k.disc);
-  if (k.express) it(esc(label("rate", "expressPct", "Express delivery")) + " on " + inr(k.expressBase), "", adjustmentPrefix(R, "express") + pct(R.expressPct), k.express);
+  for (const line of k.customOrderLines) {
+    if (line.target === "volume") it(esc(line.label), "", "Formula", line.amount);
+  }
+  if (k.express && usesFormula("express")) it(esc(label("rate", "expressPct", "Express delivery")), "", "Formula", k.express);
+  else if (k.express) it(esc(label("rate", "expressPct", "Express delivery")) + " on " + inr(k.expressBase), "", adjustmentPrefix(R, "express") + pct(R.expressPct), k.express);
   if (k.existing)
     it(
       esc(label("rate", "existing", "Existing client files — check, fix and publish")),
-      k.existingQty,
-      num(R.existing * adjustmentSign(R, "existing")),
+      usesFormula("existing") ? "" : k.existingQty,
+      usesFormula("existing") ? "Formula" : num(R.existing * adjustmentSign(R, "existing")),
       k.existing,
     );
   for (const rule of k.adjustments) {
-    it(esc(rule.label) + " — " + rule.condition + " · " + rule.basis, num(rule.base), rule.rate, rule.amount);
+    it(esc(rule.label) + " — " + rule.condition + " · " + rule.basis, rule.base == null ? "" : num(rule.base), rule.rate, rule.amount);
   }
   it("Total content creation", "", "", k.creation, "tot");
   if (k.hostingEnabled) {
@@ -1241,7 +1385,7 @@ function quoteTable(c, k, R, label) {
       `B. ${onboarding} (one-time) — brand page, product data template, product list with tiers, dashboard training`,
     );
     rows.push(
-      `<tr><td>B1</td><td>${onboarding} — ${esc(k.onboardingPlan.name)} plan</td><td class="r">${k.onboardingQty}</td><td class="r">${num(k.onboardingPlan.onb * adjustmentSign(R, "onboarding"))}</td><td class="r">${num(k.onboarding)}</td></tr>`,
+      `<tr><td>B1</td><td>${onboarding} — ${esc(k.onboardingPlan.name)} plan</td><td class="r">${k.onboardingQty}</td><td class="r">${num(k.onboardingPlan.onb * adjustmentSign(R, "onboarding"))}</td><td class="r">${num(k.baseOnboarding)}</td></tr>`,
     );
     sec(
       `C. ${hosting} — brand page, product pages, free designer downloads, dashboard, yearly file updates`,
@@ -1254,11 +1398,14 @@ function quoteTable(c, k, R, label) {
         `<tr><td></td><td>${esc(label("years", "discount", adjustmentOperation(R, "term") === "add" ? "Hosting term surcharge" : "Hosting discount"))} (${k.years} years, price fixed)</td><td></td><td class="r">${adjustmentPrefix(R, "term")}${pct(k.yDisc)}</td><td class="r">${num(-k.hostingDisc)}</td></tr>`,
       );
     rows.push(
-      `<tr class="tot"><td></td><td>${esc(label("plans", "host", label("plans", "", "Total hosting")))}</td><td></td><td></td><td class="r">${num(k.hosting)}</td></tr>`,
+      `<tr class="tot"><td></td><td>${esc(label("plans", "host", label("plans", "", "Total hosting")))}</td><td></td><td></td><td class="r">${num(k.baseHosting)}</td></tr>`,
     );
   }
+  for (const line of k.customOrderLines) {
+    if (line.target === "hosting" || line.target === "onboarding") it(esc(line.label), "", "Formula", line.amount);
+  }
   rows.push(
-    `<tr class="tot"><td></td><td colspan="3" class="r">${k.hostingEnabled ? "Subtotal (A + B + C)" : "Subtotal"}</td><td class="r">${num(k.subtotal)}</td></tr>`,
+    `<tr class="tot"><td></td><td colspan="3" class="r">${k.hostingEnabled && !k.customOrderLines.length ? "Subtotal (A + B + C)" : "Subtotal"}</td><td class="r">${num(k.subtotal)}</td></tr>`,
   );
   if (k.tax.zero)
     rows.push(
@@ -1274,19 +1421,23 @@ function quoteTable(c, k, R, label) {
   );
   return `<table class="grid"><colgroup><col width="7"><col width="55"><col width="10"><col width="12"><col width="16"></colgroup><thead><tr><th>#</th><th>Description</th><th class="r">Qty</th><th class="r">Rate ₹</th><th class="r">Amount ₹</th></tr></thead><tbody>${rows.join("")}</tbody></table>`;
 }
-function paymentTable(k, label) {
+function paymentTable(k, label, R) {
   const tp = k.taxLines.reduce((a, b) => a + b.pct, 0);
-  const t1 = Math.min(k.taxAmt, Math.round(k.m1 * tp)),
-    t2 = k.hostingEnabled ? Math.min(k.taxAmt - t1, Math.round(k.m2 * tp)) : k.taxAmt - t1,
+  const milestoneTax = (subtotal) => R.pricingFormulas?.gst
+    ? k.tax.lines.reduce((total, [, rate]) => total + k.taxAmount(subtotal, rate), 0)
+    : Math.round(subtotal * tp);
+  const t1 = Math.min(k.taxAmt, milestoneTax(k.m1)),
+    t2 = k.hostingPayable ? Math.min(k.taxAmt - t1, milestoneTax(k.m2)) : k.taxAmt - t1,
     t3 = k.taxAmt - t1 - t2;
   const r = (n, w, a, t) =>
     `<tr><td>${n}</td><td>${w}</td><td class="r">${num(a)}</td><td class="r">${num(t)}</td><td class="r">${num(a + t)}</td></tr>`;
   return `<table class="grid"><colgroup><col width="8"><col width="50"><col width="14"><col width="13"><col width="15"></colgroup><thead><tr><th>#</th><th>Milestone</th><th class="r">Excl. tax ₹</th><th class="r">Tax ₹</th><th class="r">Total ₹</th></tr></thead><tbody>
-  ${r(1, `With order — ${k.hostingEnabled ? esc(label("plans", "onb", "onboarding")) + " + " : ""}50% of creation`, k.m1, t1)}${r(2, "Final approval — remaining 50% of creation", k.m2, t2)}${k.hostingEnabled ? r(3, `Go-live — ${esc(label("plans", "host", label("plans", "", "hosting")))} for ${k.years} year(s)`, k.m3, t3) : ""}
+  ${r(1, `With order — ${k.onboarding ? esc(label("plans", "onb", "onboarding")) + " + " : ""}50% of creation`, k.m1, t1)}${r(2, "Final approval — remaining 50% of creation", k.m2, t2)}${k.hostingPayable ? r(3, `Go-live — ${esc(label("plans", "host", label("plans", "", "hosting")))} for ${k.years} year(s)`, k.m3, t3) : ""}
   <tr class="tot"><td></td><td>Total</td><td class="r">${num(k.subtotal)}</td><td class="r">${num(k.taxAmt)}</td><td class="r">${num(k.total)}</td></tr></tbody></table>`;
 }
 function optionalTable(k, label) {
-  return `<table class="grid"><colgroup><col width="44"><col width="18"><col width="12"><col width="10"><col width="16"></colgroup><thead><tr><th>${esc(label("optional", "name", "Item"))}</th><th>${esc(label("optional", "unit", "Unit"))}</th><th class="r">${esc(label("optional", "rate", "Rate ₹"))}</th><th class="r">Qty</th><th class="r">Amount ₹</th></tr></thead><tbody>${k.optional.map((o) => `<tr><td>${esc(o.name)}</td><td>${esc(o.unit)}</td><td class="r">${num(o.rate)}</td><td class="r">${o.qty || "—"}</td><td class="r">${o.qty ? num(o.amt) : "—"}</td></tr>`).join("")}${k.optTotal ? `<tr class="tot"><td colspan="4" class="r">${esc(label("optional", "", "Optional items"))} selected (excl. tax)</td><td class="r">${num(k.optTotal)}</td></tr>` : ""}</tbody></table>`;
+  return `<table class="grid"><colgroup><col width="44"><col width="18"><col width="12"><col width="10"><col width="16"></colgroup><thead><tr><th>${esc(label("optional", "name", "Item"))}</th><th>${esc(label("optional", "unit", "Unit"))}</th><th class="r">${esc(label("optional", "rate", "Rate ₹"))}</th><th class="r">Qty</th><th class="r">Amount ₹</th></tr></thead><tbody>${k.optional.map((o) => `<tr><td>${esc(o.name)}</td><td>${esc(o.unit)}</td><td class="r">${num(o.rate)}</td><td class="r">${o.qty || "—"}</td><td class="r">${o.selected ? num(o.amt) : "—"}</td></tr>`).join("")}${k.customOrderLines.filter(({ target }) => target === "optional").map((line) =>
+    `<tr><td colspan="4">${esc(line.label)}</td><td class="r">${num(line.amount)}</td></tr>`).join("")}${k.optTotal ? `<tr class="tot"><td colspan="4" class="r">${esc(label("optional", "", "Optional items"))} selected (excl. tax)</td><td class="r">${num(k.optTotal)}</td></tr>` : ""}</tbody></table>`;
 }
 function scheduleTable(k, label) {
   const product = (key, fallback) => esc(label("products", key, fallback));
@@ -1297,13 +1448,12 @@ function scheduleTable(k, label) {
 }
 function renewalTable(c, k, R, label) {
   if (!k.termsEnabled) return "";
-  const annual = k.annual;
   const rows = R.years.filter(([, , extra]) => extra?.enabled !== false).map(([years, standard]) => {
     const discount = termDiscount(c, years, standard);
     if (years === 1) {
-      return `<tr><td>1 year</td><td class="r">₹{{RENEWAL_FEE_1Y}} (current ₹${num(annual * adjustmentSign(R, "hosting") + termAdjustment(R, annual, 1, discount))}${discount ? " (" + adjustmentPrefix(R, "term") + pct(discount) + ")" : ""}, increase capped at ${pct(R.renewCap)})</td></tr>`;
+      return `<tr><td>1 year</td><td class="r">₹{{RENEWAL_FEE_1Y}} (current ₹${num(k.renewalAmount(1, discount))}${discount ? " (" + adjustmentPrefix(R, "term") + pct(discount) + ")" : ""}, increase capped at ${pct(R.renewCap)})</td></tr>`;
     }
-    const price = annual * years * adjustmentSign(R, "hosting") + termAdjustment(R, annual, years, discount);
+    const price = k.renewalAmount(years, discount);
     const discountLabel = discount ? ` (${adjustmentPrefix(R, "term")}${pct(discount)})` : "";
     return `<tr><td>${years} years, fixed price${discountLabel}</td><td class="r">₹${num(price)}</td></tr>`;
   });
@@ -1318,8 +1468,9 @@ function invoiceData(c, k, R, ST, params, quoteRef, date, label) {
   const add = (d, a) => lines.push({ desc: d, sac, qty: 1, amt: a });
   if (m === "M1" || m === "ALL") {
     if (k.hostingEnabled) {
-      add(`${esc(label("plans", "onb", "Onboarding"))} — ${esc(k.onboardingPlan.name)} plan`, k.onboarding);
+      add(`${esc(label("plans", "onb", "Onboarding"))} — ${esc(k.onboardingPlan.name)} plan`, k.baseOnboarding);
     }
+    for (const line of k.customOrderLines.filter(({ target }) => target === "onboarding")) add(esc(line.label), line.amount);
     add(
       `Content creation — 50% with order (${k.n} products, ${k.skus} ${esc(label("products", "skus", "SKUs"))}) per quotation ${quoteRef}`,
       Math.round(k.creation / 2),
@@ -1333,8 +1484,11 @@ function invoiceData(c, k, R, ST, params, quoteRef, date, label) {
   if (k.hostingEnabled && (m === "M3" || m === "ALL"))
     add(
       `${esc(label("plans", "host", label("plans", "", "Hosting")))} — ${esc(k.plan.name)} plan, ${k.years} year(s)${k.yDisc ? `, multi-year price (${adjustmentPrefix(R, "term")}${pct(k.yDisc)})` : ""}`,
-      k.hosting,
+      k.baseHosting,
     );
+  if (m === "M3" || m === "ALL") {
+    for (const line of k.customOrderLines.filter(({ target }) => target === "hosting")) add(esc(line.label), line.amount);
+  }
   if (m === "CUSTOM")
     add(
       esc(params.INV_CUSTOM_DESC) || "{{INV_CUSTOM_DESC}}",
@@ -1343,7 +1497,7 @@ function invoiceData(c, k, R, ST, params, quoteRef, date, label) {
   const taxable = lines.reduce((a, b) => a + b.amt, 0);
   const taxLines = k.tax.lines.map(([l, p]) => ({
     label: `${l} ${pct(p)}`,
-    amt: Math.round(taxable * p),
+    amt: k.taxAmount(taxable, p),
   }));
   const total = taxable + taxLines.reduce((a, b) => a + b.amt, 0);
   const fx = fxOf(c);

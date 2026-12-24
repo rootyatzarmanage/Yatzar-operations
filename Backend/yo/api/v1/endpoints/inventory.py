@@ -117,6 +117,14 @@ def order_options_from_rate(rate):
     }
 
 
+def compatible_order_column_type(group, default_type, column_type):
+    if default_type == column_type:
+        return True
+    if group not in ORDER_OPTION_GROUPS:
+        return False
+    return {default_type, column_type} in ({"number", "percent"}, {"text", "date"})
+
+
 def configured_rate(rate):
     if rate.get("version"):
         return {**rate, **order_options_from_rate(rate)}
@@ -296,7 +304,8 @@ async def put_inventory_columns(workspace_id: UUID, group: str, payload: Invento
     required = REQUIRED_COLUMNS.get(group)
     if ((required and required not in keys) or len(keys) != len(payload.columns)
         or any(not column.label.strip() or (
-            fields.get(column.key) != column.type if column.key in fields else not column.key.startswith("custom_")
+            not compatible_order_column_type(group, fields[column.key], column.type)
+            if column.key in fields else not column.key.startswith("custom_")
         ) for column in payload.columns)):
         raise AppException("Keep the required column and use unique, valid column names and keys.", 422)
     config = deepcopy(workspace.inventory_settings or {})

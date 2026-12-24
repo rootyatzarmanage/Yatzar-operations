@@ -1,3 +1,4 @@
+import math
 from typing import Literal
 from uuid import UUID
 
@@ -93,7 +94,48 @@ class OptionalItem(BaseModel):
     extra: ColumnValues = Field(default_factory=dict, max_length=40)
 
 
+FormulaText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class PricingFormulaColumn(BaseModel, extra="forbid"):
+    key: Annotated[str, StringConstraints(pattern=r"^COL_[A-Z0-9][A-Z0-9_]{0,31}$")]
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    formula: FormulaText
+    apply: Literal["reference", "add", "subtract"] = "reference"
+
+
+PricingName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+PricingGroupKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
+PricingInputKey = Annotated[str, StringConstraints(pattern=r"^INPUT_[A-Z0-9][A-Z0-9_]{0,31}$")]
+PricingConditionKey = Annotated[str, StringConstraints(pattern=r"^COND_[A-Z0-9][A-Z0-9_]{0,31}$")]
+PricingRuleKey = Literal[
+    "Simple", "Standard", "Complex", "sku", "formats", "volume", "express", "existing",
+    "onboarding", "hosting", "term", "gst", "optional", "creationTotal",
+]
+
+
+class PricingInput(BaseModel, extra="forbid"):
+    key: PricingInputKey
+    name: PricingName
+    value: float = Field(allow_inf_nan=False)
+
+
+class PricingCondition(BaseModel, extra="forbid"):
+    key: PricingConditionKey
+    name: PricingName
+    formula: FormulaText
+
+
+class PricingGroup(BaseModel, extra="forbid"):
+    key: PricingGroupKey
+    name: PricingName
+
+
 class CreationAdjustment(BaseModel, extra="forbid"):
+    conditionKey: PricingConditionKey | None = None
+    groupKey: PricingGroupKey | None = None
+    formula: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=512)] | None = None
+    signedFormula: bool = False
     metric: Literal["always", "products", "skus", "extraSkus", "formats", "productSkus", "subtotal"] = "always"
     comparison: Literal["gt", "gte", "eq", "lt", "lte"] = "gt"
     threshold: int = Field(default=0, ge=0)
@@ -106,6 +148,12 @@ class CreationAdjustment(BaseModel, extra="forbid"):
 
     @model_validator(mode="after")
     def validate_percentage(self):
+        if self.signedFormula:
+            if not self.formula:
+                raise ValueError("Enter an adjustment formula.")
+            return self
+        if self.formula and len(self.formula) > 500:
+            raise ValueError("Use at most 500 characters in the formula.")
         if self.basis in {"tiers", "sku", "formats", "creation", "afterDiscount"} and self.value > 1:
             raise ValueError("Enter a percentage between 0 and 100.")
         if self.basis == "excess" and (self.metric in {"always", "subtotal"} or self.comparison not in {"gt", "gte"}):
@@ -115,7 +163,125 @@ class CreationAdjustment(BaseModel, extra="forbid"):
         return self
 
 
+class PricingPreset(BaseModel, extra="forbid"):
+    key: Annotated[str, StringConstraints(pattern=r"^preset_[a-z0-9_]{1,32}$")]
+    name: PricingName
+    rule: PricingRuleKey
+    formula: FormulaText
+    signed: bool = False
+
+
+class OrderTabField(BaseModel, extra="forbid"):
+    key: Annotated[str, StringConstraints(pattern=r"^ROW_[A-Z0-9][A-Z0-9_]{0,31}$")]
+    label: PricingName
+    type: Literal["text", "number", "percent", "date", "status", "yesno"]
+
+
+class OrderTabRow(BaseModel, extra="forbid"):
+    key: str = Field(min_length=1, max_length=64)
+    enabled: bool = True
+    values: ColumnValues = Field(default_factory=dict, max_length=20)
+
+
+class CustomOrderTab(BaseModel, extra="forbid"):
+    groupKey: PricingGroupKey | None = None
+    key: Annotated[str, StringConstraints(pattern=r"^tab_[a-z0-9_]{1,32}$")]
+    name: PricingName
+    enabled: bool = False
+    target: Literal["volume", "creation", "onboarding", "hosting", "optional"] = "creation"
+    selection: Literal["all", "highest", "lowest"] = "all"
+    customerQuantity: bool = False
+    fields: list[OrderTabField] = Field(default_factory=list, max_length=20)
+    rows: list[OrderTabRow] = Field(default_factory=list, max_length=100)
+    condition: FormulaText = "1"
+    priority: FormulaText | None = None
+    formula: FormulaText = "0"
+
+    @model_validator(mode="after")
+    def validate_rows(self):
+        fields = {field.key: field.type for field in self.fields}
+        if "ROW_SELECTED_QUANTITY" in fields:
+            raise ValueError("The selected quantity field comes from customer pricing.")
+        if len(fields) != len(self.fields) or len({row.key for row in self.rows}) != len(self.rows):
+            raise ValueError("Use unique order tab field and row identifiers.")
+        if self.customerQuantity and self.target != "optional":
+            raise ValueError("Customer quantities apply to optional items.")
+        if self.selection != "all" and not self.priority:
+            raise ValueError("Enter a ranking formula for the order tab.")
+        for row in self.rows:
+            for key, value in row.values.items():
+                kind = fields.get(key)
+                if kind in {"number", "percent"} and (type(value) not in (int, float) or not math.isfinite(value)):
+                    raise ValueError("Use numeric values in numeric order tab fields.")
+                if kind in {"status", "yesno"} and type(value) is not bool:
+                    raise ValueError("Use a checkbox value in yes/no order tab fields.")
+                if kind in {"text", "date"} and not isinstance(value, str):
+                    raise ValueError("Use text values in text and date fields.")
+                if kind is None:
+                    raise ValueError("Remove values for deleted order tab fields.")
+        return self
+
+
+class OrderPricingFieldOverride(BaseModel, extra="forbid"):
+    name: PricingName | None = None
+    formula: FormulaText | None = None
+    hidden: bool = False
+
+
 class RateCardInput(BaseModel, extra="forbid"):
+    signedPricingRules: list[PricingRuleKey] = Field(default_factory=list, max_length=14)
+    disabledPricingRules: list[PricingRuleKey] = Field(default_factory=list, max_length=14)
+    hiddenPricingInputs: list[
+        Literal[
+            "tier_simple", "tier_standard", "tier_complex", "inclSku", "sku", "existing", "change",
+            "batch", "validity", "payDays", "gst", "fmtPct", "expressPct", "renewCap",
+        ]
+    ] = Field(default_factory=list, max_length=14)
+    pricingRuleConditions: dict[PricingRuleKey, FormulaText] = Field(default_factory=dict)
+    pricingFieldOverrides: dict[
+        Literal[
+            "PRODUCT_COUNT", "SKU_COUNT", "EXTRA_SKUS", "FORMAT_COUNT", "TIER_TOTAL", "SKU_TOTAL",
+            "FORMAT_TOTAL", "CREATION_SUBTOTAL", "VOLUME_ADJUSTMENT", "AFTER_VOLUME", "EXPRESS_AMOUNT",
+            "EXISTING_FILES", "EXISTING_AMOUNT", "CREATION_BASE",
+        ],
+        OrderPricingFieldOverride,
+    ] = Field(default_factory=dict)
+    customOrderTabs: list[CustomOrderTab] = Field(default_factory=list, max_length=12)
+    pricingPresets: list[PricingPreset] = Field(default_factory=list, max_length=50)
+    pricingFormulas: dict[PricingRuleKey, FormulaText] = Field(default_factory=dict)
+    formulaColumns: list[PricingFormulaColumn] = Field(default_factory=list, max_length=30)
+    pricingInputs: list[PricingInput] = Field(default_factory=list, max_length=30)
+    pricingConditions: list[PricingCondition] = Field(default_factory=list, max_length=30)
+    pricingGroups: list[PricingGroup] | None = Field(default=None, min_length=1, max_length=20)
+    pricingRuleGroups: dict[PricingRuleKey, PricingGroupKey] = Field(default_factory=dict)
+    pricingRateSources: dict[PricingRuleKey, PricingInputKey] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_pricing_configuration(self):
+        for rows in (self.formulaColumns, self.pricingInputs, self.pricingConditions, self.pricingGroups or [], self.customOrderTabs, self.pricingPresets):
+            if len({row.key for row in rows}) != len(rows):
+                raise ValueError("Pricing configuration requires unique identifiers.")
+        inputs = {row.key: row.value for row in self.pricingInputs}
+        groups = {row.key for row in self.pricingGroups} if self.pricingGroups else {
+            "tiers", "creation", "onboarding", "hosting", "tax", "optional"
+        }
+        conditions = {row.key for row in self.pricingConditions}
+        if any(key not in groups for key in self.pricingRuleGroups.values()):
+            raise ValueError("Choose an existing pricing group.")
+        if any(tab.groupKey and tab.groupKey not in groups for tab in self.customOrderTabs):
+            raise ValueError("Choose an existing order tab pricing group.")
+        if any(rule.groupKey and rule.groupKey not in groups for rule in self.adjustments):
+            raise ValueError("Choose an existing adjustment group.")
+        if any(rule.conditionKey and rule.conditionKey not in conditions for rule in self.adjustments):
+            raise ValueError("Choose an existing pricing condition.")
+        valid_sources = {"Simple", "Standard", "Complex", "sku", "formats", "express", "existing", "gst"}
+        for rule, source in self.pricingRateSources.items():
+            if rule not in valid_sources or source not in inputs:
+                raise ValueError("Choose an existing numeric rate source.")
+            if inputs[source] < 0 or (rule in {"formats", "express", "gst"} and inputs[source] > 1):
+                raise ValueError("Use a nonnegative rate, or a decimal from 0 to 1 for percentages.")
+        return self
+
     adjustmentOperations: dict[
         Literal["sku", "formats", "volume", "express", "existing", "onboarding", "hosting", "term", "optional"],
         Literal["add", "subtract"],
@@ -270,6 +436,7 @@ class PricingOptions(BaseModel):
     express: bool
     existing: int = Field(ge=0, le=100000)
     optional: dict[str, Annotated[int, Field(ge=0, le=100000)]] = Field(max_length=50)
+    customOptional: dict[Annotated[str, Field(max_length=101)], Annotated[int, Field(ge=1, le=100000)]] = Field(default_factory=dict, max_length=1200)
 
 
 class WorkflowStep(BaseModel):

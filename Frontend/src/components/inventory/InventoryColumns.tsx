@@ -5,6 +5,14 @@ import type { ColumnGroup, ColumnType, ColumnValues, InventoryColumn, InventoryC
 import { Field, Flag, InventoryMessage, NumberField, TextField, buttonClass, inputClass, inventoryCard, pricingTableClass, primaryClass } from "./InventoryFields";
 
 const types: Record<ColumnType, string> = { text: "Text", number: "Number", percent: "Percent", yesno: "Yes / No", date: "Date", status: "Status" };
+const orderOptionGroups = new Set<ColumnGroup>(["rate", "vol", "plans", "years", "optional"]);
+function compatibleTypes(group: ColumnGroup, key: string, type: ColumnType): ColumnType[] {
+  if (key.startsWith("custom_")) return Object.keys(types) as ColumnType[];
+  if (!orderOptionGroups.has(group)) return [type];
+  if (type === "number" || type === "percent") return ["number", "percent"];
+  if (type === "text" || type === "date") return ["text", "date"];
+  return [type];
+}
 const columns = (values: [string, string, ColumnType][]): InventoryColumn[] => values.map(([key, label, type]) => ({ key, label, type }));
 export const baseColumns: Record<ColumnGroup, InventoryColumn[]> = {
   products: columns([["name", "Product name", "text"], ["model", "Model / series", "text"], ["category", "Category", "text"], ["skus", "SKUs", "number"], ["q1", "Powered or configurable system", "yesno"], ["q2", "Moving, connecting, or multiple parts", "yesno"], ["formats", "Extra formats", "number"], ["active", "Status", "status"], ["description", "Description", "text"]]),
@@ -126,15 +134,15 @@ export function InventoryColumnEditor({ group, title, current, backLabel, onSave
             <th scope="col" className="text-center">Enabled in customer pricing</th>
             <th scope="col" className="text-center">Actions</th></tr></thead>
           <tbody>{draft.map((column, index) => {
-              const custom = column.key.startsWith("custom_");
+              const availableTypes = compatibleTypes(group, column.key, column.type);
               return <tr key={column.key}>
                 <td className="min-w-48">
                   <input aria-label={`Column name ${index + 1}`} className={inputClass} value={column.label} required maxLength={80}
                     onChange={(event) => change(index, { label: event.target.value })} />
                 </td>
-                <td className="w-40 min-w-28"><select aria-label={`Type for ${column.label}`} className={inputClass} value={column.type} disabled={!custom}
+                <td className="w-40 min-w-28"><select aria-label={`Type for ${column.label}`} className={inputClass} value={column.type} disabled={availableTypes.length === 1}
                   onChange={(event) => change(index, { type: event.target.value as ColumnType })}>
-                  {Object.entries(types).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+                  {availableTypes.map((type) => <option key={type} value={type}>{types[type]}</option>)}
                 </select></td>
                 <td className="w-44 text-center">
                   <input type="checkbox" aria-label={`Show ${column.label} in customer pricing`}

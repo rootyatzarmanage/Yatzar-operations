@@ -4,19 +4,20 @@ import type { ColumnGroup, Company, InventoryColumn, InventoryColumns, OrderOpti
 import { adjustmentOperation, calc, CURRENCIES, DEFAULT_RATE, inr, pct, STATES, unitQuantities, ruleCondition, adjustmentBases, isPercentage } from "./documentEngine";
 import { Field, Flag, NumberField, TextField, buttonClass, inputClass, inventoryCard, pricingTableClass, primaryClass } from "./InventoryFields";
 import { ColumnInput, columnValue, columnsFor, displayColumn, inventoryColumnLabel, orderOptionTitles, rateColumnValue } from "./InventoryColumns";
+import { effectivePricingRates } from "./pricingFormulaSettings";
 import { downloadCsv } from "./DocumentPreview";
 
 export function enabledPricingRate(rate?: Rate | null): Rate {
   if (!rate || rate.enabled === false) {
     return { ...DEFAULT_RATE, ...rate, enabled: false, plans: [], vol: [], years: [], optional: [] };
   }
-  return {
+  return effectivePricingRates({
     ...rate,
     plans: rate.plans.filter((plan) => plan.enabled !== false),
     years: rate.years.filter(([, , extra]) => extra?.enabled !== false),
     vol: rate.vol.filter(([, , extra]) => extra?.enabled !== false),
     optional: rate.optional.filter((item) => item.enabled !== false),
-  };
+  });
 }
 
 export function makeClient(profile: Profile, defaults: Record<string, string>, docs: {
@@ -58,7 +59,7 @@ export function RecordPricing({ profile, setProfile, defaults, rate, company, pr
   const options = profile.options;
   const { hostingEnabled, termsEnabled } = result;
   const volumeEnabled = rate.groupsEnabled?.vol !== false;
-  const optionalEnabled = rate.groupsEnabled?.optional !== false;
+  const optionalEnabled = rate.groupsEnabled?.optional !== false && !rate.disabledPricingRules?.includes("optional");
   const fields = { ...defaults, ...profile.fields };
   const patchOptions = (patch: Partial<Profile["options"]>) => setProfile({ ...profile, options: { ...options, ...patch } });
   const patchFields = (patch: Record<string, string>) => setProfile({ ...profile, fields: { ...profile.fields, ...patch } });
@@ -78,15 +79,17 @@ export function RecordPricing({ profile, setProfile, defaults, rate, company, pr
   const optionalColumns = visibleColumns("optional");
   const showPlans = hostingEnabled && planColumns.length > 0;
   const showTerms = termsEnabled && termColumns.length > 0;
+  const customHostingTerm = !termsEnabled && rate.customOrderTabs?.some((tab) => tab.enabled && tab.target === "hosting");
+  const selectableTabs = (rate.customOrderTabs ?? []).filter((tab) => tab.enabled && tab.target === "optional" && tab.customerQuantity);
   const planName = planColumns.find(({ key }) => key === "name");
   const termYears = termColumns.find(({ key }) => key === "years");
   const itemName = optionalColumns.find(({ key }) => key === "name");
   const plan = result.plan;
   const onboardingColumn = planColumns.find(({ key }) => key === "onb");
   const discountColumn = termColumns.find(({ key }) => key === "discount");
-  const selectedExtras = result.optional.filter((item) => item.qty > 0);
+  const selectedExtras = result.optional.filter((item) => item.selected);
   const activeRules = rate.adjustments?.filter((rule) => rule.enabled !== false) ?? [];
-  const appliedAmounts = new Map(result.adjustments.map((row) => [row.index, row.amount]));
+  const appliedAmounts = new Map(result.adjustments.filter((row) => row.index !== undefined).map((row) => [row.index!, row.amount]));
   const term = rate.years.find(([years]) => years === options.years);
   const showExisting = rate.existingOn !== false && rateColumns.some(({ key }) => key === "existing");
   const showExpress = rate.expressOn !== false && rateColumns.some(({ key }) => key === "expressPct");
@@ -99,25 +102,38 @@ export function RecordPricing({ profile, setProfile, defaults, rate, company, pr
   const quoteLines: [string, number][] = [
     ["Product tiers", result.tiers],
   ];
-  if (result.extraSkus) quoteLines.push([`${rate.skuMode === "once" ? "SKU surcharge" : label("rate", "sku", "Extra " + label("products", "skus", "SKUs"))} · ${result.skuUnits} × ${inr(rate.sku)}`, result.skuAmt]);
-  if (result.fmtCount) quoteLines.push([`${label("products", "formats", "Extra formats")} × ${result.fmtCount} (${pct(rate.fmtPct)})`, result.fmtAmt]);
-  if (result.disc) quoteLines.push(["Creation subtotal", result.creationSub],
-    [`${title("vol")} (${pct(result.discPct)} of ${inr(result.volumeBase)})`, -result.disc]);
-  if (result.express) quoteLines.push([`Express (${pct(rate.expressPct)} of ${inr(result.expressBase)})`, result.express]);
+  if (result.skuAmt && rate.pricingFormulas?.sku) quoteLines.push([label("rate", "sku", "Extra SKUs") + " · Formula", result.skuAmt]);
+  else if (!rate.pricingFormulas?.sku && result.extraSkus) quoteLines.push([`${rate.skuMode === "once" ? "SKU surcharge" : label("rate", "sku", "Extra " + label("products", "skus", "SKUs"))} · ${result.skuUnits} × ${inr(rate.sku)}`, result.skuAmt]);
+  if (result.fmtAmt && rate.pricingFormulas?.formats) quoteLines.push([label("products", "formats", "Extra formats") + " · Formula", result.fmtAmt]);
+  else if (!rate.pricingFormulas?.formats && result.fmtCount) quoteLines.push([`${label("products", "formats", "Extra formats")} × ${result.fmtCount} (${pct(rate.fmtPct)})`, result.fmtAmt]);
+  const customVolumeLines = result.customOrderLines.filter(({ target }) => target === "volume");
+  if (result.disc || customVolumeLines.length) quoteLines.push(["Creation subtotal", result.creationSub]);
+  if (result.disc) quoteLines.push([`${title("vol")} (${rate.pricingFormulas?.volume ? "Formula" : pct(result.discPct) + " of " + inr(result.volumeBase)})`, -result.disc]);
+  for (const line of customVolumeLines) quoteLines.push([line.label, line.amount]);
+  if (result.express) quoteLines.push([`Express (${rate.pricingFormulas?.express ? "Formula" : pct(rate.expressPct) + " of " + inr(result.expressBase)})`, result.express]);
   if (result.existing) quoteLines.push([label("rate", "existing", "Existing files"), result.existing]);
-  for (const rule of result.adjustments) quoteLines.push([`${rule.label} · ${rule.base.toLocaleString("en-IN", { maximumFractionDigits: 2 })} × ${rule.rate} · ${rule.basis}`, rule.amount]);
+  for (const rule of result.adjustments) quoteLines.push([rule.base === undefined ? `${rule.label} · ${rule.basis}` : `${rule.label} · ${rule.base.toLocaleString("en-IN", { maximumFractionDigits: 2 })} × ${rule.rate} · ${rule.basis}`, rule.amount]);
   quoteLines.push(["Content creation", result.creation]);
   if (hostingEnabled) {
-    quoteLines.push([`${label("plans", "onb", "Onboarding")} · ${result.onboardingPlan?.name}`, result.onboarding],
+    quoteLines.push([`${label("plans", "onb", "Onboarding")} · ${result.onboardingPlan?.name}`, result.baseOnboarding],
       [`${label("plans", "host", title("plans"))} · ${plan?.name}`, result.hostingGross]);
-    if (result.hostingDisc) quoteLines.push([`${adjustmentOperation(rate, "term") === "add" ? "Hosting term surcharge" : "Hosting discount"} (${pct(result.yDisc)})`, -result.hostingDisc]);
+    if (result.hostingDisc) quoteLines.push([`${adjustmentOperation(rate, "term") === "add" ? "Hosting term surcharge" : "Hosting discount"} (${rate.pricingFormulas?.term ? "Formula" : pct(result.yDisc)})`, -result.hostingDisc]);
   }
+  for (const line of result.customOrderLines) {
+    if (line.target === "hosting" || line.target === "onboarding") quoteLines.push([line.label, line.amount]);
+  }
+  const customOptionalItems = result.customOrderLines.filter(({ target }) => target === "optional");
   quoteLines.push(["Subtotal", result.subtotal]);
   for (const line of result.taxLines) quoteLines.push([line.label, line.amt]);
   const milestones: [string, number][] = [["Milestone 1", result.m1], ["Milestone 2", result.m2]];
-  if (hostingEnabled) milestones.push(["Milestone 3", result.m3]);
+  if (result.hostingPayable) milestones.push(["Milestone 3", result.m3]);
 
   return <div className="space-y-4">
+    {pricingEnabled && result.formulaErrors.length > 0 && <div role="alert"
+      className="rounded-lg border border-error-200 bg-error-50 p-3 text-sm text-error-700 dark:border-error-800 dark:bg-error-500/10 dark:text-error-300">
+      <p className="font-medium">Check the pricing formulas before issuing documents.</p>
+      <ul className="ml-5 list-disc">{result.formulaErrors.map((message) => <li key={message}>{message}</li>)}</ul>
+    </div>}
     <fieldset disabled={readOnly} className={`${inventoryCard} min-w-0`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-medium">Selected products ({profile.products.length})</h2>
@@ -199,7 +215,7 @@ export function RecordPricing({ profile, setProfile, defaults, rate, company, pr
     </fieldset>
     {pricingEnabled ? <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <fieldset disabled={readOnly} className="min-w-0 space-y-4">
-        {(showPlans || showTerms) &&
+        {(showPlans || showTerms || customHostingTerm) &&
           <div className="grid items-start gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))]">
             {showPlans && <section className={inventoryCard}>
               <h2 className="font-medium">{title("plans")}</h2>
@@ -223,6 +239,11 @@ export function RecordPricing({ profile, setProfile, defaults, rate, company, pr
                 <p className="text-xs text-gray-500">{onboardingColumn.label} · One time</p>
                 <p className="text-sm font-medium tabular-nums">{inr(result.onboarding)}</p>
               </div>
+            </section>}
+            {customHostingTerm && <section className={inventoryCard}>
+              <h2 className="font-medium">{title("years")}</h2>
+              <Field label="Hosting term (years)"><input type="number" min={1} max={100} step={1} className={inputClass}
+                value={options.years} onChange={(event) => patchOptions({ years: Math.min(100, Math.max(1, Math.trunc(Number(event.target.value)))) })} /></Field>
             </section>}
             {showTerms && <section className={inventoryCard}>
               <h2 className="font-medium">{title("years")}</h2>
@@ -261,10 +282,19 @@ export function RecordPricing({ profile, setProfile, defaults, rate, company, pr
             <h3 className="font-medium">Creation adjustments</h3>
             {activeRules.map((rule, i) => <div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 p-3 dark:bg-white/5">
               <div><span className="font-medium">{rule.name}</span>
-                <p className="text-xs text-gray-500">{ruleCondition(rule)} · {rule.operation === "add" ? "Add" : "Subtract"} {isPercentage(rule.basis) ? pct(rule.value) : inr(rule.value)} · {adjustmentBases[rule.basis]}</p>
+                <p className="text-xs text-gray-500">{ruleCondition(rule, rate.pricingConditions)} · {rule.signedFormula ? "Formula" : `${rule.operation === "add" ? "Add" : "Subtract"} ${rule.formula
+                  ? "formula result" : `${isPercentage(rule.basis) ? pct(rule.value) : inr(rule.value)} · ${adjustmentBases[rule.basis]}`}`}</p>
               </div>
               <span className="tabular-nums">{appliedAmounts.has(i) ? inr(appliedAmounts.get(i)!) : "Does not apply"}</span>
             </div>)}
+          </div>}
+          {result.formulaColumns.length > 0 && <div className="overflow-x-auto">
+            <table aria-label="Calculated pricing fields" className={pricingTableClass}>
+              <thead><tr>{result.formulaColumns.map((column) => <th key={column.key} scope="col">{column.name}</th>)}</tr></thead>
+              <tbody><tr>{result.formulaColumns.map((column) => <td key={column.key} className="tabular-nums">
+                {column.value.toLocaleString("en-IN", { maximumFractionDigits: 4 })}
+              </td>)}</tr></tbody>
+            </table>
           </div>}
           <details className="group">
             <summary className="mb-3 flex cursor-pointer list-none items-center gap-1 text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -301,10 +331,34 @@ export function RecordPricing({ profile, setProfile, defaults, rate, company, pr
                       onChange={(event) => patchOptions({ optional: { ...options.optional, [item.k]: event.target.checked ? 1 : 0 } })} />
                     {unitQuantities[item.quantity]} · {item.qty}
                   </label>}
-              </td><td className="tabular-nums">{item.qty ? inr(item.amt) : "—"}</td></>}
+              </td><td className="tabular-nums">{item.selected ? inr(item.amt) : "—"}</td></>}
             </tr>)}</tbody>
           </table></div>
         </section>}
+        {selectableTabs.map((tab) => <section className={inventoryCard} key={tab.key}>
+          <h2 className="font-medium">{tab.name}</h2>
+          <div className="overflow-x-auto"><table aria-label={tab.name} className={pricingTableClass}>
+            <thead><tr>{tab.fields.map((field) => <th key={field.key} scope="col">{field.label}</th>)}
+              <th scope="col">Quantity</th><th scope="col">Amount</th></tr></thead>
+            <tbody>{tab.rows.filter((row) => row.enabled).map((row) => {
+              const key = `${tab.key}:${row.key}`;
+              const amount = customOptionalItems.find((item) => item.key === key)?.amount;
+              const nameField = tab.fields.find(({ type }) => type === "text");
+              const name = nameField ? row.values[nameField.key] || tab.name : tab.name;
+              return <tr key={row.key}>{tab.fields.map((field) => <td key={field.key}>{displayColumn(field, row.values[field.key])}</td>)}
+                <td><input type="number" min={0} max={100000} step={1} aria-label={`${name} quantity`} className={`${inputClass} min-w-20`}
+                  value={options.customOptional?.[key] ?? 0} onChange={(event) => {
+                    const next = { ...options.customOptional };
+                    const quantity = Math.min(100000, Math.max(0, Math.trunc(Number(event.target.value))));
+                    if (quantity) next[key] = quantity;
+                    else delete next[key];
+                    patchOptions({ customOptional: next });
+                  }} /></td>
+                <td>{amount == null ? "—" : inr(amount)}</td>
+              </tr>;
+            })}</tbody>
+          </table></div>
+        </section>)}
         <section className={inventoryCard}>
           <h2 className="font-medium">Region and tax</h2>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -342,12 +396,15 @@ export function RecordPricing({ profile, setProfile, defaults, rate, company, pr
             <dt>Total</dt><dd className="text-lg tabular-nums">{inr(result.total)}</dd>
           </div>
         </dl>
-        {selectedExtras.length > 0 && <section className="space-y-2 rounded-lg bg-gray-50 p-3 text-sm dark:bg-white/5">
+        {(selectedExtras.length > 0 || customOptionalItems.length > 0) && <section className="space-y-2 rounded-lg bg-gray-50 p-3 text-sm dark:bg-white/5">
           <h3 className="font-medium">{title("optional")} · Quoted separately</h3>
           <p className="text-xs text-gray-500">Excluded from the quote total and payment milestones.</p>
           {selectedExtras.map((item) => <div key={item.k} className="flex justify-between gap-2">
             <div>{item.name}<p className="text-xs text-gray-500">{item.qty} × {inr(item.rate)} {item.unit}</p></div>
             <span className="tabular-nums">{inr(item.amt)}</span>
+          </div>)}
+          {customOptionalItems.map((item) => <div key={item.key} className="flex justify-between gap-2">
+            <span>{item.label}</span><span className="tabular-nums">{inr(item.amount)}</span>
           </div>)}
           <div className="flex justify-between gap-2 border-t border-gray-200 pt-2 font-medium dark:border-gray-700">
             <span>Optional subtotal before tax</span><span className="tabular-nums">{inr(result.optTotal)}</span>
@@ -377,8 +434,9 @@ export function RecordPricing({ profile, setProfile, defaults, rate, company, pr
           }),
           ...quoteLines.map(([name, amount]) => [name, ...productExportColumns.map(() => ""), amount]),
           ["Total", ...productExportColumns.map(() => ""), result.total],
+          ...customOptionalItems.map((item) => [`Optional · ${item.label}`, ...productExportColumns.map(() => ""), item.amount]),
           ...selectedExtras.map((item) => [`Optional · ${item.name} · ${item.qty} × ${item.rate}`, ...productExportColumns.map(() => ""), item.amt]),
-          ...(selectedExtras.length ? [["Optional subtotal before tax (separate)", ...productExportColumns.map(() => ""), result.optTotal]] : []),
+          ...((selectedExtras.length || customOptionalItems.length) ? [["Optional subtotal before tax (separate)", ...productExportColumns.map(() => ""), result.optTotal]] : []),
         ], "inventory-quote")}><Download size={16} />Export pricing</button>
       </section>
     </div> : <p className="px-1 text-sm text-gray-500">Enable a rate card in Products → Order options to calculate prices.</p>}

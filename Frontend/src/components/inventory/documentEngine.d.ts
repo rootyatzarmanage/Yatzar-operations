@@ -1,4 +1,4 @@
-import type { BuiltinAdjustment, ColumnGroup, Company, CreationAdjustment, OptionalUnit, Product, Profile, Rate, Template } from "@/api/inventory";
+import type { BuiltinAdjustment, ColumnGroup, Company, CreationAdjustment, CustomOrderTab, PricingCondition, OptionalUnit, PricingFormulaColumn, Product, Profile, Rate, Template } from "@/api/inventory";
 
 type Client = Record<string, unknown> & {
   products: Product[];
@@ -16,7 +16,7 @@ export const ruleMetrics: Record<NonNullable<CreationAdjustment["metric"]>, stri
 export const comparisons: Record<NonNullable<CreationAdjustment["comparison"]>, string>;
 export function skuCharge(skus: number, rate: Rate): { extra: number; skuUnits: number; skuAmt: number };
 export const skuModes: Record<NonNullable<Rate["skuMode"]>, string>;
-export function ruleCondition(rule: CreationAdjustment): string;
+export function ruleCondition(rule: CreationAdjustment, conditions?: PricingCondition[]): string;
 export const adjustmentBases: Record<CreationAdjustment["basis"], string>;
 export function isPercentage(basis: CreationAdjustment["basis"]): boolean;
 export const DOC_CSS: string;
@@ -32,6 +32,8 @@ export const PARAM_DEFS: Record<string, { label: string; options: [string, strin
 export const TOKEN_HELP: [string, string][];
 export function documentFieldKeys(template: Pick<Template, "kind" | "body"> & Partial<Template>): string[];
 export function calc(client: Client, rate: Rate, company: Company): {
+  formulaErrors: string[];
+  formulaColumns: (PricingFormulaColumn & { value: number })[];
   n: number;
   skus: number;
   items: { id: string; tier: string; rate: number; extra: number; skuAmt: number; fmtAmt: number; name: string; skus: number; formats: number; line: number }[];
@@ -48,7 +50,7 @@ export function calc(client: Client, rate: Rate, company: Company): {
   disc: number;
   express: number;
   existing: number;
-  adjustments: { index: number; label: string; condition: string; base: number; basis: string; rate: string; amount: number }[];
+  adjustments: { index?: number; label: string; condition: string; base?: number; basis: string; rate: string; amount: number }[];
   plan?: Rate["plans"][number];
   onboardingPlan?: Rate["plans"][number];
   yDisc: number;
@@ -59,11 +61,15 @@ export function calc(client: Client, rate: Rate, company: Company): {
   onboarding: number;
   hosting: number;
   hostingEnabled: boolean;
+  hostingPayable: boolean;
+  baseOnboarding: number;
+  baseHosting: number;
+  customOrderLines: { key: string; label: string; target: CustomOrderTab["target"]; amount: number }[];
   termsEnabled: boolean;
   subtotal: number;
   taxLines: { label: string; amt: number }[];
   total: number;
-  optional: (Rate["optional"][number] & { qty: number; amt: number; quantity: OptionalUnit["quantity"] })[];
+  optional: (Rate["optional"][number] & { qty: number; amt: number; selected: boolean; quantity: OptionalUnit["quantity"] })[];
   optTotal: number;
   m1: number;
   m2: number;

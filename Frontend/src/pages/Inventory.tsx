@@ -7,6 +7,9 @@ import PageMeta from "@/components/common/PageMeta";
 import SummernoteEditor from "@/components/activities/SummernoteEditor";
 import { DocumentPreview, safeDocument } from "@/components/inventory/DocumentPreview";
 import { PRICING_FIELDS, isPercentage, usesPricing, showPricingEditor, renderDoc, DEFAULT_SETTINGS, STAGES, TOKEN_HELP, documentFieldKeys } from "@/components/inventory/documentEngine";
+import { PricingConfiguration, pricingConfigurationTabs } from "@/components/inventory/PricingConfiguration";
+import { validateOrderTabs } from "@/components/inventory/orderTabSettings";
+import { validatePricingFormulas } from "@/components/inventory/pricingFormulaSettings";
 import InventoryDialog from "@/components/inventory/InventoryDialog";
 import { enabledPricingRate, makeClient } from "@/components/inventory/RecordPricing";
 import { inventoryLabels, ColumnInput, InventoryColumnEditor, ManageColumnsButton, columnValue, columnsFor, displayColumn, inventoryColumnLabel } from "@/components/inventory/InventoryColumns";
@@ -124,6 +127,7 @@ export default function Inventory({ section }: { section: "products" | "template
   const [uploadedHtmlName, setUploadedHtmlName] = useState("");
   const [createError, setCreateError] = useState("");
   const [query, setQuery] = useState("");
+  const [pricingConfigTab, setPricingConfigTab] = useState<typeof pricingConfigurationTabs[number]>("Columns");
   const [columnEditor, setColumnEditor] = useState<{ group: ColumnGroup; title: string }>();
   const [tab, setTab] = usePageView("tab", PRODUCT_TABS, "Products");
   const [rate, setRate] = useState(emptyRate);
@@ -179,7 +183,10 @@ export default function Inventory({ section }: { section: "products" | "template
   const updateTemplate = (patch: Partial<Template>) => setTemplate((value) => value ? { ...value, ...patch } : value);
   const title = section === "products" ? "Products" : "Templates";
   const productColumns = columnsFor("products", data?.columns);
-  const openColumnEditor = (group: ColumnGroup, title: string) => setColumnEditor({ group, title });
+  const openColumnEditor = (group: ColumnGroup, title: string) => {
+    setPricingConfigTab("Columns");
+    setColumnEditor({ group, title });
+  };
   const saveColumns = async (group: ColumnGroup, columns: InventoryColumn[], title?: string) => {
     const saved = await saveInventoryColumns(workspace, group, columns, title);
     setData((current) => current && {
@@ -196,7 +203,7 @@ export default function Inventory({ section }: { section: "products" | "template
         (value): value is number => typeof value === "number",
       );
       const hasValues = Boolean(card.version.trim() || card.date || Object.keys(card.extra ?? {}).length)
-        || numbers.some(Number.isFinite);
+        || numbers.some(Number.isFinite) || Boolean(card.customOrderTabs?.length || card.pricingPresets?.length);
       if (!card.enabled && !hasValues) {
         await saveOrderOption(workspace, { group, rate: { enabled: false } });
         return;
@@ -204,9 +211,11 @@ export default function Inventory({ section }: { section: "products" | "template
       if (!card.version.trim() || numbers.some(Number.isNaN)) {
         throw new Error("Enter a rate card version and fill in the rate card amounts.");
       }
+      validatePricingFormulas(card);
+      validateOrderTabs(card);
       for (const rule of card.adjustments ?? []) {
         if (!rule.name.trim() || rule.name.trim().length > 100) throw new Error("Enter an adjustment name of 1 to 100 characters.");
-        if (!Number.isFinite(rule.value) || rule.value < 0 || (isPercentage(rule.basis) && rule.value > 1)) {
+        if (!rule.signedFormula && (!Number.isFinite(rule.value) || rule.value < 0 || (isPercentage(rule.basis) && rule.value > 1))) {
           throw new Error(`Check the amount for ${rule.name}. Percentages must be between 0 and 100.`);
         }
       }
@@ -338,7 +347,24 @@ export default function Inventory({ section }: { section: "products" | "template
           {PRODUCT_TABS.map((name) => <button key={name} type="button" role="tab"
             aria-selected={tab === name} className="app-tab" onClick={() => { if (name !== tab) { setColumnEditor(undefined); setTab(name); } }}>{name}</button>)}
         </div>
-        {columnEditor && canEdit ? <InventoryColumnEditor
+        {columnEditor && canEdit ? <>
+          {columnEditor.group === "rate" && <div className="space-y-3">
+            <div className="app-tab-bar flex flex-wrap items-center justify-between gap-3">
+              <div role="tablist" aria-label="Rate card setup" className="flex flex-wrap gap-x-6">
+                {pricingConfigurationTabs.map((name) => <button key={name} type="button" role="tab" className="app-tab"
+                  aria-selected={pricingConfigTab === name} onClick={() => setPricingConfigTab(name)}>{name}</button>)}
+              </div>
+              {pricingConfigTab !== "Columns" && <div className="flex gap-2">
+                <button type="button" className={buttonClass} onClick={() => setColumnEditor(undefined)}>Back to order options</button>
+                <button type="button" className={primaryClass} disabled={busy}
+                  onClick={() => void save(() => saveOption("rate"), "Rate card saved.")}>Save rate card</button>
+              </div>}
+            </div>
+            {pricingConfigTab !== "Columns" && <fieldset disabled={busy} className="min-w-0">
+              <PricingConfiguration key={pricingConfigTab} tab={pricingConfigTab} rate={rate} setRate={setRate} columns={data.columns} titles={data.order_option_titles} />
+            </fieldset>}
+          </div>}
+          {(columnEditor.group !== "rate" || pricingConfigTab === "Columns") && <InventoryColumnEditor
           key={columnEditor.group}
           group={columnEditor.group}
           title={columnEditor.title}
@@ -347,7 +373,7 @@ export default function Inventory({ section }: { section: "products" | "template
           editableTitle={tab === "Order options"}
           onSave={(next, title) => saveColumns(columnEditor.group, next, title)}
           onClose={() => setColumnEditor((current) => current === columnEditor ? undefined : current)}
-        /> : tab === "Products" ? <>
+        />}</> : tab === "Products" ? <>
           {!product && <section className={inventoryCard}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <input aria-label="Search products" className={`${inputClass} max-w-xs`} placeholder="Search products" value={query} onChange={(event) => setQuery(event.target.value)} />

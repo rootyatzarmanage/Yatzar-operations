@@ -56,7 +56,16 @@ export type OptionalUnit = {
   name: string;
   quantity: "manual" | "order" | "products" | "skus" | "extraSkus" | "formats" | "years" | "months";
 };
+export type PricingFormulaKey = BuiltinAdjustment | "Simple" | "Standard" | "Complex" | "gst" | "creationTotal";
+export type PricingFormulaColumn = { key: string; name: string; formula: string; apply: "reference" | "add" | "subtract" };
+export type PricingInput = { key: string; name: string; value: number };
+export type PricingCondition = { key: string; name: string; formula: string };
+export type PricingGroup = { key: string; name: string };
 export type CreationAdjustment = {
+  conditionKey?: string;
+  groupKey?: string;
+  formula?: string;
+  signedFormula?: boolean;
   metric?: "always" | "products" | "skus" | "extraSkus" | "formats" | "productSkus" | "subtotal";
   comparison?: "gt" | "gte" | "eq" | "lt" | "lte";
   threshold?: number;
@@ -67,7 +76,36 @@ export type CreationAdjustment = {
   value: number;
 };
 export type BuiltinAdjustment = "sku" | "formats" | "volume" | "express" | "existing" | "onboarding" | "hosting" | "term" | "optional";
+export type PricingPreset = { key: string; name: string; rule: PricingFormulaKey; formula: string; signed?: boolean };
+export type CustomOrderTab = {
+  key: string;
+  groupKey?: string;
+  name: string;
+  enabled: boolean;
+  target: "volume" | "creation" | "onboarding" | "hosting" | "optional";
+  selection: "all" | "highest" | "lowest";
+  customerQuantity?: boolean;
+  fields: InventoryColumn[];
+  rows: { key: string; enabled: boolean; values: ColumnValues }[];
+  condition: string;
+  priority?: string;
+  formula: string;
+};
 export type RateCard = {
+  signedPricingRules?: PricingFormulaKey[];
+  disabledPricingRules?: PricingFormulaKey[];
+  hiddenPricingInputs?: string[];
+  pricingRuleConditions?: Partial<Record<PricingFormulaKey, string>>;
+  pricingFieldOverrides?: Record<string, { name?: string | null; formula?: string | null; hidden?: boolean }>;
+  customOrderTabs?: CustomOrderTab[];
+  pricingPresets?: PricingPreset[];
+  pricingInputs?: PricingInput[];
+  pricingConditions?: PricingCondition[];
+  pricingGroups?: PricingGroup[];
+  pricingRuleGroups?: Partial<Record<PricingFormulaKey, string>>;
+  pricingRateSources?: Partial<Record<PricingFormulaKey, string>>;
+  pricingFormulas?: Partial<Record<PricingFormulaKey, string>>;
+  formulaColumns?: PricingFormulaColumn[];
   adjustmentOperations?: Partial<Record<BuiltinAdjustment, CreationAdjustment["operation"]>>;
   tierBases?: Partial<Record<"Simple" | "Standard" | "Complex", "product" | "skus" | "formats">>;
   skuMode?: "excess" | "all" | "once";
@@ -117,7 +155,7 @@ export type Profile = {
   fields: Record<string, string>;
   params: Record<string, string>;
   products: Product[];
-  options: { onboardingPlan?: string; termDiscounts?: Record<string, number>; autoPlan?: boolean; plan: string; years: number; express: boolean; existing: number; optional: Record<string, number> };
+  options: { onboardingPlan?: string; termDiscounts?: Record<string, number>; autoPlan?: boolean; plan: string; years: number; express: boolean; existing: number; optional: Record<string, number>; customOptional?: Record<string, number> };
   steps: Record<string, { done?: boolean; na?: boolean; date?: string; note?: string }>;
   batches: { delivered: number; approved: number };
   outcome: string;
