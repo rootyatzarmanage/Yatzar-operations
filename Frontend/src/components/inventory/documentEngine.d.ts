@@ -1,4 +1,4 @@
-import type { ColumnGroup, Company, Product, Profile, Rate, Template } from "@/api/inventory";
+import type { BuiltinAdjustment, ColumnGroup, Company, CreationAdjustment, OptionalUnit, Product, Profile, Rate, Template } from "@/api/inventory";
 
 type Client = Record<string, unknown> & {
   products: Product[];
@@ -8,6 +8,17 @@ type Client = Record<string, unknown> & {
   params: Profile["params"];
   goLiveStep?: string | null;
 };
+export const PRICING_FIELDS: Record<string, string>;
+export function usesPricing(template: Pick<Template, "body" | "subject">): boolean;
+export function showPricingEditor(template: Template): boolean;
+export const unitQuantities: Record<OptionalUnit["quantity"], string>;
+export const ruleMetrics: Record<NonNullable<CreationAdjustment["metric"]>, string>;
+export const comparisons: Record<NonNullable<CreationAdjustment["comparison"]>, string>;
+export function skuCharge(skus: number, rate: Rate): { extra: number; skuUnits: number; skuAmt: number };
+export const skuModes: Record<NonNullable<Rate["skuMode"]>, string>;
+export function ruleCondition(rule: CreationAdjustment): string;
+export const adjustmentBases: Record<CreationAdjustment["basis"], string>;
+export function isPercentage(basis: CreationAdjustment["basis"]): boolean;
 export const DOC_CSS: string;
 export const STAGES: string[];
 export const DOC_STATUSES: string[];
@@ -23,7 +34,27 @@ export function documentFieldKeys(template: Pick<Template, "kind" | "body"> & Pa
 export function calc(client: Client, rate: Rate, company: Company): {
   n: number;
   skus: number;
-  items: { id: string; tier: string; name: string; skus: number; formats: number; line: number }[];
+  items: { id: string; tier: string; rate: number; extra: number; skuAmt: number; fmtAmt: number; name: string; skus: number; formats: number; line: number }[];
+  tiers: number;
+  skuAmt: number;
+  fmtAmt: number;
+  extraSkus: number;
+  skuUnits: number;
+  fmtCount: number;
+  creationSub: number;
+  volumeBase: number;
+  expressBase: number;
+  discPct: number;
+  disc: number;
+  express: number;
+  existing: number;
+  adjustments: { index: number; label: string; condition: string; base: number; basis: string; rate: string; amount: number }[];
+  plan?: Rate["plans"][number];
+  onboardingPlan?: Rate["plans"][number];
+  yDisc: number;
+  years: number;
+  hostingGross: number;
+  hostingDisc: number;
   creation: number;
   onboarding: number;
   hosting: number;
@@ -32,6 +63,7 @@ export function calc(client: Client, rate: Rate, company: Company): {
   subtotal: number;
   taxLines: { label: string; amt: number }[];
   total: number;
+  optional: (Rate["optional"][number] & { qty: number; amt: number; quantity: OptionalUnit["quantity"] })[];
   optTotal: number;
   m1: number;
   m2: number;
@@ -49,4 +81,11 @@ export function renderDoc(client: Client, template: Template, meta: { draft?: bo
   invoice?: { milestone: string; total: number; fmt: (amount: number) => string };
 };
 export function pageHTML(body: string, company: Company, label?: (group: ColumnGroup, key: string, fallback: string) => string): string;
+export function pct(value: number): string;
 export function inr(value: number): string;
+
+export function adjustmentOperation(rate: Rate, key: BuiltinAdjustment): "add" | "subtract";
+
+export const tierBases: Record<NonNullable<Rate["tierBases"]>[keyof Rate["tiers"]] & string, string>;
+type CalculationBasis = "skuMode" | "formatBase" | "volumeBase" | "expressBase" | "existingBase" | "onboardingBase" | "hostingBase" | "termBase" | "optionalBase";
+export const calculationBases: { [Key in CalculationBasis]: Record<NonNullable<Rate[Key]>, string> };

@@ -52,7 +52,13 @@ body { font: 10pt sans-serif; color: #202a36; line-height: 1.5; }
 h1, h2, h3 { color: #174c77; break-after: avoid; }
 table { width: 100%; border-collapse: collapse; margin: 8pt 0; }
 td, th { padding: 4pt; vertical-align: top; }
-.grid td, .grid th { border: 1px solid #cbd5e1; }
+.grid { font-size: 8.5pt; line-height: 1.25; }
+.grid td, .grid th { border: 1px solid #cbd5e1; padding: 3pt; }
+.grid.sm { font-size: 7.5pt; table-layout: fixed; }
+.grid.sm td, .grid.sm th { padding: 2pt; overflow-wrap: anywhere; }
+.grid th, .grid tr.grand td { background: #1f4e9a; color: white; font-weight: bold; }
+.grid tr.sec td { background: #eaf0f8; color: #1f4e9a; font-weight: bold; }
+.grid tr.tot td { font-weight: bold; }
 th { background: #edf4f9; text-align: left; } tr { break-inside: avoid; }
 .r { text-align: right; }.ref,.muted,.lh-addr { color: #536477; }
 .lh { border-bottom: 1px solid #cbd5e1; padding-bottom: 8pt; }
@@ -115,7 +121,7 @@ def update_progress(contact, code, meta, day, settings):
     if not matches:
         return
     profile = contact.inventory_profile or {}
-    steps = dict(profile.get("steps", {})) if contact.inventory_profile is not None else {
+    steps = dict(profile.get("steps", {})) if "steps" in profile else {
         step["id"]: {"done": True} for step in items if step.get("initially_complete")
     }
     changed = False
@@ -136,7 +142,7 @@ def make_pdf(html):
         raise ValueError("External resources are disabled for inventory PDFs.")
 
     return HTML(string=f'<meta charset="utf-8"><style>{PDF_STYLE}</style>{html}',
-                url_fetcher=reject_external).write_pdf()
+                url_fetcher=reject_external).write_pdf(presentational_hints=True)
 
 
 async def deliver_inventory_mail(mail_id):

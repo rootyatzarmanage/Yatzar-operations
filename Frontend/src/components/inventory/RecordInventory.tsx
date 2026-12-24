@@ -3,10 +3,10 @@ import { useEffect, useMemo, useState } from "react";
 import { TriangleAlert } from "lucide-react";
 import { useBlocker } from "react-router";
 import {
-  createInventoryFolder, deleteInventoryFile, downloadInventoryFile, findTemplateVersion, getDocument, getInventory, getInventoryMail, getInventoryRecord, issueDocument, moveInventoryFile, renameInventoryFile, saveInventoryProfile, setInventoryFileFavourite, subscribeToInventoryUpdates, uploadInventoryFile,
+  createInventoryFolder, deleteInventoryFile, discardInventoryDraft, downloadInventoryFile, findTemplateVersion, getDocument, getInventory, getInventoryMail, getInventoryRecord, issueDocument, moveInventoryFile, renameInventoryFile, saveInventoryProfile, setInventoryFileFavourite, subscribeToInventoryUpdates, uploadInventoryFile,
   withProfileDefaults, type Company, type InventoryRecord, type IssuedDocument, type Mail, type Profile, type Template,
 } from "@/api/inventory";
-import { DEFAULT_RATE, DEFAULT_SETTINGS, CLIENT_FIELD_MAP, SETTINGS_FIELD_MAP, PARAM_DEFS, STAGES, calc, documentFieldKeys, pageHTML, renderDoc } from "./documentEngine";
+import { showPricingEditor, DEFAULT_SETTINGS, CLIENT_FIELD_MAP, SETTINGS_FIELD_MAP, PARAM_DEFS, STAGES, calc, documentFieldKeys, pageHTML, renderDoc } from "./documentEngine";
 import { DocumentPreview, downloadWord, printDocument, safeDocument } from "./DocumentPreview";
 import { Field, InventoryMessage, TextField, TemplateTypeSelect, buttonClass, inputClass, inventoryCard, primaryClass, tableClass } from "./InventoryFields";
 import { enabledPricingRate, makeClient, RecordPricing } from "./RecordPricing";
@@ -37,6 +37,8 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
   const [config, setConfig] = useState<Awaited<ReturnType<typeof getInventory>>>();
   const [entry, setEntry] = useState<InventoryRecord>();
   const [profile, setProfile] = useState<Profile>();
+  const [draft, setDraft] = useState<Profile>();
+  const [editingDraft, setEditingDraft] = useState(false);
   const [savedProfile, setSavedProfile] = useState<Profile>();
   const [templateKind, setTemplateKind] = useState<Template["kind"]>("doc");
   const [code, setCode] = useState("");
@@ -96,17 +98,16 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
       if (!current) return;
       setConfig(settings);
       setEntry(details);
-      const rate = enabledPricingRate({
-        ...DEFAULT_RATE, plans: [], years: [], ...settings.rate, ...settings.order_options,
-      });
+      const rate = enabledPricingRate(settings.rate);
       const initial = withProfileDefaults(
         details.profile,
-        rate.plans.find((plan) => plan.name === "Starter")?.name ?? rate.plans[0]?.name ?? "",
+        rate.plans[0]?.name ?? "",
         rate.years[0]?.[0] ?? 1,
         settings.progress,
       );
       setProfile(initial);
       setSavedProfile(initial);
+      setDraft(details.draft ?? undefined);
       setCode((value) => value || settings.templates.find((template) => template.kind === "doc" && !template.internal)?.code || settings.templates.find((template) => !template.internal)?.code || "");
     }).catch((reason: unknown) => { if (current) setError(errorText(reason)); });
     return () => { current = false; };
@@ -165,7 +166,7 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
     <InventoryMessage error={error} />{!error && <p role="status">Loading record inventory…</p>}
   </div>;
 
-  const rate = enabledPricingRate(config.rate ?? DEFAULT_RATE);
+  const rate = enabledPricingRate(config.rate);
   const pricingEnabled = Boolean(config.rate) && rate.enabled !== false;
   const label = inventoryLabels(config.columns, config.order_option_titles);
   const documentLabel = (key: string) => {
@@ -180,7 +181,7 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
     if (editedValue !== undefined) company[setting] = editedValue;
   }
   const client = makeClient(profile, entry.defaults, entry.documents, customerNumber || record);
-  if (!rate.plans.some((plan) => plan.name === client.opt.plan)) client.opt = { ...client.opt, plan: rate.plans[0]?.name ?? "" };
+  if (!rate.plans.some((plan) => plan.name === client.opt.plan)) client.opt = { ...client.opt, autoPlan: true, plan: rate.plans[0]?.name ?? "" };
   if (!rate.years.some(([years]) => years === client.opt.years)) client.opt = { ...client.opt, years: rate.years[0]?.[0] ?? 1 };
   const getRender = (item: Template, pending = false) => {
     const values = { ...client };
@@ -227,7 +228,11 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
   const editableBlankCount = documentFields.filter((key) => !valueForDocumentField(key).trim()).length;
   const saveDetails = async () => {
     if (!dirty) return;
-    const saved = await saveInventoryProfile(workspace, record, profile);
+    const saved = await saveInventoryProfile(workspace, record, profile, editingDraft ? "finish" : "save");
+    if (editingDraft) {
+      setDraft(undefined);
+      setEditingDraft(false);
+    }
     setProfile(saved);
     setSavedProfile(saved);
   };
@@ -313,17 +318,42 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
       { ...current, params: { ...current.params, [key]: value } };
     });
   };
+  const pricingPanel = <RecordPricing profile={{ ...profile, options: pricingEnabled ? client.opt : profile.options }} setProfile={setProfile}
+      defaults={entry.defaults} rate={rate} company={company} products={config.products} columns={config.columns}
+      titles={config.order_option_titles} readOnly={!canUpdate || busy} pricingEnabled={pricingEnabled} />;
+  const showDocumentPricing = template && showPricingEditor(template);
+  const saveDraft = async () => {
+    const saved = await saveInventoryProfile(workspace, record, profile, "draft");
+    setDraft(saved);
+    setEditingDraft(false);
+    setProfile(savedProfile);
+  };
+  const detailActions = canUpdate && <div className="flex flex-wrap items-center justify-end gap-2">
+    {draft && !editingDraft && <div className="mr-auto flex flex-wrap items-center gap-2 text-xs text-gray-500">
+      <span>{draft.version === savedProfile?.version ? "Private draft saved" : "The record changed since this draft was saved."}</span>
+      <button type="button" className={buttonClass} disabled={busy || dirty} onClick={() => {
+        // Resume record fields and pricing without rolling back newer progress or version information.
+        setProfile({ ...profile, products: draft.products, options: draft.options, params: draft.params, fields: draft.fields });
+        setEditingDraft(true);
+      }}>Resume draft</button>
+      <button type="button" className={buttonClass} disabled={busy} onClick={() => void perform(async () => {
+        await discardInventoryDraft(workspace, record);
+        setDraft(undefined);
+      }, "Draft discarded.")}>Discard draft</button>
+    </div>}
+    {editingDraft && <span className="mr-auto text-xs text-gray-500">Editing your draft · Save details to apply it to this record.</span>}
+    {dirty && !editingDraft && <span className="text-xs text-gray-500">Unsaved changes</span>}
+    <button type="button" className={buttonClass} disabled={busy || !dirty || (!!draft && !editingDraft)}
+      title="Keep a private copy and return to the saved record"
+      onClick={() => void perform(saveDraft, "Private draft saved. Showing saved record details.")}>Save draft</button>
+    <button type="button" className={primaryClass} disabled={busy || !dirty}
+      onClick={tab === "Documents" ? saveDocumentFields : () => void perform(saveDetails, "Record details saved.")}>Save details</button>
+  </div>;
   const visibleIssuedPreview = issuedPreview?.id === selectedVersion?.id ? issuedPreview : undefined;
   return <div className="space-y-4 text-gray-800 dark:text-gray-200" aria-busy={busy}>
     {tab !== "Progress" && <InventoryMessage error={error} message={message} />}
-    {canUpdate && tab === "Pricing" && <div className="flex flex-wrap items-center justify-end gap-3">
-      <p className="min-h-5 text-sm text-gray-500">{dirty ? "You have unsaved record details." : "\u00a0"}</p>
-      <button type="button" className={primaryClass} disabled={busy || !dirty}
-        onClick={() => void perform(saveDetails, "Record details saved.")}>Save details</button>
-    </div>}
-    {tab === "Pricing" && <RecordPricing profile={{ ...profile, options: pricingEnabled ? client.opt : profile.options }} setProfile={setProfile}
-      defaults={entry.defaults} rate={rate} company={company} products={config.products} columns={config.columns}
-      titles={config.order_option_titles} readOnly={!canUpdate || busy} pricingEnabled={pricingEnabled} />}
+    {tab === "Pricing" && detailActions}
+    {tab === "Pricing" && pricingPanel}
     {tab === "Progress" && <RecordProgress workflow={config.progress} profile={profile} setProfile={setProfile} readOnly={!canUpdate || busy}
       openDocument={openTemplate} documentCodes={recordTemplates.map((item) => item.code)} batchTotal={calc(client, rate, company).batches}
       save={canUpdate ? { dirty, busy, run: () => void perform(saveDetails, "Progress saved.") } : undefined} message={message} error={error} />}
@@ -351,6 +381,7 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
           <button type="button" className={`${buttonClass} text-error-700 dark:text-error-300`} disabled={busy} onClick={() => {
             setLeaveError("");
             setProfile(savedProfile);
+            setEditingDraft(false);
             blocker.proceed();
           }}>Discard</button>
           <button type="button" className={primaryClass} disabled={busy} onClick={() => void perform(async () => {
@@ -379,7 +410,7 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
           </div>;
         })}
       </aside>
-      {template && render && <section className={inventoryCard}>
+      {template && render && <section className={`${inventoryCard} min-w-0`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h2 className="font-semibold">{template.name}</h2><p className="text-xs text-gray-500">{template.reference_code ?? template.code} · Version {template.version}</p></div>
           {template.kind === "doc" ? <div className="flex flex-wrap gap-2">
@@ -422,6 +453,17 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
           {visibleIssuedPreview?.html !== undefined ? <DocumentPreview html={visibleIssuedPreview.html} title={`${template.name} issued preview`} />
             : !visibleIssuedPreview?.error && <p role="status" className="text-sm text-gray-500">Loading document version…</p>}
         </> : <>
+        {detailActions}
+        {showDocumentPricing && <details className="min-w-0 rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+          <summary className="cursor-pointer text-sm font-medium">
+            Products and pricing · {profile.products.length} {profile.products.length === 1 ? "product" : "products"}
+            {pricingEnabled && ` · ${render.values.NO_SKUS} ${label("products", "skus", render.values.NO_SKUS === 1 ? "SKU" : "SKUs")} · ${render.values.TOTAL}`}
+          </summary>
+          <div className="mt-3 space-y-3">
+            <p className="text-sm text-gray-500">Changes update the quotation and product schedule for this record.</p>
+            {pricingPanel}
+          </div>
+        </details>}
         <fieldset disabled={!canUpdate || busy} className="space-y-3">
           {template.params.map((param) => PARAM_DEFS[param] && <Field key={param} label={PARAM_DEFS[param].label}>
             <select className={inputClass} value={profile.params[param] || PARAM_DEFS[param].options[0][0]}
@@ -430,10 +472,7 @@ export default function RecordInventory({ workspace, record, stage, customerNumb
             </select>
           </Field>)}
           <details open={fieldsExpanded} onToggle={(event) => setFieldsExpanded(event.currentTarget.open)} className="relative rounded-lg border border-gray-200 p-3 dark:border-gray-800">
-            <summary className={`min-h-9 cursor-pointer text-sm font-medium ${canUpdate ? "pr-64" : ""}`}>Document fields — changes stay unsaved until you save or issue{editableBlankCount ? ` · ${editableBlankCount} blank` : ""}</summary>
-            {canUpdate && <div className="absolute right-3 top-3 flex items-center gap-2"><span className="w-28 text-right text-xs text-gray-500">{dirty ? "Unsaved changes" : "\u00a0"}</span>
-              <button type="button" className={primaryClass} disabled={busy || !dirty}
-                onClick={saveDocumentFields}>Save fields</button></div>}
+            <summary className="cursor-pointer text-sm font-medium">Document fields{editableBlankCount ? ` · ${editableBlankCount} blank` : ""}</summary>
             <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {documentFields.map((key) => {
                 return <TextField label={documentLabel(key)} key={key}

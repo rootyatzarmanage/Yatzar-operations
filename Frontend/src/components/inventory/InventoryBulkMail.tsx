@@ -4,7 +4,7 @@ import { Component, type Dispatch, type ErrorInfo, type ReactNode, type SetState
 import SummernoteEditor from "@/components/activities/SummernoteEditor";
 import { findTemplateVersion, getInventory, getInventoryRecord, saveInventoryBatch, saveInventoryProfile, saveInventorySettings, withProfileDefaults, type InventoryBatchMessage, type InventoryRecord, type IssuedDocument, type Mail as InventoryMailType, type Sender, type Template } from "@/api/inventory";
 import { DocumentPreview, safeDocument } from "./DocumentPreview";
-import { CLIENT_FIELD_MAP, DEFAULT_RATE, DEFAULT_SETTINGS, SETTINGS_FIELD_MAP, documentFieldKeys, renderDoc, pageHTML } from "./documentEngine";
+import { CLIENT_FIELD_MAP, PRICING_FIELDS, DEFAULT_SETTINGS, SETTINGS_FIELD_MAP, documentFieldKeys, renderDoc, pageHTML } from "./documentEngine";
 import { Field, InventoryMessage, TextField, buttonClass, inputClass, primaryClass } from "./InventoryFields";
 import { enabledPricingRate, makeClient } from "./RecordPricing";
 import { columnsFor, inventoryLabels } from "./InventoryColumns";
@@ -189,7 +189,7 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
     return () => { mounted = false; };
   }, [workspace, targetsKey]);
 
-  const savedRate = config?.rate ?? DEFAULT_RATE;
+  const savedRate = config?.rate;
   const rate = useMemo(() => enabledPricingRate(savedRate), [savedRate]);
   const company: Record<string, string | boolean> = { ...DEFAULT_SETTINGS, email: config?.workspace_from ?? "", ...config?.company };
   const workspaceLabel = inventoryLabels(config?.columns, config?.order_option_titles);
@@ -205,9 +205,10 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
   const docOptions = config?.templates.filter((item) => item.kind === "doc" && !item.internal) ?? [];
   const selected = targets.filter((target) => chosen.includes(target.id));
   const active = selected.find((target) => target.id === previewId) ?? selected[0] ?? targets[0];
-  const pricingFieldTokens = ["QUOTE_TABLE", "SCHEDULE_TABLE", "PAYMENT_TABLE", "OPTIONAL_TABLE", "RENEWAL_TABLE", "INVOICE_TABLE", "INVOICE_AMOUNT", "NO_PRODUCTS", "NO_SKUS", "PLAN", "TERM_YEARS", "SUBTOTAL", "TOTAL", "CREATION_TOTAL", "ONBOARDING", "HOSTING_TOTAL", "M1", "M2", "M3", "TAX_NOTE", "CURRENCY_NOTE"];
+  const pricingFieldTokens = [...Object.keys(PRICING_FIELDS), "INVOICE_AMOUNT", "TAX_NOTE", "CURRENCY_NOTE"];
   const orderFieldTokens = ["ORDER_REF", "AGREEMENT_REF", "PRODUCT_CATEGORIES", "NO_BATCHES", "WORKING_DAYS", "DELIVERY_MODE", "BATCH_SIZE", "RATE_VERSION", "RATE_EXISTING", "RATE_CHANGE", "RATE_SKU", "INCL_SKUS", "FMT_PCT", "EXPRESS_PCT", "RENEW_CAP", "PAY_DAYS"];
   const tokenLabels: Record<string, string> = {
+    ...PRICING_FIELDS,
     NO_SKUS: workspaceLabel("products", "skus", "NO SKUS"),
     PLAN: workspaceLabel("plans", "name", "PLAN"),
     TERM_YEARS: workspaceLabel("years", "years", "TERM YEARS"),
@@ -280,7 +281,7 @@ function InventoryBulkMailContent({ workspace, targets: suppliedTargets, initial
     });
     const fieldText = (key: string) => {
       if (key.includes(".")) return String(valueFor(key) ?? "");
-      if (params[key] !== undefined) return params[key];
+      if (!Object.hasOwn(PRICING_FIELDS, key) && params[key] !== undefined) return params[key];
       const value = result.values[key];
       return value == null ? "" : readText(String(value));
     };

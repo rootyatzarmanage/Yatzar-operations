@@ -1,20 +1,21 @@
 import { usePageView } from "@/hooks/usePageQuery";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { useEffect, useMemo, useState } from "react";
-import { deleteProduct, deleteTemplate, getInventory, saveInventoryColumns, saveInventoryProgress, saveInventorySettings, saveOrderOption, saveProduct, saveTemplate, type ColumnGroup, type InventoryColumn, type OrderOptionGroup, type OrderOptionTitles, type Product, type ProgressWorkflow, type Rate, type Template } from "@/api/inventory";
+import { withProfileDefaults, deleteProduct, deleteTemplate, getInventory, saveInventoryColumns, saveInventoryProgress, saveInventorySettings, saveOrderOption, saveProduct, saveTemplate, type ColumnGroup, type InventoryColumn, type OrderOptionGroup, type OrderOptionTitles, type Product, type ProgressWorkflow, type Rate, type Template } from "@/api/inventory";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import SummernoteEditor from "@/components/activities/SummernoteEditor";
 import { DocumentPreview, safeDocument } from "@/components/inventory/DocumentPreview";
-import { DEFAULT_SETTINGS, STAGES, TOKEN_HELP, documentFieldKeys } from "@/components/inventory/documentEngine";
+import { PRICING_FIELDS, isPercentage, usesPricing, showPricingEditor, renderDoc, DEFAULT_SETTINGS, STAGES, TOKEN_HELP, documentFieldKeys } from "@/components/inventory/documentEngine";
 import InventoryDialog from "@/components/inventory/InventoryDialog";
-import { ColumnInput, InventoryColumnEditor, ManageColumnsButton, columnValue, columnsFor, displayColumn, inventoryColumnLabel } from "@/components/inventory/InventoryColumns";
+import { enabledPricingRate, makeClient } from "@/components/inventory/RecordPricing";
+import { inventoryLabels, ColumnInput, InventoryColumnEditor, ManageColumnsButton, columnValue, columnsFor, displayColumn, inventoryColumnLabel } from "@/components/inventory/InventoryColumns";
 import { CompanySettings, OrderOptions } from "@/components/inventory/OrderOptions";
 import ProgressWorkflowEditor from "@/components/inventory/ProgressWorkflowEditor";
 import { Field, Flag, InventoryMessage, TextField, TemplateTypeSelect, buttonClass, inputClass, inventoryCard, pricingTableClass, primaryClass } from "@/components/inventory/InventoryFields";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
-import { Eye, FileCode2, FilePlus2, Pencil, Search, Trash2, Upload } from "lucide-react";
+import { Eye, FileCode2, FilePlus2, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
 
 const newProduct = (): Product => ({
   id: crypto.randomUUID(), name: "", model: "", category: "", description: "", q1: "N", q2: "N", skus: 1, formats: 0, active: true,
@@ -190,7 +191,7 @@ export default function Inventory({ section }: { section: "products" | "template
   };
   const saveOption = async (group: "rate" | OrderOptionGroup) => {
     if (group === "rate") {
-      const { plans, years, vol, optional, groupsEnabled, ...card } = rate;
+      const { plans, years, vol, optional, optionalUnits, groupsEnabled, ...card } = rate;
       const numbers = [...Object.values(card), ...Object.values(card.tiers)].filter(
         (value): value is number => typeof value === "number",
       );
@@ -203,18 +204,30 @@ export default function Inventory({ section }: { section: "products" | "template
       if (!card.version.trim() || numbers.some(Number.isNaN)) {
         throw new Error("Enter a rate card version and fill in the rate card amounts.");
       }
+      for (const rule of card.adjustments ?? []) {
+        if (!rule.name.trim() || rule.name.trim().length > 100) throw new Error("Enter an adjustment name of 1 to 100 characters.");
+        if (!Number.isFinite(rule.value) || rule.value < 0 || (isPercentage(rule.basis) && rule.value > 1)) {
+          throw new Error(`Check the amount for ${rule.name}. Percentages must be between 0 and 100.`);
+        }
+      }
       const result = await saveOrderOption(workspace, { group, rate: { ...card, version: card.version.trim() } });
       if (result.rate) {
         const savedCard = result.rate;
-        setRate((current) => ({ ...savedCard, plans: current.plans, years: current.years,
-          vol: current.vol, optional: current.optional, groupsEnabled: current.groupsEnabled }));
+        setRate({ ...savedCard, plans, years, vol, optional, optionalUnits, groupsEnabled });
       }
       return;
     }
     const enabled = rate.groupsEnabled?.[group] ?? rate[group].length > 0;
+    if (group === "optional" && rate.optionalUnits) {
+      const names = rate.optionalUnits.map((unit) => unit.name.trim().toLowerCase());
+      if (names.some((name) => !name || name.length > 100) || names.length !== new Set(names).size) {
+        throw new Error("Give each unit a unique name of 1 to 100 characters.");
+      }
+    }
     const result = await saveOrderOption(workspace, group === "plans" ? { group, enabled, rows: rate.plans }
-      : group === "optional" ? { group, enabled, rows: rate.optional } : { group, enabled, rows: rate[group] });
+      : group === "optional" ? { group, enabled, rows: rate.optional, optionalUnits: rate.optionalUnits } : { group, enabled, rows: rate[group] });
     setRate((current) => ({ ...current, [group]: result.order_options[group],
+      optionalUnits: group === "optional" ? result.order_options.optionalUnits : current.optionalUnits,
       groupsEnabled: { ...current.groupsEnabled, [group]: result.order_options.groupsEnabled?.[group] } }));
   };
   const beginTemplate = (draft: Template) => {
@@ -254,7 +267,19 @@ export default function Inventory({ section }: { section: "products" | "template
   const templateList = (data?.templates ?? []).filter((item) => item.kind === templateKind && `${item.name} ${item.reference_code ?? item.code}`.toLowerCase().includes(query.toLowerCase()));
   const templateEditable = template && (template.version ? canEdit : canCreate);
   const productEditable = product && (data?.products.some((item) => item.id === product.id) ? canEdit : canCreate);
+  const previewPricing = template && (preview || !templateEditable) && usesPricing(template);
+  const pricingPreview = () => {
+    if (!template || !data || !previewPricing || !data.rate || data.rate.enabled === false) return template?.body ?? "";
+    const saved = enabledPricingRate(data.rate);
+    const profile = withProfileDefaults(null, "", saved.years[0]?.[0] ?? 1);
+    profile.products = [{ id: "example", name: "Sample product", category: "", description: "", model: "",
+      q1: "N", q2: "N", skus: 1, formats: 1, active: true }];
+    profile.params = template.defaults;
+    return renderDoc(makeClient(profile, {}, [], ""), template, { draft: true }, saved, company,
+      { label: inventoryLabels(data.columns, data.order_option_titles) }).html;
+  };
   const mergeOptions = [
+    ...Object.entries(PRICING_FIELDS).map(([key, name]) => ({ token: `{{${key}}}`, label: `Pricing · ${name}` })),
     ...["contacts", "leads", "customers"].flatMap((module) => ["name", "first_name", "last_name", "company", "email", "phone", "address", "city", "tag", "lead_source", "lead_status", "owner", "customer_id"].map((field) => ({ token: `{${module}.${field}}`, label: `${module} · ${field.replaceAll("_", " ")}` }))),
     ...[...new Set([...Object.keys(company), ...columnsFor("company", data?.columns).map(({ key }) => key)])]
       .filter((key) => typeof company[key] !== "boolean")
@@ -281,6 +306,8 @@ export default function Inventory({ section }: { section: "products" | "template
               <option value="doc">Document</option><option value="email">Email</option>
             </select></Field>
           </div>
+          <Flag label="Show Products and pricing on this template" checked={showPricingEditor(newTemplateDraft)}
+            onChange={(show_pricing) => setNewTemplateDraft({ ...newTemplateDraft, show_pricing })} />
           <Field label="Generated code"><input className={`${inputClass} bg-gray-50 font-mono dark:bg-gray-800`} value={newTemplateDraft.code} readOnly /></Field>
           <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-brand-300 bg-brand-25 p-4 text-sm text-gray-700 hover:bg-brand-50 dark:border-brand-500/40 dark:bg-brand-500/10 dark:text-gray-200">
             <Upload size={20} className="shrink-0 text-brand-500"/><span><strong className="block">Upload HTML template</strong><span className="text-xs text-gray-500">{uploadedHtmlName || "Choose a .html or .htm file, up to 120 KB"}</span></span>
@@ -439,7 +466,14 @@ export default function Inventory({ section }: { section: "products" | "template
                 } })}><Trash2 size={16}/>Delete</button>}
             </div>
           </header>
-          {preview || !templateEditable ? <DocumentPreview html={template.body} title="Template preview" /> : <>
+          {preview || !templateEditable ? <>
+            {previewPricing && <p className="text-sm text-gray-500">
+              {data.rate && data.rate.enabled !== false
+                ? "Sample preview with one Simple product, one SKU and one extra format. Record documents use the saved workspace rates and selected products."
+                : "Enable the rate card in Products → Order options to preview pricing."}
+            </p>}
+            <DocumentPreview html={pricingPreview()} title="Template preview" />
+          </> : <>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <TextField label="Name" value={template.name} onChange={(name) => updateTemplate({ name })} />
               <Field label="Code"><input className={`${inputClass} bg-gray-50 font-mono dark:bg-gray-800`} value={template.reference_code ?? template.code} readOnly /></Field>
@@ -450,6 +484,8 @@ export default function Inventory({ section }: { section: "products" | "template
                 <option value="doc">Document</option><option value="email">Email</option>
               </select></Field>
             </div>
+            <Flag label="Show Products and pricing on this template" checked={showPricingEditor(template)}
+              onChange={(show_pricing) => updateTemplate({ show_pricing })} />
             {template.kind === "email" ? <TextField label="Email subject" value={template.subject} onChange={(subject) => updateTemplate({ subject })} /> :
               <div className="flex flex-wrap gap-4">
                 <Flag label="Revision tracking" checked={template.versioned} onChange={(versioned) => updateTemplate({ versioned })} />
@@ -466,6 +502,17 @@ export default function Inventory({ section }: { section: "products" | "template
                 }} />
               </label>
             </div>
+            <section className="space-y-2 rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+              <h3 className="text-sm font-medium">Insert pricing</h3>
+              <p className="text-xs text-gray-500">Add a table at the end of the template. Use merge fields below for individual prices and totals.</p>
+              <div className="flex flex-wrap gap-2">
+                {["QUOTE_TABLE", "SCHEDULE_TABLE", "PRICING_PLANS", "RATE_CARD", "PAYMENT_TABLE", "OPTIONAL_TABLE"].map((key) =>
+                  <button key={key} type="button" className={buttonClass} disabled={template.body.includes(`{{${key}}}`)}
+                    onClick={() => updateTemplate({ body: `${template.body}<p>{{${key}}}</p>` })}>
+                    <Plus size={14} />{PRICING_FIELDS[key]}
+                  </button>)}
+              </div>
+            </section>
             <details className="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
               <summary className="cursor-pointer text-sm font-medium">Search and insert merge fields</summary>
               <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]">

@@ -54,6 +54,7 @@ class ProductInput(BaseModel):
 
 
 class TemplateInput(BaseModel):
+    show_pricing: bool | None = None
     code: str = Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{0,23}$")
     name: str = Field(min_length=1, max_length=150)
     stage: Literal["Enquiry", "Proposal", "Order", "Delivery", "Go-live", "Account"]
@@ -78,6 +79,11 @@ class HostingPlan(BaseModel):
     extra: ColumnValues = Field(default_factory=dict, max_length=40)
 
 
+class OptionalUnit(BaseModel, extra="forbid"):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    quantity: Literal["manual", "order", "products", "skus", "extraSkus", "formats", "years", "months"] = "manual"
+
+
 class OptionalItem(BaseModel):
     enabled: bool = True
     k: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,40}$")
@@ -87,7 +93,44 @@ class OptionalItem(BaseModel):
     extra: ColumnValues = Field(default_factory=dict, max_length=40)
 
 
+class CreationAdjustment(BaseModel, extra="forbid"):
+    metric: Literal["always", "products", "skus", "extraSkus", "formats", "productSkus", "subtotal"] = "always"
+    comparison: Literal["gt", "gte", "eq", "lt", "lte"] = "gt"
+    threshold: int = Field(default=0, ge=0)
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    enabled: bool = True
+    operation: Literal["add", "subtract"]
+    basis: Literal["tiers", "sku", "formats", "creation", "afterDiscount", "product", "extraSku", "format", "order", "matched", "excess"]
+    value: float = Field(ge=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def validate_percentage(self):
+        if self.basis in {"tiers", "sku", "formats", "creation", "afterDiscount"} and self.value > 1:
+            raise ValueError("Enter a percentage between 0 and 100.")
+        if self.basis == "excess" and (self.metric in {"always", "subtotal"} or self.comparison not in {"gt", "gte"}):
+            raise ValueError("Use a count above a threshold to charge per excess unit.")
+        if self.basis == "matched" and self.metric in {"always", "subtotal"}:
+            raise ValueError("Choose a count to charge per matching unit.")
+        return self
+
+
 class RateCardInput(BaseModel, extra="forbid"):
+    adjustmentOperations: dict[
+        Literal["sku", "formats", "volume", "express", "existing", "onboarding", "hosting", "term", "optional"],
+        Literal["add", "subtract"],
+    ] = Field(default_factory=dict)
+    tierBases: dict[Literal["Simple", "Standard", "Complex"], Literal["product", "skus", "formats"]] = Field(default_factory=dict)
+    skuMode: Literal["excess", "all", "once"] = "excess"
+    formatBase: Literal["tiers", "tiersAndSkus", "sku", "Simple", "Standard", "Complex"] = "tiers"
+    volumeBase: Literal["creation", "tiers", "tiersAndSkus", "sku", "formats"] = "creation"
+    expressBase: Literal["afterDiscount", "creation", "tiers", "sku", "formats"] = "afterDiscount"
+    existingBase: Literal["files", "products", "order"] = "files"
+    onboardingBase: Literal["order", "products"] = "order"
+    hostingBase: Literal["plan", "flat", "products", "combined"] = "plan"
+    termBase: Literal["gross", "annual"] = "gross"
+    optionalBase: Literal["unit", "manual", "order", "products", "skus", "extraSkus", "formats", "years", "months"] = "unit"
+    adjustments: list[CreationAdjustment] = Field(default_factory=list, max_length=30)
     enabled: bool = True
     version: str = Field(min_length=1, max_length=40)
     date: str = Field(max_length=20)
@@ -109,6 +152,7 @@ class RateCardInput(BaseModel, extra="forbid"):
 
 
 class RateInput(RateCardInput):
+    optionalUnits: list[OptionalUnit] = Field(default_factory=list, max_length=100)
     groupsEnabled: dict[Literal["plans", "years", "vol", "optional"], bool] = Field(default_factory=dict)
     plans: list[HostingPlan] = Field(default_factory=list, max_length=30)
     vol: list[DiscountRow] = Field(default_factory=list, max_length=30)
@@ -138,6 +182,7 @@ class SaveDiscounts(BaseModel):
 
 
 class SaveOptionalItems(BaseModel):
+    optionalUnits: list[OptionalUnit] | None = Field(default=None, max_length=100)
     group: Literal["optional"]
     enabled: bool
     rows: list[OptionalItem] = Field(max_length=50)
@@ -217,6 +262,9 @@ class InventoryProgressInput(BaseModel):
 
 
 class PricingOptions(BaseModel):
+    onboardingPlan: str = Field(default="", max_length=100)
+    termDiscounts: dict[Annotated[str, Field(pattern=r"^[1-9]\d{0,2}$")], Annotated[float, Field(ge=0, le=1)]] = Field(default_factory=dict, max_length=100)
+    autoPlan: bool = False
     plan: str = Field(max_length=100)
     years: int = Field(ge=1, le=100)
     express: bool

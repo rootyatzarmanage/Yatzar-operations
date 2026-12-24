@@ -112,6 +112,7 @@ def saved_template_version(template, version):
 def order_options_from_rate(rate):
     return {
         "groupsEnabled": rate.get("groupsEnabled", {}),
+        "optionalUnits": rate.get("optionalUnits", []),
         **{group: rate.get(group, []) for group in ("plans", "years", "vol", "optional")},
     }
 
@@ -241,6 +242,11 @@ async def put_order_option(workspace_id: UUID, payload: OrderOptionInput, sessio
     else:
         rows = payload.model_dump(mode="json")["rows"]
         validate_order_rows(payload.group, rows)
+        if payload.group == "optional" and payload.optionalUnits is not None:
+            names = [unit.name.casefold() for unit in payload.optionalUnits]
+            if len(names) != len(set(names)):
+                raise AppException("Use unique optional unit names.", 422)
+            rate["optionalUnits"] = [unit.model_dump() for unit in payload.optionalUnits]
         rate[payload.group] = rows
         rate.setdefault("groupsEnabled", {})[payload.group] = payload.enabled
     config["rate"] = rate
@@ -384,6 +390,10 @@ def register_file_response(file: InventoryFile):
     }
 
 
+def draft_key(workspace_id, user_id):
+    return f"{workspace_id}:{user_id}"
+
+
 @router.get("/records/{contact_id}")
 async def get_inventory_record(workspace_id: UUID, contact_id: UUID, session: DatabaseSession, current_user: CurrentUser):
     workspace = await inventory_workspace(session, current_user, workspace_id)
@@ -413,8 +423,11 @@ async def get_inventory_record(workspace_id: UUID, contact_id: UUID, session: Da
         fields.update(region="INTL", stateCode="")
     elif contact.mailing_state and contact.mailing_state.casefold() != "tamil nadu":
         fields.update(region="IN", stateCode="")
+    profile = dict(contact.inventory_profile or {})
+    drafts = profile.pop("_drafts", {})
     return SuccessResponse(data={
-        "stage": contact.stage, "defaults": fields, "profile": contact.inventory_profile,
+        "stage": contact.stage, "defaults": fields, "profile": profile or None,
+        "draft": drafts.get(draft_key(workspace_id, current_user.id)),
         "documents": [document_response(doc, workspace.inventory_settings or {}) for doc in documents],
         "files": [
             {
@@ -555,17 +568,41 @@ async def delete_inventory_file(workspace_id: UUID, contact_id: UUID, file_id: U
 
 
 @router.put("/records/{contact_id}/profile")
-async def put_inventory_profile(workspace_id: UUID, contact_id: UUID, payload: InventoryProfileInput, session: DatabaseSession, current_user: CurrentUser):
+async def put_inventory_profile(
+    workspace_id: UUID, contact_id: UUID, payload: InventoryProfileInput, session: DatabaseSession,
+    current_user: CurrentUser, mode: Literal["save", "draft", "finish"] = "save",
+):
     await inventory_workspace(session, current_user, workspace_id, "update")
     contact = await inventory_contact(session, current_user, workspace_id, contact_id, "update", lock=True)
-    if payload.version != (contact.inventory_profile or {}).get("version", 0):
+    current = contact.inventory_profile or {}
+    if payload.version != current.get("version", 0):
         raise ConflictException("The record changed. Reload before saving.")
     if len(payload.model_dump_json()) > 500000:
         raise AppException("Inventory details exceed the record size limit.", 422)
     values = payload.model_dump(mode="json")
-    values["version"] += 1
-    contact.inventory_profile = values
+    drafts = dict(current.get("_drafts", {}))
+    key = draft_key(workspace_id, current_user.id)
+    if mode == "draft":
+        # Drafts are private and do not advance the shared version or update progress.
+        drafts[key] = values
+        contact.inventory_profile = {**current, "_drafts": drafts}
+    else:
+        if mode == "finish":
+            drafts.pop(key, None)
+        values["version"] += 1
+        contact.inventory_profile = {**values, "_drafts": drafts} if drafts else values
     return SuccessResponse(data=values)
+
+
+@router.delete("/records/{contact_id}/profile/draft")
+async def discard_inventory_draft(workspace_id: UUID, contact_id: UUID, session: DatabaseSession, current_user: CurrentUser):
+    await inventory_workspace(session, current_user, workspace_id, "update")
+    contact = await inventory_contact(session, current_user, workspace_id, contact_id, "update", lock=True)
+    current = dict(contact.inventory_profile or {})
+    drafts = dict(current.pop("_drafts", {}))
+    drafts.pop(draft_key(workspace_id, current_user.id), None)
+    contact.inventory_profile = {**current, "_drafts": drafts} if drafts else current or None
+    return SuccessResponse(data=True)
 
 
 @router.post("/records/{contact_id}/documents")

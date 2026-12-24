@@ -26,6 +26,7 @@ export type Product = {
 export type Template = {
   code: string;
   reference_code?: string;
+  show_pricing?: boolean | null;
   name: string;
   stage: string;
   kind: "doc" | "email";
@@ -51,7 +52,34 @@ export function findTemplateVersion(template: Template, version: number): Templa
 }
 
 export type Company = Record<string, string | boolean>;
+export type OptionalUnit = {
+  name: string;
+  quantity: "manual" | "order" | "products" | "skus" | "extraSkus" | "formats" | "years" | "months";
+};
+export type CreationAdjustment = {
+  metric?: "always" | "products" | "skus" | "extraSkus" | "formats" | "productSkus" | "subtotal";
+  comparison?: "gt" | "gte" | "eq" | "lt" | "lte";
+  threshold?: number;
+  name: string;
+  enabled: boolean;
+  operation: "add" | "subtract";
+  basis: "tiers" | "sku" | "formats" | "creation" | "afterDiscount" | "product" | "extraSku" | "format" | "order" | "matched" | "excess";
+  value: number;
+};
+export type BuiltinAdjustment = "sku" | "formats" | "volume" | "express" | "existing" | "onboarding" | "hosting" | "term" | "optional";
 export type RateCard = {
+  adjustmentOperations?: Partial<Record<BuiltinAdjustment, CreationAdjustment["operation"]>>;
+  tierBases?: Partial<Record<"Simple" | "Standard" | "Complex", "product" | "skus" | "formats">>;
+  skuMode?: "excess" | "all" | "once";
+  formatBase?: "tiers" | "tiersAndSkus" | "sku" | "Simple" | "Standard" | "Complex";
+  volumeBase?: "creation" | "tiers" | "tiersAndSkus" | "sku" | "formats";
+  expressBase?: "afterDiscount" | "creation" | "tiers" | "sku" | "formats";
+  existingBase?: "files" | "products" | "order";
+  onboardingBase?: "order" | "products";
+  hostingBase?: "plan" | "flat" | "products" | "combined";
+  termBase?: "gross" | "annual";
+  optionalBase?: "unit" | OptionalUnit["quantity"];
+  adjustments?: CreationAdjustment[];
   enabled?: boolean;
   version: string;
   date: string;
@@ -72,6 +100,7 @@ export type RateCard = {
   extra?: ColumnValues;
 };
 export type OrderOptionValues = {
+  optionalUnits?: OptionalUnit[];
   groupsEnabled?: Partial<Record<OrderOptionGroup, boolean>>;
   plans: { name: string; max: number; onb: number; host: number; per: number; enabled?: boolean; extra?: ColumnValues }[];
   vol: DiscountRow[];
@@ -81,14 +110,14 @@ export type OrderOptionValues = {
 export type Rate = RateCard & OrderOptionValues;
 type OrderOptionSave =
   | { group: "rate"; rate: RateCard | { enabled: false } }
-  | { [Group in OrderOptionGroup]: { group: Group; enabled: boolean; rows: OrderOptionValues[Group] } }[OrderOptionGroup];
+  | { [Group in OrderOptionGroup]: { group: Group; enabled: boolean; rows: OrderOptionValues[Group]; optionalUnits?: OptionalUnit[] } }[OrderOptionGroup];
 
 export type Profile = {
   version: number;
   fields: Record<string, string>;
   params: Record<string, string>;
   products: Product[];
-  options: { plan: string; years: number; express: boolean; existing: number; optional: Record<string, number> };
+  options: { onboardingPlan?: string; termDiscounts?: Record<string, number>; autoPlan?: boolean; plan: string; years: number; express: boolean; existing: number; optional: Record<string, number> };
   steps: Record<string, { done?: boolean; na?: boolean; date?: string; note?: string }>;
   batches: { delivered: number; approved: number };
   outcome: string;
@@ -124,7 +153,7 @@ export function withProfileDefaults(profile: Profile | null | undefined, plan: s
   const initialSteps = workflow?.stages.flatMap(({ steps }) => steps).filter(({ initially_complete }) => initially_complete) ?? [];
   return {
     version: 0, fields: {}, params: {}, products: [],
-    options: { plan, years, express: false, existing: 0, optional: {} },
+    options: { autoPlan: true, plan, years, express: false, existing: 0, optional: {} },
     steps: Object.fromEntries(initialSteps.map(({ id }) => [id, { done: true }])),
     batches: { delivered: 0, approved: 0 }, outcome: "",
     ...profile,
@@ -197,6 +226,7 @@ export type InventoryRecord = {
   stage: "contact" | "lead" | "customer";
   defaults: Record<string, string>;
   profile: Profile | null;
+  draft?: Profile | null;
   documents: IssuedDocument[];
   files: InventoryFile[];
   folders?: InventoryFolder[];
@@ -231,7 +261,7 @@ function notifyInventoryUpdate(workspace: string) {
 export const saveTemplate = async (workspace: string, template: Template) => {
   const { code, name, stage, kind, body, subject, version, versioned, fy, internal, params, defaults } = template;
   const saved = await request<Template>(`${inventoryPath(workspace)}/templates/${code}`,
-    json("PUT", { code, name, stage, kind, body, subject, versioned, fy, internal, params, defaults, expected_version: version }));
+    json("PUT", { code, name, stage, kind, body, subject, versioned, fy, internal, params, defaults, show_pricing: template.show_pricing, expected_version: version }));
   notifyInventoryUpdate(workspace);
   return saved;
 };
@@ -288,8 +318,10 @@ export const downloadInventoryFile = async (workspace: string, record: string, f
   const url = URL.createObjectURL(await fetchInventoryFile(workspace, record, file.id));
   const link = document.createElement("a"); link.href = url; link.download = file.name; link.click(); URL.revokeObjectURL(url);
 };
-export const saveInventoryProfile = (workspace: string, record: string, profile: Profile) =>
-  request<Profile>(`${recordPath(workspace, record)}/profile`, json("PUT", profile));
+export const saveInventoryProfile = (workspace: string, record: string, profile: Profile, mode: "save" | "draft" | "finish" = "save") =>
+  request<Profile>(`${recordPath(workspace, record)}/profile${mode === "save" ? "" : `?mode=${mode}`}`, json("PUT", profile));
+export const discardInventoryDraft = (workspace: string, record: string) =>
+  request<boolean>(`${recordPath(workspace, record)}/profile/draft`, { method: "DELETE" });
 export const issueDocument = (workspace: string, record: string, id: string, template: Template,
   html: string, meta: Record<string, string>, new_reference: boolean) =>
   request<IssuedDocument>(`${recordPath(workspace, record)}/documents`, json("POST", {
