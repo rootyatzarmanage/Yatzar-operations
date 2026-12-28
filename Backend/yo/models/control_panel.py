@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, Uuid, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yo.core.database.base import Base
@@ -72,6 +73,8 @@ class EmailNotificationSettings(Base):
     tasks_popup_lead_minutes: Mapped[int] = mapped_column(default=0, nullable=False, server_default="0")
     tasks_subject: Mapped[str] = mapped_column(String(500), default="Reminder: {title}", nullable=False, server_default="Reminder: {title}")
     tasks_template: Mapped[str] = mapped_column(Text, default=DEFAULT_TASK_EMAIL_TEMPLATE, nullable=False, server_default=DEFAULT_TASK_EMAIL_TEMPLATE)
+    attendance_smtp: Mapped[dict | None] = mapped_column(JSONB)
+    attendance_templates: Mapped[dict | None] = mapped_column(JSONB)
     configured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)

@@ -52,6 +52,7 @@ class ActivityNotificationRecipientsRequest(BaseModel):
     meetings: ActivityRecipientListsRequest
     tasks: ActivityRecipientListsRequest
     inventory: ActivityRecipientListsRequest | None = None
+    attendance: ActivityRecipientListsRequest | None = None
 
 
 class TaskAssigneeUpdateRequest(BaseModel):

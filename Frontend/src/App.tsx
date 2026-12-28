@@ -138,7 +138,7 @@ function AnalyticsPermissionRoute() {
 function AttendanceRoute() {
   const { user } = useAuth();
   if (user?.role === "Super Admin") return <Attendance />;
-  if (user?.role === "Employee") return <EmployeeAttendanceView />;
+  if (hasPermission(user, "Attendance")) return <EmployeeAttendanceView />;
   return <Navigate to="/" replace />;
 }
 

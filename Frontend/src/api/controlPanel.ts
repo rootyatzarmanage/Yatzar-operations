@@ -8,7 +8,7 @@ export type EmailNotificationSettings = {
 };
 
 export type RecipientLists = { to_emails: string[]; cc_emails: string[] };
-export type ActivityNotificationRecipients = { calls: RecipientLists; meetings: RecipientLists; tasks: RecipientLists; inventory: RecipientLists };
+export type ActivityNotificationRecipients = { calls: RecipientLists; meetings: RecipientLists; tasks: RecipientLists; inventory: RecipientLists; attendance: RecipientLists };
 export function getActivityNotificationRecipients() {
   return request<ActivityNotificationRecipients>("/control-panel/activity-notification-recipients");
 }
@@ -36,5 +36,17 @@ export function saveEmailNotificationSettings(settings: EmailNotificationSetting
   return request<EmailNotificationSettings>("/control-panel/email-notifications", {
     method: "PUT",
     body: JSON.stringify(settings),
+  });
+}
+
+export type AttendanceMailTemplates = Record<string, { subject: string; template: string }>;
+
+export function getAttendanceMailTemplates() {
+  return request<AttendanceMailTemplates>("/control-panel/attendance-mail-templates");
+}
+
+export function saveAttendanceMailTemplates(templates: AttendanceMailTemplates) {
+  return request<AttendanceMailTemplates>("/control-panel/attendance-mail-templates", {
+    method: "PUT", body: JSON.stringify(templates),
   });
 }

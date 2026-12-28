@@ -1,11 +1,12 @@
 import {
-  Activity, Boxes, CalendarClock, CalendarDays, ChartNoAxesColumn, ClipboardList,
+  Activity, Boxes, CalendarClock, CalendarDays, ChartNoAxesColumn, ClipboardList, Clock,
   FileCode2, Mail, Megaphone, Package, Phone, Tag, UserRoundCheck, UserRoundPlus, UsersRound,
 } from "lucide-react";
 import { ShieldIcon, UsersIcon, WorkspaceIcon } from "@/icons";
 
 export const menuIcons = {
   Teams: UsersIcon,
+  Attendance: Clock,
   "App Permission": ShieldIcon,
   Workspace: WorkspaceIcon,
   "Activity Logs": Activity,

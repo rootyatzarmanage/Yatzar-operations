@@ -19,6 +19,8 @@ from yo.models.control_panel import (
 from yo.models.activity_notification_recipient import ActivityNotificationRecipient
 from yo.models.audit_log import AuditLog
 from yo.models.task import Task
+from yo.schemas.requests.attendance_mail import AttendanceMailTemplate
+from yo.services.attendance_mail import configured_templates, default_attendance_templates, get_attendance_mail_row
 from yo.services.role import RoleService
 from yo.schemas.requests.control_panel import EmailNotificationSettingsRequest
 from yo.schemas.requests.activity_workflow import ActivityMailSettingsRequest, ActivityNotificationRecipientsRequest
@@ -34,7 +36,7 @@ async def get_activity_notification_recipients(session: DatabaseSession, current
         ActivityNotificationRecipient.deleted_at.is_(None),
     ).order_by(ActivityNotificationRecipient.activity_type, ActivityNotificationRecipient.recipient_type, ActivityNotificationRecipient.email)))
     result = {}
-    for activity_type in ("calls", "meetings", "tasks", "inventory"):
+    for activity_type in ("calls", "meetings", "tasks", "inventory", "attendance"):
         activity_rows = [row for row in rows if row.activity_type == activity_type]
         result[activity_type] = ActivityRecipientListsResponse(
             to_emails=[row.email for row in activity_rows if row.recipient_type == "to"],
@@ -52,6 +54,8 @@ async def save_activity_notification_recipients(
     require_super_admin(current_user)
     rows = list(await session.scalars(select(ActivityNotificationRecipient).with_for_update()))
     existing = {(row.activity_type, row.recipient_type, row.email): row for row in rows}
+    if payload.attendance and payload.attendance.cc_emails and not payload.attendance.to_emails:
+        raise HTTPException(422, "Add at least one To address for attendance summaries.")
     requested = set()
     recipient_groups = payload.model_dump(exclude_none=True)
     for activity_type, recipient_lists in recipient_groups.items():
@@ -157,6 +161,28 @@ async def save_activity_mail_settings(
         template=row.tasks_template or DEFAULT_TASK_EMAIL_TEMPLATE,
     )
     ))
+
+
+@router.get("/attendance-mail-templates", response_model=SuccessResponse[dict[str, AttendanceMailTemplate]])
+async def get_attendance_mail_templates(session: DatabaseSession, current_user: CurrentUser):
+    require_super_admin(current_user)
+    return SuccessResponse(data=configured_templates(await get_attendance_mail_row(session)))
+
+
+@router.put("/attendance-mail-templates", response_model=SuccessResponse[dict[str, AttendanceMailTemplate]])
+async def save_attendance_mail_templates(
+    payload: dict[str, AttendanceMailTemplate], session: DatabaseSession, current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    if set(payload) != set(default_attendance_templates()):
+        raise HTTPException(422, "Provide the complete list of attendance email templates.")
+    row = await get_attendance_mail_row(session, lock=True)
+    if row is None:
+        raise HTTPException(503, "Email notification settings have not been initialized.")
+    row.attendance_templates = {key: value.model_dump() for key, value in payload.items()}
+    row.updated_by = current_user.id
+    await session.flush()
+    return SuccessResponse(data=configured_templates(row))
 
 
 def require_super_admin(current_user: CurrentUser):

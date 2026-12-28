@@ -5,6 +5,8 @@ from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query
 from pydantic import ValidationError
 
 from yo.core.auth.dependencies import CurrentUser
+from yo.core.email import smtp_configured
+from yo.core.secret_box import encrypt_secret
 from yo.core.database import DatabaseSession
 from yo.core.schemas.responses import SuccessResponse
 from yo.core.storage import read_image
@@ -44,7 +46,9 @@ from yo.schemas.responses.attendance import (
 )
 from yo.repositories.employee import EmployeeRepository
 from yo.services.attendance import AttendanceService, resolve_client_ip
-from yo.services.attendance_mail import send_leave_approved_mail, send_leave_requested_mail
+from yo.schemas.requests.attendance_mail import AttendanceSmtpSettings, AttendanceSmtpUpdate
+from yo.services.attendance_mail import get_attendance_mail_row, send_attendance_mail
+from yo.services.role import RoleService
 
 router = APIRouter(prefix="/attendance", tags=["Attendance"])
 
@@ -52,6 +56,52 @@ router = APIRouter(prefix="/attendance", tags=["Attendance"])
 def require_super_admin(current_user: CurrentUser) -> None:
     if not current_user.role or current_user.role.name != "Super Admin":
         raise HTTPException(status_code=403, detail="Super Admin role required")
+
+
+async def require_attendance_reviewer(session: DatabaseSession, user: CurrentUser) -> None:
+    service = RoleService(session)
+    await service.check_permission(user, "attendance", "view")
+    await service.check_permission(user, "attendance", "update")
+
+
+def smtp_response(row):
+    config = row.attendance_smtp if row else None
+    return {
+        "settings": AttendanceSmtpSettings.model_validate(
+            {key: value for key, value in config.items() if key != "password"},
+        ) if config else None,
+        "has_password": bool(config and config.get("password")),
+        "server_default_available": smtp_configured(),
+    }
+
+
+@router.get("/smtp")
+async def get_attendance_smtp(session: DatabaseSession, current_user: CurrentUser):
+    require_super_admin(current_user)
+    return SuccessResponse(data=smtp_response(await get_attendance_mail_row(session)))
+
+
+@router.put("/smtp")
+async def save_attendance_smtp(
+    payload: AttendanceSmtpUpdate, session: DatabaseSession, current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    row = await get_attendance_mail_row(session, lock=True)
+    if row is None:
+        raise HTTPException(503, "Email notification settings have not been initialized.")
+    config = payload.model_dump(exclude={"password"}, mode="json")
+    previous = row.attendance_smtp or {}
+    password = payload.password.get_secret_value() if payload.password else ""
+    same_account = all(previous.get(key) == config[key] for key in ("host", "username"))
+    saved_password = previous.get("password") if same_account else None
+    if password:
+        saved_password = encrypt_secret(password)
+    if config["status"] == "Enabled" and config["username"] and not saved_password:
+        raise HTTPException(422, "Enter the SMTP password for this account.")
+    row.attendance_smtp = {**config, "password": saved_password if config["username"] else None}
+    row.updated_by = current_user.id
+    await session.flush()
+    return SuccessResponse(data=smtp_response(row))
 
 
 @router.get("/shift-locations", response_model=SuccessResponse[ShiftAndLocationsResponse])
@@ -115,13 +165,7 @@ async def get_employee_shift_and_locations(
     session: DatabaseSession,
     current_user: CurrentUser,
 ):
-    if current_user.role and current_user.role.name == "Super Admin":
-        raise HTTPException(status_code=403, detail="Employee attendance access is not available.")
-    employee = await EmployeeRepository(session).get_active_employee_for_user(
-        current_user.id,
-    )
-    if employee is None:
-        raise HTTPException(status_code=403, detail="An active employee profile is required.")
+    employee = await _require_active_employee(session, current_user)
 
     settings = await AttendanceService(session).get_shift_and_locations()
     data = serialize_employee_attendance_settings(
@@ -167,13 +211,7 @@ async def get_employee_leave_policy(
     year: int = Query(..., ge=2000, le=2100),
     month: int = Query(..., ge=1, le=12),
 ):
-    if current_user.role and current_user.role.name == "Super Admin":
-        raise HTTPException(status_code=403, detail="Employee attendance access is not available.")
-    employee = await EmployeeRepository(session).get_active_employee_for_user(
-        current_user.id,
-    )
-    if employee is None:
-        raise HTTPException(status_code=403, detail="An active employee profile is required.")
+    employee = await _require_active_employee(session, current_user)
 
     service = AttendanceService(session)
     y_used, y_pend, m_used, m_pend = await service.get_employee_leave_usage(employee.id, year, month)
@@ -190,6 +228,7 @@ async def get_employee_leave_policy(
 
 
 async def _require_active_employee(session: DatabaseSession, current_user: CurrentUser):
+    await RoleService(session).check_permission(current_user, "attendance", "view")
     if current_user.role and current_user.role.name == "Super Admin":
         raise HTTPException(status_code=403, detail="Employee attendance access is not available.")
     employee = await EmployeeRepository(session).get_active_employee_for_user(current_user.id)
@@ -299,12 +338,12 @@ async def create_employee_attendance_request(
     current_user: CurrentUser,
 ):
     employee = await _require_active_employee(session, current_user)
+    await RoleService(session).check_permission(current_user, "attendance", "create")
     data = await AttendanceService(session).create_employee_request(
         employee, payload, actor_id=current_user.id
     )
-    if data.request_type == "leave":
-        await session.commit()
-        background.add_task(send_leave_requested_mail, data.id)
+    await session.commit()
+    background.add_task(send_attendance_mail, data.id, "submitted")
     return SuccessResponse(message="Request sent for approval", data=data)
 
 
@@ -538,7 +577,7 @@ async def list_attendance_approvals(
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=10, ge=1, le=50),
 ):
-    require_super_admin(current_user)
+    await require_attendance_reviewer(session, current_user)
     if request_type not in {"all", "duty", "leave", "reg", "flag"}:
         raise HTTPException(status_code=400, detail="Invalid request type filter.")
     if status not in {"pending", "approved", "rejected", "all"}:
@@ -546,6 +585,7 @@ async def list_attendance_approvals(
     if sort_dir not in {"asc", "desc"}:
         raise HTTPException(status_code=400, detail="Invalid sort direction.")
     data = await AttendanceService(session).list_approvals(
+        reviewer_id=current_user.id,
         search=search,
         request_type=request_type,
         status=status,
@@ -568,13 +608,12 @@ async def decide_attendance_approval(
     session: DatabaseSession,
     current_user: CurrentUser,
 ):
-    require_super_admin(current_user)
+    await require_attendance_reviewer(session, current_user)
     data = await AttendanceService(session).decide_request(
         request_id, payload.decision, payload.review_note, actor_id=current_user.id
     )
-    if payload.decision == "approved" and data.request_type == "leave":
-        await session.commit()
-        background.add_task(send_leave_approved_mail, data.id)
+    await session.commit()
+    background.add_task(send_attendance_mail, data.id, payload.decision)
     return SuccessResponse(
         message=f"Request {payload.decision}",
         data=data,
@@ -591,19 +630,14 @@ async def bulk_decide_attendance_approvals(
     session: DatabaseSession,
     current_user: CurrentUser,
 ):
-    require_super_admin(current_user)
+    await require_attendance_reviewer(session, current_user)
     data = await AttendanceService(session).bulk_decide_requests(
         payload.request_ids, payload.decision, payload.review_note, actor_id=current_user.id
     )
-    approved_leave_ids = [
-        item.id
-        for item in data
-        if payload.decision == "approved" and item.request_type == "leave"
-    ]
-    if approved_leave_ids:
+    if data:
         await session.commit()
-        for req_id in approved_leave_ids:
-            background.add_task(send_leave_approved_mail, req_id)
+        for item in data:
+            background.add_task(send_attendance_mail, item.id, payload.decision)
     return SuccessResponse(
         message=f"{len(data)} request(s) {payload.decision}",
         data=data,

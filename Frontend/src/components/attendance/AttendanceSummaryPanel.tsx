@@ -30,6 +30,7 @@ import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 
 type Props = {
   mode: "admin" | "employee";
+  canCreateRequest?: boolean;
   locations?: EmployeeAttendanceLocation[];
   onPendingCountChange?: (count: number) => void;
   onSettingsUpdated?: (settings: EmployeeAttendanceSettings) => void;
@@ -162,6 +163,7 @@ function formatMonthTitle(monthStr: string): string {
 
 export default function AttendanceSummaryPanel({
   mode,
+  canCreateRequest = false,
   locations = [],
   onPendingCountChange,
   onSettingsUpdated,
@@ -666,7 +668,7 @@ export default function AttendanceSummaryPanel({
                 </button>
               </div>
 
-              {mode === "employee" && (
+              {mode === "employee" && canCreateRequest && (
                 <button
                   type="button"
                   onClick={() =>
@@ -687,7 +689,7 @@ export default function AttendanceSummaryPanel({
               days={monthlySummary.days}
               dateOfJoining={monthlySummary.date_of_joining}
               onRequestDay={
-                mode === "employee"
+                mode === "employee" && canCreateRequest
                   ? (isoDate) =>
                       setRequestModal({ date: isoDate, type: "duty" })
                   : undefined
@@ -995,7 +997,7 @@ export default function AttendanceSummaryPanel({
                         </span>
                       )}
                     </div>
-                    {mode === "employee" && day.can_request && (
+                    {mode === "employee" && canCreateRequest && day.can_request && (
                       <button
                         type="button"
                         onClick={() =>

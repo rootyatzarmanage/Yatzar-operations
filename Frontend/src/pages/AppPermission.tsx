@@ -523,7 +523,9 @@ export default function AppPermission() {
                           key={operation.key}
                           className="px-2 py-4 text-center"
                         >
-                          <input
+                          {name === "Attendance" && operation.key === "delete" ? (
+                            <span className="text-gray-400" aria-label="Attendance deletion is unavailable">—</span>
+                          ) : <input
                             type="checkbox"
                             checked={permissions[name]?.[operation.key] ?? false}
                             disabled={isReadOnly}
@@ -531,8 +533,14 @@ export default function AppPermission() {
                               togglePermission(name, operation.key)
                             }
                             aria-label={`${operation.label} ${name}`}
+                            title={name === "Attendance" ? {
+                              view: "Open Attendance",
+                              create: "Submit attendance requests",
+                              update: "Review other employees’ attendance requests",
+                              delete: undefined,
+                            }[operation.key] : undefined}
                             className="size-4 rounded border-gray-300 text-brand-500 accent-brand-500 focus:ring-brand-500 dark:border-gray-700"
-                          />
+                          />}
                         </td>
                       ))}
                       <td className="w-[12%] px-2 py-4 align-top">

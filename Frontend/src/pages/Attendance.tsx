@@ -2,19 +2,21 @@ import { usePageView } from "@/hooks/usePageQuery";
 import { useEffect, useState } from "react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
+import AttendanceSmtpTab from "@/components/attendance/AttendanceSmtpTab";
 import ApprovalsTab from "@/components/attendance/ApprovalsTab";
 import AttendanceSummaryPanel from "@/components/attendance/AttendanceSummaryPanel";
 import LeaveAndHolidayPolicyTab from "@/components/attendance/LeaveAndHolidayPolicyTab";
 import ShiftAndLocationsTab from "@/components/attendance/ShiftAndLocationsTab";
 import { listAttendanceApprovals } from "@/api/attendance";
 
-type AttendanceTab = "summary" | "shift" | "leave" | "approvals";
+type AttendanceTab = "summary" | "shift" | "leave" | "approvals" | "smtp";
 
 const TABS: ReadonlyArray<{ id: AttendanceTab; label: string }> = [
   { id: "summary", label: "Attendance Summary" },
   { id: "shift", label: "Shift & locations" },
   { id: "leave", label: "Leave & holiday policy" },
   { id: "approvals", label: "Approvals" },
+  { id: "smtp", label: "SMTP" },
 ];
 
 export default function Attendance() {
@@ -80,6 +82,8 @@ export default function Attendance() {
             <ShiftAndLocationsTab />
           ) : activeTab === "leave" ? (
             <LeaveAndHolidayPolicyTab />
+          ) : activeTab === "smtp" ? (
+            <AttendanceSmtpTab />
           ) : (
             <ApprovalsTab onPendingCountChange={setPendingCount} />
           )}

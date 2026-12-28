@@ -1883,6 +1883,7 @@ class AttendanceService:
     async def list_approvals(
         self,
         *,
+        reviewer_id: UUID,
         search: str | None = None,
         request_type: str = "all",
         status: str = "pending",
@@ -1897,6 +1898,7 @@ class AttendanceService:
             .where(
                 AttendanceRequest.deleted_at.is_(None),
                 Employee.deleted_at.is_(None),
+                Employee.user_id.is_distinct_from(reviewer_id),
             )
         )
         if status != "all":
@@ -1939,6 +1941,7 @@ class AttendanceService:
                     AttendanceRequest.status == "pending",
                     AttendanceRequest.deleted_at.is_(None),
                     Employee.deleted_at.is_(None),
+                    Employee.user_id.is_distinct_from(reviewer_id),
                 )
             )
             or 0
@@ -1999,6 +2002,8 @@ class AttendanceService:
             raise ConflictException(f"Request has already been {req.status}.")
 
         employee = await self.get_employee_or_404(req.employee_id)
+        if employee.user_id == actor_id:
+            raise AppException("You cannot review your own attendance request.", 403)
         today = self.now_local().date()
         approved = decision == "approved"
 

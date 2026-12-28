@@ -14,6 +14,7 @@ from yo.models.user import User
 
 MENU_SEEDS = [
     ("Teams", "teams", "/teams"),
+    ("Attendance", "attendance", "/attendance"),
     ("App Permission", "appPermission", "/app-permission"),
     ("Workspace", "workspace", "/workspace"),
     ("Inventory", "inventory", "/inventory/products"),
@@ -36,11 +37,11 @@ MENU_SEEDS = [
 
 ROLE_SEEDS = {
     "Super Admin": {"all": True},
-    "Admin": {"Teams": (True, True, True, True), "Workspace": (True, True, True, False), "Contacts": (True, True, True, False), "Leads": (True, True, True, False), "Customers": (True, True, True, False)},
+    "Admin": {"Attendance": (True, True, True, False), "Teams": (True, True, True, True), "Workspace": (True, True, True, False), "Contacts": (True, True, True, False), "Leads": (True, True, True, False), "Customers": (True, True, True, False)},
     "Manager": {"Teams": (True, True, True, False), "Workspace": (False, True, True, False), "Contacts": (True, True, True, False), "Leads": (True, True, True, False), "Customers": (True, True, True, False)},
     "Team Leader": {"Teams": (False, True, True, False), "Workspace": (False, True, False, False), "Contacts": (False, True, False, False), "Leads": (False, True, False, False), "Customers": (False, True, False, False)},
     "Accountant": {"Workspace": (True, True, True, False), "Contacts": (False, True, False, False), "Leads": (False, True, False, False), "Customers": (False, True, False, False)},
-    "Employee": {"Teams": (False, True, False, False), "Workspace": (False, True, False, False)},
+    "Employee": {"Attendance": (True, True, False, False), "Teams": (False, True, False, False), "Workspace": (False, True, False, False)},
     "Viewer": {"Teams": (False, True, False, False), "App Permission": (False, True, False, False), "Workspace": (False, True, False, False), "Contacts": (False, True, False, False), "Leads": (False, True, False, False), "Customers": (False, True, False, False)},
 }
 

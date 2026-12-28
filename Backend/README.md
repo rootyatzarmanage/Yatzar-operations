@@ -115,6 +115,29 @@ updates the photo used for selfie check-in. Check-in requires a similarity
 score of at least 0.40. Both images must show one clear face. Browser camera
 access requires HTTPS or localhost.
 
+### Attendance email notifications
+
+Run `alembic upgrade head`, then open **Attendance → SMTP** as Super Admin and
+save the sender settings. **TLS** uses STARTTLS, just as in Workspace → Platforms.
+Attendance uses the server's default SMTP settings when the dedicated sender
+is unset or disabled. SMTP passwords are encrypted and never shown in the form.
+
+In **Control Panel → Mail Editor → Attendance emails**, select a request,
+decision, or delivery summary template. Add To and optional Cc addresses in
+**Control Panel → Notification Recipients → Attendance delivery summary
+recipients**.
+
+| Attendance action | Email recipient |
+| --- | --- |
+| Submit On Duty, Leave, or Regularization for approval | Active Super Admins and users with Attendance View and Update, at their login email addresses |
+| Approve or reject a request, individually or in bulk | The requesting employee's login email |
+| Resolve an automatically flagged punch | The employee's login email |
+| Process a request or decision email | Configured attendance summary recipients |
+
+App Permission lists Attendance globally. **View** opens Attendance,
+**Create** allows submitting requests, and **Update** allows reviewing other
+employees' requests. The SMTP tab stays reserved for Super Admin.
+
 ## Database Migration
 
 Run migrations from the `Backend` directory:

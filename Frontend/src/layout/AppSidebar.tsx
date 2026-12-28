@@ -39,6 +39,7 @@ function permissionMenuForPath(path: string): string | null {
   const workspacePath = path.replace(/^\/workspace\/[^/]+/, "");
   const menuByPath: Record<string, string> = {
     "/teams": "Teams",
+    "/attendance": "Attendance",
     "/others": "Teams",
     "/app-permission": "App Permission",
     "/workspace": "Workspace",
@@ -270,11 +271,6 @@ const AppSidebar: React.FC = () => {
         ) {
           return false;
         }
-        if (
-          item.path === "/attendance" &&
-          user?.role !== "Super Admin" &&
-          user?.role !== "Employee"
-        ) return false;
         if (
           item.path === "/payroll" &&
           user?.role !== "Super Admin"

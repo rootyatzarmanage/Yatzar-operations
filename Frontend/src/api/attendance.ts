@@ -623,3 +623,32 @@ export function bulkDecideAttendanceApprovals(payload: {
     body: JSON.stringify(payload),
   });
 }
+
+export type AttendanceSmtpSettings = {
+  platform_name: string;
+  mailer: "smtp";
+  status: "Enabled" | "Disabled";
+  host: string;
+  port: number;
+  username: string;
+  encryption: "TLS" | "SSL" | "none";
+  from_address: string;
+  from_name: string;
+};
+
+type AttendanceSmtpStatus = {
+  settings: AttendanceSmtpSettings | null;
+  has_password: boolean;
+  server_default_available: boolean;
+};
+
+export function getAttendanceSmtp() {
+  return request<AttendanceSmtpStatus>("/attendance/smtp");
+}
+
+export function saveAttendanceSmtp(settings: AttendanceSmtpSettings & { password?: string }) {
+  return request<AttendanceSmtpStatus>("/attendance/smtp", {
+    method: "PUT",
+    body: JSON.stringify(settings),
+  });
+}

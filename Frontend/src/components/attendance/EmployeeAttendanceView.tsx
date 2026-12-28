@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { Building2, Clock, MapPin, Star } from "lucide-react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
+import ApprovalsTab from "./ApprovalsTab";
+import { hasPermission, useAuth } from "@/context/AuthContext";
 import AttendanceSummaryPanel from "@/components/attendance/AttendanceSummaryPanel";
 import EmployeeLeaveBalance from "@/components/attendance/EmployeeLeaveBalance";
 import {
@@ -13,12 +15,13 @@ import {
   type OfficeShiftPolicy,
 } from "@/api/attendance";
 
-type AttendanceTab = "summary" | "shift" | "leave";
+type AttendanceTab = "summary" | "shift" | "leave" | "approvals";
 
 const TABS: ReadonlyArray<{ id: AttendanceTab; label: string }> = [
   { id: "summary", label: "Attendance Summary" },
   { id: "shift", label: "Shift & locations" },
   { id: "leave", label: "My leave balance" },
+  { id: "approvals", label: "Approvals" },
 ];
 
 const VERIFICATION_LABELS: Record<string, string> = {
@@ -273,7 +276,10 @@ function PunchLocationsCard({
 }
 
 export default function EmployeeAttendanceView() {
-  const [activeTab, setActiveTab] = usePageView<AttendanceTab>("tab", TABS.map(({ id }) => id), "summary");
+  const { user } = useAuth();
+  const canReview = hasPermission(user, "Attendance", "update");
+  const tabs = TABS.filter((tab) => tab.id !== "approvals" || canReview);
+  const [activeTab, setActiveTab] = usePageView<AttendanceTab>("tab", tabs.map(({ id }) => id), "summary");
   const [settings, setSettings] =
     useState<EmployeeAttendanceSettings | null>(null);
   const [selectedOfficeId, setSelectedOfficeId] = useState("");
@@ -358,7 +364,7 @@ export default function EmployeeAttendanceView() {
           role="tablist"
           aria-label="Attendance sections"
         >
-          {TABS.map((tab) => (
+          {tabs.map((tab) => (
             <button
               key={tab.id}
               id={`employee-attendance-tab-${tab.id}`}
@@ -382,6 +388,7 @@ export default function EmployeeAttendanceView() {
           {activeTab === "summary" && (
             <AttendanceSummaryPanel
               mode="employee"
+              canCreateRequest={hasPermission(user, "Attendance", "create")}
               locations={settings?.locations ?? []}
               onSettingsUpdated={setSettings}
             />
@@ -419,6 +426,7 @@ export default function EmployeeAttendanceView() {
             </>
           )}
           {activeTab === "leave" && <EmployeeLeaveBalance />}
+          {activeTab === "approvals" && canReview && <ApprovalsTab />}
         </div>
       </section>
     </>
