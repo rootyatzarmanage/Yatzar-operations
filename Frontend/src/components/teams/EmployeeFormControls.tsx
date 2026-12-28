@@ -754,14 +754,14 @@ export function FieldControl({
         {photoPreviewUrl && !photoPreviewError ? (
           <ImageUploadPreview
             src={photoPreviewUrl}
-            fileName={selectedFile?.name || "Current profile photo"}
-            alt="Employee profile preview"
+            fileName={selectedFile?.name || "Current photo"}
+            alt={field.label}
             onError={() => setPhotoPreviewError(true)}
           />
         ) : (
           <>
             <div className="mb-3 flex size-11 items-center justify-center rounded-full bg-gray-200/80 text-gray-700 dark:bg-white/10 dark:text-gray-200"><UploadIcon className="size-5" /></div>
-            <p className="text-base font-semibold text-gray-900 dark:text-white">Upload a profile photo</p>
+            <p className="text-base font-semibold text-gray-900 dark:text-white">Upload a photo</p>
             <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">Choose an image or drag it here.</p>
           </>
         )}

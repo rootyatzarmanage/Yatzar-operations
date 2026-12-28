@@ -81,6 +81,23 @@ function getEmployeeFileUrl(path: string) {
   return getStorageFileUrl(path);
 }
 
+function EmployeePhotoPreview({ label, path }: { label: string; path?: string | null }) {
+  return (
+    <div>
+      <p className="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">{label}</p>
+      {path ? (
+        <img
+          src={getEmployeeFileUrl(path)}
+          alt={label}
+          className="max-h-64 w-full max-w-sm rounded-xl border border-gray-200 object-contain dark:border-gray-700"
+        />
+      ) : (
+        <p className="text-sm text-gray-500 dark:text-gray-400">No photo saved</p>
+      )}
+    </div>
+  );
+}
+
 const fieldGroups: {
   label: string;
   icon: React.FC<React.SVGProps<SVGSVGElement>>;
@@ -139,9 +156,9 @@ const fieldGroups: {
       },
       {
         name: "photo",
-        label: "Profile",
+        label: "Attendance reference photo",
         type: "file",
-        description: "Upload a profile photo in any file format.",
+        description: "Use a clear photo of the employee’s face for selfie check-in.",
       },
     ],
   },
@@ -577,6 +594,7 @@ export default function Teams() {
   const [, setIsLoading] = useState(true);
   const [formValues, setFormValues] = useState<TeamFormValues>({});
   const [editingEmployeeId, setEditingEmployeeId] = useState<string | null>(null);
+  const [editingProfileImage, setEditingProfileImage] = useState<string | null>(null);
   const [isLoadingEmployee, setIsLoadingEmployee] = useState(false);
   const [nextEmployeeCodeNumber, setNextEmployeeCodeNumber] = useState<
     number | null
@@ -688,6 +706,7 @@ export default function Teams() {
     setDraftId(null);
     setPendingEmployeeId(null);
     setEditingEmployeeId(employeeId);
+    setEditingProfileImage(null);
     setConfirmAction(null);
     setIsLoadingEmployee(true);
     setIsCreating(true);
@@ -727,6 +746,7 @@ export default function Teams() {
         );
         setSalaryHistory(salaryProfile?.salary_history ?? []);
         setSalaryTemplate(savedTemplate);
+        setEditingProfileImage(employee.profile_image || employee.photo || null);
         setIsDifferentAddress(Boolean(employee.permanent_address_line1));
       })
       .catch((error) => {
@@ -1393,13 +1413,6 @@ export default function Teams() {
             </div>
           ) : previewEmployee ? (
             <div className="space-y-6 p-5 md:p-7">
-              {typeof previewEmployee.photo === "string" && previewEmployee.photo && (
-                <img
-                  src={getEmployeeFileUrl(previewEmployee.photo)}
-                  alt={`${previewEmployee.employee_name || "Employee"} profile`}
-                  className="size-24 rounded-xl border border-gray-200 object-cover dark:border-gray-700"
-                />
-              )}
               {visibleFieldGroups.map((group) => {
                 if (group.label === "Payment Structure") {
                   const previewEarnings = previewSalaryProfile
@@ -1568,6 +1581,12 @@ export default function Teams() {
                           );
                         })}
                     </div>
+                    {group.label === "Identity & Registration" && (
+                      <div className="mt-4 grid gap-5 sm:grid-cols-2">
+                        <EmployeePhotoPreview label="Profile photo" path={previewEmployee.profile_image || previewEmployee.photo} />
+                        <EmployeePhotoPreview label="Attendance reference photo" path={previewEmployee.photo} />
+                      </div>
+                    )}
                   </section>
                 );
               })}
@@ -2485,6 +2504,10 @@ export default function Teams() {
                     )}
                   </div>
                 ))}
+                {editingEmployeeId && !isLoadingEmployee &&
+                  visibleFieldGroups[activeTab].label === "Identity & Registration" && (
+                    <EmployeePhotoPreview label="Profile photo" path={editingProfileImage} />
+                  )}
               </div>
             )}
             {activeTab < visibleFieldGroups.length - 1 && (

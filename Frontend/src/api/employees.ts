@@ -8,6 +8,8 @@ export type EmployeeRecord = {
   employee_code: string;
   employee_name: string | null;
   display_name?: string | null;
+  photo?: string | null;
+  profile_image?: string | null;
   username?: string | null;
   login_email?: string | null;
   employee_type: string | null;
