@@ -98,7 +98,9 @@ export async function downloadExpenseAttachment(
     { credentials: "include", headers },
   );
   const renewedToken = response.headers.get("X-Session-Token");
-  if (renewedToken) setAuthToken(renewedToken);
+  if (response.ok && renewedToken && token && getAuthToken() === token) {
+    setAuthToken(renewedToken);
+  }
   if (!response.ok) {
     const body = await response.json().catch(() => null) as
       | { detail?: string; message?: string }

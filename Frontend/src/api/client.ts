@@ -71,7 +71,20 @@ export class ApiValidationError extends Error {
   }
 }
 
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export class ApiRequestError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export async function request<T>(
+  path: string,
+  init?: RequestInit,
+  sessionMode: "normal" | "check" | "cookie" = "normal",
+): Promise<T> {
   const token = getAuthToken();
   const headers = new Headers(init?.headers);
   let requestPath = path;
@@ -150,7 +163,10 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (requestBody && !(requestBody instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  if (token) {
+  if (sessionMode === "cookie") {
+    headers.delete("Authorization");
+    headers.delete("X-Session-Token");
+  } else if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
 
@@ -161,8 +177,12 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers,
   });
   const renewedToken = response.headers.get("X-Session-Token");
-  if (renewedToken) {
+  if (response.ok && renewedToken && token && sessionMode === "normal" && getAuthToken() === token) {
     setAuthToken(renewedToken);
+  }
+  if (response.status === 401 && token && sessionMode === "normal" &&
+    !path.startsWith("/auth/") && getAuthToken() === token) {
+    window.dispatchEvent(new Event("auth:check-session"));
   }
 
   const responseText = await response.text();
@@ -170,22 +190,16 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     body = JSON.parse(responseText) as ApiEnvelope<T> | ApiError;
   } catch {
-    if (response.status === 401) {
-      setAuthToken(null);
-    }
     const responseDetail = responseText.trim().slice(0, 500);
-    throw new Error(
+    throw new ApiRequestError(
       responseDetail
         ? `Request failed (${response.status} ${response.statusText}): ${responseDetail}`
         : `Request failed (${response.status} ${response.statusText})`,
+      response.status,
     );
   }
 
   if (!response.ok) {
-    if (response.status === 401) {
-      setAuthToken(null);
-    }
-
     const detail = "detail" in body ? body.detail : undefined;
     if (Array.isArray(detail)) {
       const fields = Object.fromEntries(detail.map((item) => {
@@ -201,7 +215,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
             ? body.message
             : `Request failed (${response.status})`;
 
-    throw new Error(message);
+    throw new ApiRequestError(message, response.status);
   }
 
   if (!("success" in body) || !body.success) {

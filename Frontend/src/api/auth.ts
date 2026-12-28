@@ -1,4 +1,4 @@
-import { request, setAuthToken } from "@/api/client";
+import { ApiRequestError, getAuthToken, request, setAuthToken } from "@/api/client";
 
 export type AuthUser = {
   id: string;
@@ -32,8 +32,19 @@ export async function loginRequest(identifier: string, password: string) {
 }
 
 export async function getCurrentUser() {
-  const user = await request<AuthUser>("/auth/me");
-  if (user.token) {
+  const token = getAuthToken();
+  let user: AuthUser;
+  try {
+    user = await request<AuthUser>("/auth/me", undefined, "check");
+  } catch (error) {
+    if (!(error instanceof ApiRequestError) || error.status !== 401 || !token || getAuthToken() !== token) {
+      throw error;
+    }
+    // A renewed HttpOnly cookie can outlive the token saved by this tab.
+    // Only retry the read-only session check.
+    user = await request<AuthUser>("/auth/me", undefined, "cookie");
+  }
+  if (user.token && getAuthToken() === token) {
     setAuthToken(user.token);
   }
   return user;

@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { getCurrentUser, loginRequest, logoutRequest, getAuthToken, setAuthToken, type AuthUser } from "@/api/auth";
+import { ApiRequestError } from "@/api/client";
 
 type AuthContextValue = {
   user: AuthUser | null;
@@ -28,58 +29,81 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const sessionChange = useRef(0);
+  const authTransition = useRef(false);
+  const refreshInFlight = useRef<Promise<void> | null>(null);
 
   const refreshUser = useCallback(async () => {
-    if (!getAuthToken()) return;
+    const token = getAuthToken();
+    if (!token || authTransition.current) return;
+    if (refreshInFlight.current) return refreshInFlight.current;
+
+    const revision = sessionChange.current;
+    const pending = (async () => {
+      try {
+        const currentUser = await getCurrentUser();
+        if (revision === sessionChange.current && getAuthToken()) setUser(currentUser);
+      } catch (error) {
+        // A connection error or an outdated response does not end the session.
+        if (revision === sessionChange.current && getAuthToken() === token &&
+          error instanceof ApiRequestError && error.status === 401) {
+          setAuthToken(null);
+          setUser(null);
+        }
+      }
+    })();
+    refreshInFlight.current = pending;
     try {
-      setUser(await getCurrentUser());
-    } catch {
-      // Keep the current session UI during transient connectivity failures.
+      await pending;
+    } finally {
+      if (refreshInFlight.current === pending) refreshInFlight.current = null;
     }
   }, []);
 
   useEffect(() => {
-    const token = getAuthToken();
-    if (!token) {
-      setUser(null);
-      setIsLoading(false);
-      return;
-    }
-
-    getCurrentUser()
-      .then(setUser)
-      .catch(() => {
-        setUser(null);
-        setAuthToken(null);
-      })
-      .finally(() => setIsLoading(false));
-  }, []);
+    void refreshUser().finally(() => setIsLoading(false));
+  }, [refreshUser]);
 
   useEffect(() => {
     const refreshWhenActive = () => {
       if (document.visibilityState === "visible") void refreshUser();
     };
     window.addEventListener("focus", refreshWhenActive);
+    window.addEventListener("online", refreshWhenActive);
     document.addEventListener("visibilitychange", refreshWhenActive);
     window.addEventListener("auth:permissions-updated", refreshWhenActive);
+    window.addEventListener("auth:check-session", refreshWhenActive);
+    const interval = window.setInterval(refreshWhenActive, 60_000);
     return () => {
       window.removeEventListener("focus", refreshWhenActive);
+      window.removeEventListener("online", refreshWhenActive);
       document.removeEventListener("visibilitychange", refreshWhenActive);
       window.removeEventListener("auth:permissions-updated", refreshWhenActive);
+      window.removeEventListener("auth:check-session", refreshWhenActive);
+      window.clearInterval(interval);
     };
   }, [refreshUser]);
 
   const signIn = async (identifier: string, password: string) => {
-    const authenticatedUser = await loginRequest(identifier, password);
-    setUser(authenticatedUser);
+    sessionChange.current += 1;
+    authTransition.current = true;
+    try {
+      const authenticatedUser = await loginRequest(identifier, password);
+      setUser(authenticatedUser);
+    } finally {
+      authTransition.current = false;
+    }
   };
 
   const signOut = async () => {
+    sessionChange.current += 1;
+    authTransition.current = true;
     try {
       await logoutRequest();
     } finally {
       setUser(null);
       setAuthToken(null);
+      authTransition.current = false;
     }
   };
 
