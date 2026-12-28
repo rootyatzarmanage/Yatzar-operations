@@ -109,10 +109,11 @@ dependencies or model files. If check-in still reports that selfie verification
 is unavailable, check the API logs for the OpenCV import, model loading, or
 inference error.
 
-Upload the employee's reference photo in **Yatzar Team → Edit employee →
-Identity & Registration**. Check-in compares the selfie against that Teams photo
-and requires a similarity score of at least 0.40. Both images must show one clear
-face. Browser camera access requires HTTPS or localhost.
+The employee's **Profile** and **Yatzar Team → Edit employee → Identity &
+Registration** share one photo. Saving a new photo from either page also
+updates the photo used for selfie check-in. Check-in requires a similarity
+score of at least 0.40. Both images must show one clear face. Browser camera
+access requires HTTPS or localhost.
 
 ## Database Migration
 

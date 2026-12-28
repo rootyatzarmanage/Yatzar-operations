@@ -59,7 +59,7 @@ class ProfileService:
             state=profile_value(employee.state if employee is not None else None, user.state),
             district=profile_value(employee.district if employee is not None else None, user.district),
             pincode=profile_value(employee.pincode if employee is not None else None, user.pincode),
-            profile_image=user.profile_image,
+            profile_image=user.profile_image or (employee.photo if employee is not None else None),
         )
 
     async def update_profile(self, user: User, request: ProfileUpdateRequest) -> ProfileResponse:
@@ -121,6 +121,8 @@ class EmployeeProfileService:
     async def get_profile(self, user: User) -> EmployeeProfileResponse:
         employee = await self.get_employee(user)
         profile = EmployeeProfileResponse.model_validate(employee)
+        if employee.user is not None and employee.user.profile_image:
+            profile.photo = employee.user.profile_image
         profile.experiences = [
             EmployeeExperienceResponse.model_validate(experience)
             for experience in employee.experiences

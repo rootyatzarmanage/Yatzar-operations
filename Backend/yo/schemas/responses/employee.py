@@ -27,7 +27,6 @@ class EmployeeResponse(BaseModel):
     date_of_birth: date | None = None
     gender: str | None = None
     photo: str | None = None
-    profile_image: str | None = None
     blood_group: str | None = None
     marital_status: str | None = None
 
@@ -114,7 +113,7 @@ class EmployeeResponse(BaseModel):
                 login_email=user.email,
                 role=user.role.name if user.role else None,
                 is_active=user.is_active,
-                profile_image=user.profile_image,
+                photo=user.profile_image or data.get("photo"),
             )
         return data
 

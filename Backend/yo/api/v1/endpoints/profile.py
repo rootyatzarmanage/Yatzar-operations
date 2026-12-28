@@ -187,17 +187,21 @@ async def save_profile_photo(
     photo_path = f"storage/teams/{current_user.id}/profile-photo/{filename}"
     await run_in_threadpool(directory.mkdir, parents=True, exist_ok=True)
     await run_in_threadpool(destination.write_bytes, content)
-    old_photo = current_user.profile_image
-    teams_photo = employee.photo if employee is not None else None
+    old_photos = {current_user.profile_image, employee.photo if employee is not None else None}
     try:
         current_user.profile_image = photo_path
+        if employee is not None:
+            employee.photo = photo_path
+            employee.updated_by = current_user.id
         await session.flush()
     except Exception:
         await run_in_threadpool(destination.unlink, missing_ok=True)
         raise
-    if old_photo and old_photo != teams_photo and old_photo.startswith(f"storage/teams/{current_user.id}/profile-photo/"):
+    for old_photo in old_photos:
+        if not old_photo or not old_photo.startswith(f"storage/teams/{current_user.id}/profile-photo/"):
+            continue
         old_file = (STORAGE_DIR.parent / old_photo).resolve()
-        if old_file.is_relative_to(directory.resolve()):
+        if old_file.parent == directory.resolve():
             await run_in_threadpool(old_file.unlink, missing_ok=True)
     return SuccessResponse(
         message="Profile photo updated successfully",

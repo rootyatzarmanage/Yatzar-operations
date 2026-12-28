@@ -196,6 +196,9 @@ class EmployeeService:
             raise HTTPException(422, "is_active cannot be null.")
 
         user_values = {}
+        if employee.user is not None and "photo" in values:
+            values["photo"] = values["photo"] or None
+            user_values["profile_image"] = values["photo"]
         if employee.user is not None and ("employment_status" in values or "is_active" in account):
             if "employment_status" not in values:
                 values["employment_status"] = "Active" if account["is_active"] else "Inactive"

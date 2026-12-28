@@ -268,16 +268,21 @@ async def upload_employee_file(
     await run_in_threadpool((destination / filename).write_bytes, content)
     old_path = getattr(employee, field_name)
     avatar_path = employee.user.profile_image if employee.user else None
+    update_avatar = field_name == "photo" and employee.user is not None
     try:
         employee = await EmployeeRepository(session).update_employee(
             employee, {field_name: path, "updated_by": current_user.id},
+            {"profile_image": path} if update_avatar else None,
         )
     except Exception:
         await run_in_threadpool((destination / filename).unlink, missing_ok=True)
         raise
-    if old_path and old_path != avatar_path and old_path.startswith("storage/teams/"):
-        old_file = (STORAGE_DIR.parent / old_path).resolve()
-        if old_file.is_relative_to(STORAGE_DIR.resolve() / "teams" / str(directory_id)):
+    replaced_paths = {old_path, avatar_path} if update_avatar else {old_path} - {avatar_path}
+    for replaced_path in replaced_paths:
+        if not replaced_path or not replaced_path.startswith(f"storage/teams/{directory_id}/{file_type}/"):
+            continue
+        old_file = (STORAGE_DIR.parent / replaced_path).resolve()
+        if old_file.parent == destination.resolve():
             await run_in_threadpool(old_file.unlink, missing_ok=True)
     return SuccessResponse(success=True, message="Employee file uploaded successfully", data={"path": path})
 
