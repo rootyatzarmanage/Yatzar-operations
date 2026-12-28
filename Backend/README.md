@@ -127,16 +127,23 @@ decision, or delivery summary template. Add To and optional Cc addresses in
 **Control Panel → Notification Recipients → Attendance delivery summary
 recipients**.
 
+Use **Attendance admin notification recipients** on the same page to add To
+and optional Cc addresses for admin emails. When no To addresses are saved,
+the emails go to the default attendance approvers. Use App Permission to
+grant approval access to a user's role when needed.
+
 | Attendance action | Email recipient |
 | --- | --- |
-| Submit On Duty, Leave, or Regularization for approval | Active Super Admins and users with Attendance View and Update, at their login email addresses |
+| Submit On Duty, Leave, or Regularization for approval | Configured attendance admin recipients, or the default approvers if the list is empty |
+| A check-in or check-out creates a new flagged punch | The same attendance admin recipients |
 | Approve or reject a request, individually or in bulk | The requesting employee's login email |
 | Resolve an automatically flagged punch | The employee's login email |
 | Process a request or decision email | Configured attendance summary recipients |
 
 App Permission lists Attendance globally. **View** opens Attendance,
 **Create** allows submitting requests, and **Update** allows reviewing other
-employees' requests. The SMTP tab stays reserved for Super Admin.
+employees' requests. Rejection requires a reason, which is included in the
+employee's email. The SMTP tab stays reserved for Super Admin.
 
 ## Database Migration
 

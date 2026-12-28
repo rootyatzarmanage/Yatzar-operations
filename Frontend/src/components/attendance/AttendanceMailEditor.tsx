@@ -30,7 +30,7 @@ export default function AttendanceMailEditor({ templates, onChange }: {
           className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-3 text-sm dark:border-gray-800 sm:w-auto">
           {Object.keys(templates).map((key) => {
             const [kind, action] = key.split("_");
-            return <option key={key} value={key}>{key === "summary" ? "Delivery summary" : `${labels[kind]} · ${actions[action]}`}</option>;
+            return <option key={key} value={key}>{key === "summary" ? "Delivery summary" : `${labels[kind]} · ${kind === "flag" && action === "submitted" ? "admin alert" : actions[action]}`}</option>;
           })}
         </select>
       </label>

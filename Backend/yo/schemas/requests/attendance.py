@@ -335,10 +335,12 @@ class ApprovalDecisionRequest(BaseModel):
         cleaned = value.strip()
         return cleaned or None
 
+    @model_validator(mode="after")
+    def require_rejection_reason(self):
+        if self.decision == "rejected" and not self.review_note:
+            raise ValueError("Enter a reason for rejecting the attendance request.")
+        return self
 
-class BulkApprovalDecisionRequest(BaseModel):
+
+class BulkApprovalDecisionRequest(ApprovalDecisionRequest):
     request_ids: list[UUID] = Field(min_length=1, max_length=100)
-    decision: Literal["approved", "rejected"]
-    review_note: str | None = Field(default=None, max_length=500)
-
-    model_config = ConfigDict(extra="forbid")

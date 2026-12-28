@@ -46,6 +46,7 @@ export default function ControlPanel() {
     calls: { to_emails: [], cc_emails: [] }, meetings: { to_emails: [], cc_emails: [] }, tasks: { to_emails: [], cc_emails: [] },
     inventory: { to_emails: [], cc_emails: [] },
     attendance: { to_emails: [], cc_emails: [] },
+    attendance_req: { to_emails: [], cc_emails: [] },
   });
   const [summarySubject, setSummarySubject] = useState("Email delivery summary: {campaign_name}");
   const [summaryTemplate, setSummaryTemplate] = useState(
@@ -118,6 +119,23 @@ export default function ControlPanel() {
                   onChange={(to_emails) => setActivityRecipients((value) => ({ ...value, inventory: { ...value.inventory, to_emails } }))} />
                 <AddressGroup title="Cc" description="Copied inventory notification recipients." value={activityRecipients.inventory.cc_emails}
                   onChange={(cc_emails) => setActivityRecipients((value) => ({ ...value, inventory: { ...value.inventory, cc_emails } }))} />
+              </div>
+            </section>
+            <section className="space-y-5 rounded-xl border border-gray-200 p-5 dark:border-gray-800">
+              <div>
+                <h3 className="text-base font-semibold text-gray-800 dark:text-white/90">Attendance admin notification recipients</h3>
+                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Receive admin emails for new requests and flagged punches. When this list is empty, emails go to the default attendance approvers. Access to Approvals is managed in App Permission.</p>
+              </div>
+              <div className="grid gap-5 xl:grid-cols-2">
+                {(["to_emails", "cc_emails"] as const).map((field) => (
+                  <AddressGroup key={field} title={field === "to_emails" ? "To" : "Cc"}
+                    description={field === "to_emails" ? "Primary recipients for attendance admin emails." : "Optional copied recipients."}
+                    value={activityRecipients.attendance_req?.[field] ?? []}
+                    onChange={(addresses) => setActivityRecipients((current) => ({
+                      ...current,
+                      attendance_req: { ...(current.attendance_req ?? { to_emails: [], cc_emails: [] }), [field]: addresses },
+                    }))} />
+                ))}
               </div>
             </section>
             <section className="space-y-5 rounded-xl border border-gray-200 p-5 dark:border-gray-800">

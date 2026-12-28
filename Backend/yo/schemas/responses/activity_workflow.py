@@ -66,6 +66,7 @@ class ActivityNotificationRecipientsResponse(BaseModel):
     tasks: ActivityRecipientListsResponse
     inventory: ActivityRecipientListsResponse | None = None
     attendance: ActivityRecipientListsResponse | None = None
+    attendance_req: ActivityRecipientListsResponse | None = None
 
 
 class CalendarOverviewItem(BaseModel):

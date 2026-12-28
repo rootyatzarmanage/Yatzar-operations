@@ -1411,7 +1411,7 @@ class AttendanceService:
         actor_id: UUID,
         *,
         selfie: bytes,
-    ) -> AttendanceWeeklySummaryResponse:
+    ) -> tuple[AttendanceWeeklySummaryResponse, list[UUID]]:
         now = self.now_local()
         today = now.date()
         now_min = now.hour * 60 + now.minute
@@ -1481,35 +1481,36 @@ class AttendanceService:
         record.updated_by = actor_id
         await self.session.flush()
 
-        for slot, detail_label, reason in detected_flags:
-            self.session.add(
-                AttendanceRequest(
-                    employee_id=employee.id,
-                    request_type="flag",
-                    request_date=today,
-                    slot=slot,
-                    leave_key=None,
-                    location_id=location.id,
-                    detail_label=detail_label,
-                    reason=payload.note,
-                    detail_summary=reason,
-                    attendance_record_id=record.id,
-                    status="pending",
-                    created_by=actor_id,
-                    updated_by=actor_id,
-                )
+        new_flags = [
+            AttendanceRequest(
+                employee_id=employee.id,
+                request_type="flag",
+                request_date=today,
+                slot=slot,
+                leave_key=None,
+                location_id=location.id,
+                detail_label=detail_label,
+                reason=payload.note,
+                detail_summary=reason,
+                attendance_record_id=record.id,
+                status="pending",
+                created_by=actor_id,
+                updated_by=actor_id,
             )
-        if detected_flags:
+            for slot, detail_label, reason in detected_flags
+        ]
+        if new_flags:
+            self.session.add_all(new_flags)
             await self.session.flush()
 
-        return await self.get_weekly_summary(employee, today)
+        return await self.get_weekly_summary(employee, today), [flag.id for flag in new_flags]
 
     async def check_out(
         self,
         employee: Employee,
         payload: EmployeeCheckOutRequest,
         actor_id: UUID,
-    ) -> AttendanceWeeklySummaryResponse:
+    ) -> tuple[AttendanceWeeklySummaryResponse, list[UUID]]:
         now = self.now_local()
         today = now.date()
         now_min = now.hour * 60 + now.minute
@@ -1545,6 +1546,7 @@ class AttendanceService:
             )
         )
         existing_keys = {(fl.slot, fl.detail_label) for fl in existing_flags}
+        new_flags: list[AttendanceRequest] = []
         detected_flags = self.detect_punch_flags(
             in_minutes=in_minutes,
             out_minutes=out_minutes,
@@ -1572,6 +1574,7 @@ class AttendanceService:
             )
             self.session.add(new_flag)
             existing_flags.append(new_flag)
+            new_flags.append(new_flag)
             existing_keys.add((slot, detail_label))
 
         if existing_flags:
@@ -1606,7 +1609,7 @@ class AttendanceService:
         record.updated_by = actor_id
         await self.session.flush()
 
-        return await self.get_weekly_summary(employee, today)
+        return await self.get_weekly_summary(employee, today), [flag.id for flag in new_flags]
 
     async def get_employee_leave_usage(
         self,

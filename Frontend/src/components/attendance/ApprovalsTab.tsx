@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, Search, SlidersHorizontal, X } from "lucide-react";
 import {
   bulkDecideAttendanceApprovals,
@@ -81,6 +81,14 @@ export default function ApprovalsTab({ onPendingCountChange }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [rejectItems, setRejectItems] = useState<AttendanceRequestItem[]>([]);
+  const [rejectReason, setRejectReason] = useState("");
+  const [rejectError, setRejectError] = useState("");
+  const rejectDialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    if (rejectItems.length) rejectDialog.current?.showModal();
+  }, [rejectItems]);
 
   useAutoDismissMessage(notice, setNotice);
 
@@ -173,17 +181,14 @@ export default function ApprovalsTab({ onPendingCountChange }: Props) {
     );
   };
 
-  const handleDecide = async (
-    item: AttendanceRequestItem,
-    decision: "approved" | "rejected",
-  ) => {
+  const handleApprove = async (item: AttendanceRequestItem) => {
     setBusy(true);
     setError("");
     try {
-      await decideAttendanceApproval(item.id, { decision });
+      await decideAttendanceApproval(item.id, { decision: "approved" });
       await loadApprovals();
       setNotice(
-        `${decision === "approved" ? "Approved" : "Rejected"}: ${item.employee_name} · ${TYPE_LABELS[item.request_type]}`,
+        `Approved: ${item.employee_name} · ${TYPE_LABELS[item.request_type]}`,
       );
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to update request.");
@@ -192,19 +197,19 @@ export default function ApprovalsTab({ onPendingCountChange }: Props) {
     }
   };
 
-  const handleBulkDecide = async (decision: "approved" | "rejected") => {
+  const handleBulkApprove = async () => {
     if (!selectedIds.length) return;
     setBusy(true);
     setError("");
     try {
       const res = await bulkDecideAttendanceApprovals({
         request_ids: selectedIds,
-        decision,
+        decision: "approved",
       });
       setSelectedIds([]);
       await loadApprovals();
       setNotice(
-        `${decision === "approved" ? "Approved" : "Rejected"} ${res.length} request${res.length === 1 ? "" : "s"}.`,
+        `Approved ${res.length} request${res.length === 1 ? "" : "s"}.`,
       );
     } catch (reason) {
       setError(
@@ -215,11 +220,113 @@ export default function ApprovalsTab({ onPendingCountChange }: Props) {
     }
   };
 
+  const openRejectDialog = (targets: AttendanceRequestItem[]) => {
+    if (busy || !targets.length) return;
+    setRejectReason("");
+    setRejectError("");
+    setRejectItems(targets);
+  };
+
+  const closeRejectDialog = () => {
+    rejectDialog.current?.close();
+    setRejectItems([]);
+  };
+
+  const rejectWithReason = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const reason = rejectReason.trim();
+    if (busy || !reason || !rejectItems.length) return;
+    setBusy(true);
+    setError("");
+    setRejectError("");
+    try {
+      if (rejectItems.length === 1) {
+        await decideAttendanceApproval(rejectItems[0].id, { decision: "rejected", review_note: reason });
+      } else {
+        await bulkDecideAttendanceApprovals({
+          request_ids: rejectItems.map((item) => item.id),
+          decision: "rejected",
+          review_note: reason,
+        });
+      }
+    } catch (failure) {
+      setRejectError(failure instanceof Error ? failure.message : "Unable to reject the request.");
+      setBusy(false);
+      return;
+    }
+    closeRejectDialog();
+    const rejectedIds = new Set(rejectItems.map(({ id }) => id));
+    setSelectedIds((ids) => ids.filter((id) => !rejectedIds.has(id)));
+    setNotice(rejectItems.length === 1
+      ? `Rejected: ${rejectItems[0].employee_name} · ${TYPE_LABELS[rejectItems[0].request_type]}`
+      : `Rejected ${rejectItems.length} requests.`);
+    try {
+      await loadApprovals();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Unable to reload attendance approvals.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const totalPages = Math.max(1, Math.ceil(total / perPage));
   const pageNumbers = getVisiblePageNumbers(page, totalPages);
 
   return (
     <div className="space-y-4">
+      {rejectItems.length > 0 && (
+        <dialog
+          ref={rejectDialog}
+          aria-labelledby="attendance-reject-title"
+          onCancel={(event) => {
+            event.preventDefault();
+            if (!busy) closeRejectDialog();
+          }}
+          className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl border border-gray-200 bg-white p-6 text-gray-800 shadow-xl backdrop:bg-gray-900/55 dark:border-gray-800 dark:bg-gray-dark dark:text-white/90"
+        >
+          <form onSubmit={(event) => void rejectWithReason(event)} className="space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <h3 id="attendance-reject-title" className="text-lg font-semibold">
+                {rejectItems.length === 1 ? "Reject attendance request" : `Reject ${rejectItems.length} attendance requests`}
+              </h3>
+              <button type="button" aria-label="Close" onClick={closeRejectDialog} disabled={busy}
+                className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-white/10">
+                <X size={18} />
+              </button>
+            </div>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              {rejectItems.length === 1
+                ? `Your reason will be emailed to ${rejectItems[0].employee_name}.`
+                : "Each employee will receive the reason in their rejection email."}
+            </p>
+            <label className="block text-sm font-medium">
+              Reason for rejection <span className="text-error-500">*</span>
+              <textarea
+                autoFocus
+                required
+                rows={3}
+                maxLength={500}
+                value={rejectReason}
+                onChange={(event) => setRejectReason(event.target.value)}
+                disabled={busy}
+                placeholder="Enter a reason for rejecting the request"
+                className="mt-2 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2.5 text-sm outline-none focus:border-brand-500 dark:border-gray-700"
+              />
+            </label>
+            {rejectError && <p role="alert" className="text-sm text-error-600 dark:text-error-300">{rejectError}</p>}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={closeRejectDialog} disabled={busy}
+                className="h-10 rounded-lg border border-gray-200 px-4 text-sm font-medium disabled:opacity-50 dark:border-gray-700">
+                Cancel
+              </button>
+              <button type="submit" disabled={busy || !rejectReason.trim()}
+                className="h-10 rounded-lg bg-error-600 px-4 text-sm font-medium text-white hover:bg-error-700 disabled:opacity-50">
+                {busy ? "Sending…" : "Reject and send"}
+              </button>
+            </div>
+          </form>
+        </dialog>
+      )}
       <div>
         <h3 className="text-base font-semibold text-gray-800 dark:text-white/90">
           Needs your decision
@@ -423,7 +530,7 @@ export default function ApprovalsTab({ onPendingCountChange }: Props) {
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => void handleDecide(item, "approved")}
+                      onClick={() => void handleApprove(item)}
                       className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-success-200 text-xs font-semibold text-success-700 hover:bg-success-50 disabled:opacity-50 dark:border-success-500/30 dark:text-success-300 dark:hover:bg-success-500/10"
                     >
                       <Check size={14} />
@@ -432,7 +539,7 @@ export default function ApprovalsTab({ onPendingCountChange }: Props) {
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => void handleDecide(item, "rejected")}
+                      onClick={() => openRejectDialog([item])}
                       className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-error-200 text-xs font-semibold text-error-700 hover:bg-error-50 disabled:opacity-50 dark:border-error-500/30 dark:text-error-300 dark:hover:bg-error-500/10"
                     >
                       <X size={14} />
@@ -639,7 +746,7 @@ export default function ApprovalsTab({ onPendingCountChange }: Props) {
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => void handleDecide(item, "approved")}
+                          onClick={() => void handleApprove(item)}
                           title="Approve"
                           aria-label={`Approve ${item.employee_name} ${TYPE_LABELS[item.request_type]}`}
                           className="grid size-8 place-items-center rounded-lg border border-success-200 text-success-700 hover:bg-success-50 disabled:opacity-50 dark:border-success-500/30 dark:text-success-300 dark:hover:bg-success-500/10"
@@ -649,7 +756,7 @@ export default function ApprovalsTab({ onPendingCountChange }: Props) {
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => void handleDecide(item, "rejected")}
+                          onClick={() => openRejectDialog([item])}
                           title="Reject"
                           aria-label={`Reject ${item.employee_name} ${TYPE_LABELS[item.request_type]}`}
                           className="grid size-8 place-items-center rounded-lg border border-error-200 text-error-700 hover:bg-error-50 disabled:opacity-50 dark:border-error-500/30 dark:text-error-300 dark:hover:bg-error-500/10"
@@ -677,7 +784,7 @@ export default function ApprovalsTab({ onPendingCountChange }: Props) {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void handleBulkDecide("approved")}
+                onClick={() => void handleBulkApprove()}
                 className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand-500 px-3 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
               >
                 <Check size={13} />
@@ -686,7 +793,7 @@ export default function ApprovalsTab({ onPendingCountChange }: Props) {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void handleBulkDecide("rejected")}
+                onClick={() => openRejectDialog(pendingOnPage.filter(({ id }) => selectedIds.includes(id)))}
                 className="inline-flex h-8 items-center rounded-lg border border-gray-200 px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/5"
               >
                 Reject

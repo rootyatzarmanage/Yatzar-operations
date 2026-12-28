@@ -284,9 +284,17 @@ async def verify_employee_checkin(
     return SuccessResponse(data=data)
 
 
+async def _queue_flag_emails(session: DatabaseSession, background: BackgroundTasks, flag_ids: list[UUID]) -> None:
+    if flag_ids:
+        await session.commit()
+        for flag_id in flag_ids:
+            background.add_task(send_attendance_mail, flag_id, "submitted")
+
+
 @router.post("/employee/check-in", response_model=SuccessResponse[AttendanceWeeklySummaryResponse])
 async def employee_check_in(
     request: Request,
+    background: BackgroundTasks,
     session: DatabaseSession,
     current_user: CurrentUser,
     location_id: UUID = Form(...),
@@ -304,11 +312,12 @@ async def employee_check_in(
         raise HTTPException(status_code=422, detail=exc.errors()[0]["msg"]) from exc
     selfie_bytes, _ = await read_image(selfie)
     client_ip, _ = await resolve_client_ip(request)
-    data = await AttendanceService(session).check_in(
+    data, flag_ids = await AttendanceService(session).check_in(
         employee, payload, client_ip=client_ip, actor_id=current_user.id, selfie=selfie_bytes,
     )
+    await _queue_flag_emails(session, background, flag_ids)
     msg = (
-        "Checked in late after grace period — flagged for Super Admin approval."
+        "Checked in late after grace period — flagged for approval."
         if data.live_checkin and data.live_checkin.is_flagged
         else "Checked in successfully."
     )
@@ -318,11 +327,13 @@ async def employee_check_in(
 @router.post("/employee/check-out", response_model=SuccessResponse[AttendanceWeeklySummaryResponse])
 async def employee_check_out(
     payload: EmployeeCheckOutRequest,
+    background: BackgroundTasks,
     session: DatabaseSession,
     current_user: CurrentUser,
 ):
     employee = await _require_active_employee(session, current_user)
-    data = await AttendanceService(session).check_out(employee, payload, actor_id=current_user.id)
+    data, flag_ids = await AttendanceService(session).check_out(employee, payload, actor_id=current_user.id)
+    await _queue_flag_emails(session, background, flag_ids)
     return SuccessResponse(message="Checked out successfully.", data=data)
 
 

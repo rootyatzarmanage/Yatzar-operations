@@ -53,6 +53,7 @@ class ActivityNotificationRecipientsRequest(BaseModel):
     tasks: ActivityRecipientListsRequest
     inventory: ActivityRecipientListsRequest | None = None
     attendance: ActivityRecipientListsRequest | None = None
+    attendance_req: ActivityRecipientListsRequest | None = None
 
 
 class TaskAssigneeUpdateRequest(BaseModel):

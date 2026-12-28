@@ -32,14 +32,17 @@ def default_attendance_templates() -> dict:
     templates = {}
     for kind, title in REQUEST_LABELS.items():
         for event in MAIL_EVENTS:
-            if kind == "flag" and event == "submitted":
-                continue
             if event == "submitted":
-                message = "<p>{employee_name} ({employee_code}) submitted a request for your review.</p>"
-                note = "<p><strong>Reason:</strong> {reason}</p>"
+                if kind == "flag":
+                    message = "<p>A punch for {employee_name} ({employee_code}) was flagged for review.</p>"
+                    note = "<p><strong>Employee note:</strong> {reason}</p>"
+                else:
+                    message = "<p>{employee_name} ({employee_code}) submitted a request for your review.</p>"
+                    note = "<p><strong>Reason:</strong> {reason}</p>"
             else:
                 message = f"<p>Hi {{employee_name}}, your request has been {event}.</p>"
-                note = "<p><strong>Reviewer note:</strong> {review_note}</p>"
+                note_label = "Reason for rejection" if event == "rejected" else "Reviewer note"
+                note = f"<p><strong>{note_label}:</strong> {{review_note}}</p>"
             templates[f"{kind}_{event}"] = {
                 "subject": f"{title} {event}: {{employee_name}} ({{date}})",
                 "template": (
@@ -147,20 +150,24 @@ async def send_attendance_mail(
             if template is None or (event != "submitted" and req.status != event):
                 return
             employee_email = await _login_email(session, employee.user_id)
+            admin_to, admin_cc = [], []
+            recipient_rows = (await session.execute(
+                select(ActivityNotificationRecipient.activity_type, ActivityNotificationRecipient.recipient_type,
+                       ActivityNotificationRecipient.email)
+                .where(ActivityNotificationRecipient.activity_type.in_(("attendance", "attendance_req")),
+                       ActivityNotificationRecipient.deleted_at.is_(None))
+                .order_by(ActivityNotificationRecipient.email)
+            )).all()
+            summary_to = [email for category, kind, email in recipient_rows if category == "attendance" and kind == "to"]
+            summary_cc = [email for category, kind, email in recipient_rows if category == "attendance" and kind == "cc"]
             if event == "submitted":
-                recipients = await _reviewer_emails(session, employee.user_id)
+                admin_to = [email for category, kind, email in recipient_rows if category == "attendance_req" and kind == "to"]
+                admin_cc = [email for category, kind, email in recipient_rows if category == "attendance_req" and kind == "cc"]
+                recipients = [] if admin_to else await _reviewer_emails(session, employee.user_id)
                 reply_to = employee_email
             else:
                 recipients = [employee_email] if employee_email else []
                 reply_to = await _login_email(session, req.reviewed_by)
-            recipient_rows = (await session.execute(
-                select(ActivityNotificationRecipient.recipient_type, ActivityNotificationRecipient.email)
-                .where(ActivityNotificationRecipient.activity_type == "attendance",
-                       ActivityNotificationRecipient.deleted_at.is_(None))
-                .order_by(ActivityNotificationRecipient.email)
-            )).all()
-            summary_to = [email for kind, email in recipient_rows if kind == "to"]
-            summary_cc = [email for kind, email in recipient_rows if kind == "cc"]
             tab = "approvals" if event == "submitted" else "summary"
             values = {
                 "employee_name": employee.display_name or employee.employee_name or employee.employee_code,
@@ -177,6 +184,8 @@ async def send_attendance_mail(
 
         failed = []
         subject, body = _render(template, values)
+        if event == "rejected" and "{review_note}" not in template["template"]:
+            body += f'<p><strong>Reason for rejection:</strong> {escape(values["review_note"])}</p>'
         for recipient in recipients:
             try:
                 refused = await send_email(recipient, subject, body, reply_to=reply_to, smtp_config=smtp)
@@ -185,12 +194,24 @@ async def send_attendance_mail(
             except Exception:
                 failed.append(recipient)
                 logger.exception("Attendance email failed for request %s (%s)", request_id, event)
+        admin_recipients = [*admin_to, *admin_cc] if admin_to else []
+        if admin_to:
+            try:
+                refused = await send_email(
+                    ", ".join(admin_to), subject, body, cc=admin_cc,
+                    reply_to=reply_to, smtp_config=smtp,
+                )
+                failed.extend(refused)
+            except Exception:
+                failed.extend(admin_recipients)
+                logger.exception("Attendance admin notification failed for request %s", request_id)
         if summary_to:
+            total = len(recipients) + len(admin_recipients)
             summary_values = {
                 **values,
-                "sent_count": str(len(recipients) - len(failed)),
+                "sent_count": str(total - len(failed)),
                 "failed_count": str(len(failed)),
-                "failed_recipients": ", ".join(failed) or ("None" if recipients else "No eligible login email"),
+                "failed_recipients": ", ".join(failed) or ("None" if total else "No eligible recipient email"),
             }
             subject, body = _render(templates["summary"], summary_values)
             await send_email(", ".join(summary_to), subject, body, cc=summary_cc, smtp_config=smtp)

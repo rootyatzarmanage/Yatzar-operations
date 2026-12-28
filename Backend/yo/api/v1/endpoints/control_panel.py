@@ -36,7 +36,7 @@ async def get_activity_notification_recipients(session: DatabaseSession, current
         ActivityNotificationRecipient.deleted_at.is_(None),
     ).order_by(ActivityNotificationRecipient.activity_type, ActivityNotificationRecipient.recipient_type, ActivityNotificationRecipient.email)))
     result = {}
-    for activity_type in ("calls", "meetings", "tasks", "inventory", "attendance"):
+    for activity_type in ("calls", "meetings", "tasks", "inventory", "attendance", "attendance_req"):
         activity_rows = [row for row in rows if row.activity_type == activity_type]
         result[activity_type] = ActivityRecipientListsResponse(
             to_emails=[row.email for row in activity_rows if row.recipient_type == "to"],
@@ -56,6 +56,8 @@ async def save_activity_notification_recipients(
     existing = {(row.activity_type, row.recipient_type, row.email): row for row in rows}
     if payload.attendance and payload.attendance.cc_emails and not payload.attendance.to_emails:
         raise HTTPException(422, "Add at least one To address for attendance summaries.")
+    if payload.attendance_req and payload.attendance_req.cc_emails and not payload.attendance_req.to_emails:
+        raise HTTPException(422, "Add at least one To address for attendance admin notifications.")
     requested = set()
     recipient_groups = payload.model_dump(exclude_none=True)
     for activity_type, recipient_lists in recipient_groups.items():
@@ -174,12 +176,16 @@ async def save_attendance_mail_templates(
     payload: dict[str, AttendanceMailTemplate], session: DatabaseSession, current_user: CurrentUser,
 ):
     require_super_admin(current_user)
-    if set(payload) != set(default_attendance_templates()):
+    keys = set(default_attendance_templates())
+    if not keys - {"flag_submitted"} <= set(payload) <= keys:
         raise HTTPException(422, "Provide the complete list of attendance email templates.")
     row = await get_attendance_mail_row(session, lock=True)
     if row is None:
         raise HTTPException(503, "Email notification settings have not been initialized.")
-    row.attendance_templates = {key: value.model_dump() for key, value in payload.items()}
+    row.attendance_templates = {
+        **(row.attendance_templates or {}),
+        **{key: value.model_dump() for key, value in payload.items()},
+    }
     row.updated_by = current_user.id
     await session.flush()
     return SuccessResponse(data=configured_templates(row))
@@ -330,7 +336,7 @@ async def save_email_notification_settings(
             row.summary_subject = payload.summary_subject
             row.summary_template = payload.summary_template
     for key, row in existing.items():
-        if key[0] in recipient_groups and key not in requested and row.deleted_at is None:
+        if key[0] in {"to", "cc"} and key not in requested and row.deleted_at is None:
             row.deleted_at = now
             row.deleted_by = current_user.id
             row.updated_at = now
