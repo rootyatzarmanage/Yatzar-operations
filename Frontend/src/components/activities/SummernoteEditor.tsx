@@ -34,10 +34,12 @@ export default function SummernoteEditor({
   value,
   onChange,
   onUploadImage,
+  fillHeight = false,
 }: {
   value: string;
   onChange: (html: string) => void;
   onUploadImage?: (file: File) => Promise<string>;
+  fillHeight?: boolean;
 }) {
   const elementRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<ReturnType<typeof $> | null>(null);
@@ -144,7 +146,7 @@ export default function SummernoteEditor({
   }, [value]);
 
   return (
-    <div className="summernote-email-editor min-w-0 rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
+    <div className={`summernote-email-editor min-w-0 rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900${fillHeight ? " summernote-email-editor-fill" : ""}`}>
       <div ref={elementRef} />
     </div>
   );

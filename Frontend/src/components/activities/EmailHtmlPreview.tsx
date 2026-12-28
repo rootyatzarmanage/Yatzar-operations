@@ -204,7 +204,7 @@ export default function EmailHtmlPreview({
     : null;
 
   return (
-    <div className="h-full min-h-0 w-full max-w-full min-w-0 overflow-x-hidden">
+    <div className="flex min-h-0 w-full max-w-full min-w-0 grow flex-col overflow-x-hidden">
       {showNavigationControls && (
         <div className="grid grid-cols-1 items-end gap-4 text-end sm:grid-cols-1 md:gap-6 xl:grid-cols-1">
           {/* <div>
@@ -242,7 +242,7 @@ export default function EmailHtmlPreview({
         srcDoc={currentUrl ? undefined : srcDoc}
         sandbox={editable || showNavigationControls ? "allow-same-origin" : ""}
         onLoad={handleLoad}
-        className={`block w-full max-w-full min-w-0 border-0 bg-white ${fitToWidth ? "mx-auto" : ""} ${height}`}
+        className={`block w-full max-w-full min-w-0 grow border-0 bg-white ${fitToWidth ? "mx-auto" : ""} ${height}`}
       />
     </div>
   );

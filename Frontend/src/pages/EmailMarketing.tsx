@@ -15,6 +15,7 @@ import {
   updateEmailMarketingCampaign,
   type EmailMarketingCampaign as ApiEmailCampaign,
   type EmailMarketingCreatePayload,
+  type EmailMarketingListItem,
   type EmailMarketingReport,
 } from "@/api/emailMarketing";
 import { listTags, type Tag } from "@/api/tags";
@@ -29,6 +30,7 @@ import {
   X,
   Plus,
   Search,
+  CalendarDays,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -69,7 +71,7 @@ type EmailCampaign = {
   sendTo: number;
   opens: number;
   clicks: number;
-  lastEdited: string;
+  lastEdited: string | null;
   sender: string;
   content: string;
   mailType: MailType;
@@ -99,9 +101,7 @@ function fromApiCampaign(campaign: ApiEmailCampaign): EmailCampaign {
     sendTo: campaign.sent_count,
     opens: campaign.open_count,
     clicks: campaign.click_count,
-    lastEdited: campaign.updated_at
-      ? new Date(campaign.updated_at).toLocaleString()
-      : new Date(campaign.created_at).toLocaleString(),
+    lastEdited: campaign.updated_at ?? campaign.created_at,
     sender: campaign.from_email,
     content: campaign.content,
     mailType: campaign.mail_type === "Test Email" ? "test" : "bulk",
@@ -115,19 +115,7 @@ function fromApiCampaign(campaign: ApiEmailCampaign): EmailCampaign {
   };
 }
 
-function fromApiListItem(campaign: {
-  id: string;
-  campaign_name: string;
-  subject: string;
-  status: string;
-  mail_type: string;
-  tag_ids: string[];
-  sent_count: number;
-  open_count: number;
-  click_count: number;
-  updated_at: string | null;
-  scheduled_at: string | null;
-}): EmailCampaign {
+function fromApiListItem(campaign: EmailMarketingListItem): EmailCampaign {
   return {
     id: campaign.id,
     campaignName: campaign.campaign_name,
@@ -136,9 +124,7 @@ function fromApiListItem(campaign: {
     sendTo: campaign.sent_count,
     opens: campaign.open_count,
     clicks: campaign.click_count,
-    lastEdited: campaign.updated_at
-      ? new Date(campaign.updated_at).toLocaleString()
-      : "—",
+    lastEdited: campaign.updated_at,
     sender: "",
     content: "",
     mailType: campaign.mail_type === "Test Email" ? "test" : "bulk",
@@ -146,6 +132,10 @@ function fromApiListItem(campaign: {
     tagIds: campaign.tag_ids ?? [],
     scheduledAt: campaign.scheduled_at,
   };
+}
+
+function formatLastEdited(value: string | null) {
+  return value ? new Date(value).toLocaleString() : "—";
 }
 
 function toDateTimeLocal(value: string | null): string {
@@ -753,7 +743,7 @@ function ReportCampaignModal({
           </p>
 
           <p className="mt-1 text-sm font-medium text-gray-800 dark:text-white/90">
-            {report?.last_edited ? new Date(report.last_edited).toLocaleString() : campaign.lastEdited}
+            {formatLastEdited(report?.last_edited || campaign.lastEdited)}
           </p>
         </div>
 
@@ -803,6 +793,9 @@ export default function EmailMarketing() {
     }));
 
   const [search, setSearch] = useState("");
+  const [showDateFilter, setShowDateFilter] = useState(false);
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [sortKey, setSortKey] = useState<CampaignSortKey | null>(null);
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
   const [displayMode, setDisplayMode] = usePageView("view", ["list", "chart"], "list");
@@ -822,15 +815,20 @@ export default function EmailMarketing() {
   const [isReplicating, setIsReplicating] = useState(false);
   const handledActionRef = useRef("");
 
-  const filteredCampaigns = campaigns.filter(
-    (campaign) =>
-      campaign.campaignName
-        .toLowerCase()
-        .includes(search.toLowerCase()) ||
-      campaign.subject
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-  );
+  const searchTerm = search.toLowerCase();
+  const rangeStart = fromDate ? new Date(`${fromDate}T00:00:00`).getTime() : -Infinity;
+  const rangeEnd = toDate ? new Date(`${toDate}T00:00:00`).setHours(24, 0, 0, 0) : Infinity;
+  const hasDateFilter = Boolean(fromDate || toDate);
+  const invalidDateRange = rangeStart >= rangeEnd;
+  const filteredCampaigns = campaigns.filter((campaign) => {
+    const matchesSearch = campaign.campaignName.toLowerCase().includes(searchTerm) ||
+      campaign.subject.toLowerCase().includes(searchTerm);
+    if (!matchesSearch || !hasDateFilter) return matchesSearch;
+
+    const lastEdited = Date.parse(campaign.lastEdited ?? "");
+    return lastEdited >= rangeStart && lastEdited < rangeEnd;
+  });
+  const dateFilterInputClass = "h-9 rounded-lg border border-gray-200 bg-transparent px-2 text-sm text-gray-700 dark:border-[#303030] dark:bg-[#1f1f1f] dark:text-gray-300 dark:[color-scheme:dark]";
   const sortedCampaigns = sortKey
     ? [...filteredCampaigns].sort((first, second) => {
         let comparison = 0;
@@ -1184,7 +1182,7 @@ export default function EmailMarketing() {
 
           {/* Search / Entries */}
 
-          <div className="flex flex-col gap-3 border-b border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 dark:border-gray-800">
+          <div className="flex flex-col gap-3 border-b border-gray-200 p-4 dark:border-gray-800 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:p-5">
             <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
               Show
               <select
@@ -1199,28 +1197,93 @@ export default function EmailMarketing() {
               </select>
               entries
             </label>
-            <div className="flex flex-col gap-3 sm:flex-row sm:flex-nowrap sm:items-center">
-            <RecordViewSwitch value={displayMode} onChange={(mode) => setDisplayMode(mode === "chart" ? "chart" : "list")} />
-            <div className="hidden w-3 shrink-0 sm:block" aria-hidden="true" />
-            <div className="relative w-full sm:w-64 sm:shrink-0">
-              <Search
-                size={16}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
-              />
-
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                  setPage(1);
-                }}
-                placeholder="Search emails"
-                className="h-11 w-full rounded-lg border border-gray-200 bg-transparent pl-9 pr-3 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-brand-300 focus:ring-2 focus:ring-brand-500/10 dark:border-gray-800 dark:text-white/90 dark:placeholder:text-gray-500"
-              />
+            <div className="flex flex-wrap items-center gap-3">
+              <RecordViewSwitch value={displayMode} onChange={(mode) => setDisplayMode(mode === "chart" ? "chart" : "list")} />
+              <button
+                type="button"
+                aria-expanded={showDateFilter}
+                aria-controls="email-date-filter"
+                onClick={() => setShowDateFilter((open) => !open)}
+                className={`inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition ${
+                  hasDateFilter
+                    ? "border-brand-200 bg-brand-50 text-[#00a6f4] dark:border-brand-500/40 dark:bg-brand-500/15 dark:text-brand-400"
+                    : "border-gray-200 text-gray-500 hover:bg-gray-50 dark:border-gray-800 dark:text-gray-400 dark:hover:bg-white/5"
+                }`}
+              >
+                <CalendarDays size={16} aria-hidden="true" />
+                Date filter
+                {hasDateFilter && <span className="sr-only"> active</span>}
+              </button>
+              <div className="relative w-full sm:w-64">
+                <Search
+                  size={16}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
+                />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search emails"
+                  className="h-11 w-full rounded-lg border border-gray-200 bg-transparent pl-9 pr-3 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-brand-300 focus:ring-2 focus:ring-brand-500/10 dark:border-gray-800 dark:text-white/90 dark:placeholder:text-gray-500"
+                />
+              </div>
             </div>
-            </div>
 
+          </div>
+
+          <div id="email-date-filter" hidden={!showDateFilter} className="border-b border-gray-200 p-4 dark:border-gray-800 sm:px-5">
+            <div role="group" aria-labelledby="email-date-filter-label" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-gray-600 dark:text-gray-300">
+              <span id="email-date-filter-label" className="font-medium">Last edited</span>
+              <label className="flex items-center gap-2">
+                From date
+                <input
+                  type="date"
+                  value={fromDate}
+                  max={toDate || undefined}
+                  onChange={(event) => {
+                    setFromDate(event.target.value);
+                    setPage(1);
+                  }}
+                  className={dateFilterInputClass}
+                />
+              </label>
+              <label className="flex items-center gap-2">
+                To date
+                <input
+                  type="date"
+                  value={toDate}
+                  min={fromDate || undefined}
+                  aria-invalid={invalidDateRange || undefined}
+                  aria-describedby={invalidDateRange ? "email-date-filter-error" : undefined}
+                  onChange={(event) => {
+                    setToDate(event.target.value);
+                    setPage(1);
+                  }}
+                  className={dateFilterInputClass}
+                />
+              </label>
+              {hasDateFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFromDate("");
+                    setToDate("");
+                    setPage(1);
+                  }}
+                  className="rounded-lg px-2 py-1 font-medium text-[#00a6f4] dark:text-brand-400 dark:hover:bg-white/10"
+                >
+                  Clear dates
+                </button>
+              )}
+            </div>
+            {invalidDateRange && (
+              <p id="email-date-filter-error" role="alert" className="mt-2 text-sm text-error-600 dark:text-error-400">
+                To date must be on or after From date.
+              </p>
+            )}
           </div>
 
           {/* Table */}
@@ -1329,7 +1392,7 @@ export default function EmailMarketing() {
                       </td>
 
                       <td className="px-3 py-4 text-sm text-gray-600 sm:px-5 dark:text-gray-300">
-                        {campaign.lastEdited}
+                        {formatLastEdited(campaign.lastEdited)}
                       </td>
 
                       {/* ICON ACTIONS */}
@@ -1800,7 +1863,7 @@ function EmailCampaignForm({
         <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(340px,0.9fr)]">
           <form
             onSubmit={handleSubmit}
-            className="rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark"
+            className="flex min-w-0 flex-col rounded-2xl border border-gray-200 bg-white p-6 shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark"
           >
             <div className="mb-6 flex items-center gap-3 border-b border-gray-200 pb-5 dark:border-gray-800">
               <span className="rounded-xl bg-brand-50 p-3 text-brand-500 dark:bg-brand-500/15">
@@ -2048,9 +2111,14 @@ function EmailCampaignForm({
 
             {/* Content */}
 
-            <div className="mt-5">
+            <div className="mt-5 flex grow flex-col">
               <span className={labelClass}>Content</span>
-              <SummernoteEditor value={content} onChange={setContent} onUploadImage={async (file) => (await uploadEmailImage(file)).url} />
+              <SummernoteEditor
+                value={content}
+                onChange={setContent}
+                onUploadImage={async (file) => (await uploadEmailImage(file)).url}
+                fillHeight
+              />
             </div>
 
             <label className="mt-5 block">
@@ -2111,13 +2179,13 @@ function EmailCampaignForm({
 
           {/* Preview */}
 
-          <section className="min-w-0 rounded-2xl border border-gray-200 bg-white  shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
+          <section className="flex min-w-0 flex-col rounded-2xl border border-gray-200 bg-white shadow-theme-sm dark:border-gray-800 dark:bg-gray-dark">
             <h2 className="border-b border-gray-200 pb-2 text-center text-lg font-semibold text-gray-800 dark:border-gray-800 dark:text-white/90 mt-2">
               Preview
             </h2>
 
-            <div className="mt-5 min-w-0 overflow-x-hidden rounded-xl bg-gray-100  dark:bg-white/[0.03]">
-              <article className="min-h-64 w-full bg-white  text-sm text-gray-600 dark:bg-gray-900 dark:text-gray-300">
+            <div className="mt-5 flex min-w-0 grow flex-col overflow-x-hidden rounded-xl bg-gray-100 dark:bg-white/[0.03]">
+              <article className="flex min-h-64 w-full grow flex-col bg-white text-sm text-gray-600 dark:bg-gray-900 dark:text-gray-300">
                 {/* <h3 className="mb-6 text-center font-semibold">
                   {campaignName ||
                     "Campaign preview"}

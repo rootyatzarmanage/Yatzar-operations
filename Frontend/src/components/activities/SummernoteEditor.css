@@ -7,6 +7,18 @@
   color: #9ca3af !important;
 }
 
+.summernote-email-editor-fill,
+.summernote-email-editor-fill .note-editor.note-frame:not(.fullscreen),
+.summernote-email-editor-fill .note-editor.note-frame:not(.fullscreen) .note-editing-area {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+}
+
+.summernote-email-editor-fill .note-editor.note-frame:not(.fullscreen) .note-editing-area > :is(.note-editable, .note-codable) {
+  flex-grow: 1;
+}
+
 .summernote-email-editor .note-editor.note-frame.fullscreen {
   position: fixed;
   inset: 0;
@@ -15,22 +27,20 @@
   width: 100vw !important;
   height: 100vh;
   flex-direction: column;
+  border: 0;
   border-radius: 0;
   background: #fff;
 }
 
-.summernote-email-editor .note-editor.note-frame.fullscreen .note-toolbar,
-.summernote-email-editor .note-editor.note-frame.fullscreen .note-statusbar {
+.summernote-email-editor .note-editor.note-frame.fullscreen .note-toolbar {
   flex: 0 0 auto;
+}
+
+.summernote-email-editor .note-editor.note-frame.fullscreen .note-statusbar {
+  display: none;
 }
 
 .summernote-email-editor .note-editor.note-frame.fullscreen .note-editing-area {
   min-height: 0;
   flex: 1 1 auto;
-}
-
-.summernote-email-editor .note-editor.note-frame.fullscreen .note-editing-area .note-editable {
-  height: 100% !important;
-  min-height: 0;
-  overflow: auto;
 }
