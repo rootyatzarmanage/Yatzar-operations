@@ -566,6 +566,7 @@ export function FieldControl({
   const [showPassword, setShowPassword] = useState(false);
   const [photoPreviewError, setPhotoPreviewError] = useState(false);
   const workspaceWrapperRef = useRef<HTMLDivElement>(null);
+  const workspaceMenuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isReadOnly = readOnlyFields.includes(field.name);
 
@@ -577,10 +578,28 @@ export function FieldControl({
         setWorkspaceMenuStyle({ left: rect.left, top: rect.bottom + 4, width: rect.width });
       }
     };
+    const closeOutside = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node
+        && !workspaceWrapperRef.current?.contains(target)
+        && !workspaceMenuRef.current?.contains(target)) {
+        setIsWorkspaceMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsWorkspaceMenuOpen(false);
+        workspaceWrapperRef.current?.querySelector("button")?.focus();
+      }
+    };
     updatePosition();
+    document.addEventListener("pointerdown", closeOutside, true);
+    document.addEventListener("keydown", closeOnEscape);
     window.addEventListener("resize", updatePosition);
     window.addEventListener("scroll", updatePosition, true);
     return () => {
+      document.removeEventListener("pointerdown", closeOutside, true);
+      document.removeEventListener("keydown", closeOnEscape);
       window.removeEventListener("resize", updatePosition);
       window.removeEventListener("scroll", updatePosition, true);
     };
@@ -622,10 +641,20 @@ export function FieldControl({
       .map((workspace) => workspace.name);
 
     return (
-      <div ref={workspaceWrapperRef} className="relative">
+      <div
+        ref={workspaceWrapperRef}
+        className="relative"
+        onBlur={(event) => {
+          const next = event.relatedTarget;
+          if (next && !event.currentTarget.contains(next) && !workspaceMenuRef.current?.contains(next)) {
+            setIsWorkspaceMenuOpen(false);
+          }
+        }}
+      >
         <button
           type="button"
           onClick={() => setIsWorkspaceMenuOpen((current) => !current)}
+          aria-expanded={isWorkspaceMenuOpen}
           className={`${teamInputClass} ${fieldClass} flex items-center justify-between text-start`}
         >
           <span className={selectedNames.length ? "text-gray-800 dark:text-white/90" : "text-gray-400"}>
@@ -642,6 +671,7 @@ export function FieldControl({
         {isWorkspaceMenuOpen &&
           createPortal(
             <div
+              ref={workspaceMenuRef}
               className="fixed z-9999 w-[min(32rem,calc(100vw-2rem))] overflow-hidden rounded-lg border border-gray-200 bg-white p-2 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark"
               style={workspaceMenuStyle}
             >
@@ -953,7 +983,7 @@ export function FieldControl({
     );
   return field.type === "password-toggle" ? (
     <div className="relative">
-      <input type={showPassword ? "text" : "password"} value={value} onChange={(event) => onValueChange(event.target.value)} placeholder={`Enter ${field.label.toLowerCase()}`} className={`${teamInputClass} ${fieldClass} pe-11`} />
+      <input type={showPassword ? "text" : "password"} autoComplete="new-password" value={value} onChange={(event) => onValueChange(event.target.value)} placeholder={field.placeholder || `Enter ${field.label.toLowerCase()}`} className={`${teamInputClass} ${fieldClass} pe-11`} />
       <button type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} className="absolute inset-y-0 end-0 flex items-center px-3 text-gray-500">
         {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
       </button>

@@ -521,10 +521,19 @@ export function employeeCheckIn(payload: {
   latitude: number | null;
   longitude: number | null;
   note: string | null;
+  selfie: Blob;
 }) {
+  const body = new FormData();
+  body.set("location_id", payload.location_id);
+  if (payload.latitude !== null && payload.longitude !== null) {
+    body.set("latitude", String(payload.latitude));
+    body.set("longitude", String(payload.longitude));
+  }
+  if (payload.note) body.set("note", payload.note);
+  body.set("selfie", payload.selfie, "selfie.jpg");
   return request<AttendanceWeeklySummary>("/attendance/employee/check-in", {
     method: "POST",
-    body: JSON.stringify(payload),
+    body,
   });
 }
 

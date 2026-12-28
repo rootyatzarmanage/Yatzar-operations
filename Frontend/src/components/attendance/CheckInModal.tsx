@@ -5,6 +5,13 @@ import {
   type AttendanceVerifyResult,
   type EmployeeAttendanceLocation,
 } from "@/api/attendance";
+import AttendanceSelfieStep from "./AttendanceSelfieStep";
+
+type CheckInLocation = {
+  location_id: string;
+  latitude: number | null;
+  longitude: number | null;
+};
 
 type Props = {
   locations: EmployeeAttendanceLocation[];
@@ -13,11 +20,7 @@ type Props = {
   submitting: boolean;
   onClose: () => void;
   onSetDefaultLocation?: (locationId: string) => Promise<void>;
-  onConfirm: (payload: {
-    location_id: string;
-    latitude: number | null;
-    longitude: number | null;
-  }) => Promise<void>;
+  onConfirm: (payload: CheckInLocation & { selfie: Blob }) => Promise<void>;
 };
 
 const LOCATION_LABELS: Record<string, string> = {
@@ -65,6 +68,7 @@ export default function CheckInModal({
   const [verifying, setVerifying] = useState(false);
   const [verdict, setVerdict] = useState<AttendanceVerifyResult | null>(null);
   const [error, setError] = useState("");
+  const [selfieLocation, setSelfieLocation] = useState<CheckInLocation | null>(null);
 
   const captureGps = () => {
     if (!navigator.geolocation) {
@@ -171,19 +175,15 @@ export default function CheckInModal({
     !verifying &&
     Boolean(verdict?.is_valid);
 
-  const handleSubmit = async (event: FormEvent) => {
+  const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (!canCheckIn) return;
+    if (!canCheckIn || selfieLocation) return;
     setError("");
-    try {
-      await onConfirm({
-        location_id: selectedPlace,
-        latitude: coords?.lat ?? null,
-        longitude: coords?.lng ?? null,
-      });
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Unable to check in.");
-    }
+    setSelfieLocation({
+      location_id: selectedPlace,
+      latitude: coords?.lat ?? null,
+      longitude: coords?.lng ?? null,
+    });
   };
 
   return (
@@ -193,7 +193,7 @@ export default function CheckInModal({
       aria-modal="true"
       aria-labelledby="employee-checkin-title"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (!submitting && event.target === event.currentTarget) onClose();
       }}
     >
       <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl dark:border-gray-800 dark:bg-gray-dark sm:p-6">
@@ -202,11 +202,12 @@ export default function CheckInModal({
             id="employee-checkin-title"
             className="text-lg font-semibold text-gray-800 dark:text-white/90"
           >
-            Check in
+            {selfieLocation ? "Verify your selfie" : "Check in"}
           </h2>
           <button
             type="button"
             onClick={onClose}
+            disabled={submitting}
             aria-label="Close"
             className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10"
           >
@@ -214,7 +215,14 @@ export default function CheckInModal({
           </button>
         </div>
 
-        <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
+        {selfieLocation && (
+          <AttendanceSelfieStep
+            submitting={submitting}
+            onBack={() => setSelfieLocation(null)}
+            onConfirm={(selfie) => onConfirm({ ...selfieLocation, selfie })}
+          />
+        )}
+        <form onSubmit={handleSubmit} className={selfieLocation ? "hidden" : "space-y-4"}>
           {error && (
             <p
               role="alert"
@@ -406,10 +414,10 @@ export default function CheckInModal({
             </button>
             <button
               type="submit"
-              disabled={submitting || !canCheckIn}
+              disabled={submitting || Boolean(selfieLocation) || !canCheckIn}
               className="h-10 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {submitting ? "Checking in…" : verifying ? "Verifying…" : "Check in"}
+              {verifying ? "Verifying…" : "Continue to selfie"}
             </button>
           </div>
         </form>

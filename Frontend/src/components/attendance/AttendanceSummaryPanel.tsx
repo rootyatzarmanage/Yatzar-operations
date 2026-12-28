@@ -355,6 +355,7 @@ export default function AttendanceSummaryPanel({
     location_id: string;
     latitude: number | null;
     longitude: number | null;
+    selfie: Blob;
   }) => {
     setCheckingIn(true);
     try {

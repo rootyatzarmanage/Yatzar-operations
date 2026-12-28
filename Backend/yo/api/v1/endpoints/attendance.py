@@ -1,11 +1,13 @@
 from datetime import date
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, Request, UploadFile, status
+from pydantic import ValidationError
 
 from yo.core.auth.dependencies import CurrentUser
 from yo.core.database import DatabaseSession
 from yo.core.schemas.responses import SuccessResponse
+from yo.core.storage import read_image
 from yo.schemas.requests.attendance import (
     ApprovalDecisionRequest,
     AttendanceHolidayRequest,
@@ -245,15 +247,26 @@ async def verify_employee_checkin(
 
 @router.post("/employee/check-in", response_model=SuccessResponse[AttendanceWeeklySummaryResponse])
 async def employee_check_in(
-    payload: EmployeeCheckInRequest,
     request: Request,
     session: DatabaseSession,
     current_user: CurrentUser,
+    location_id: UUID = Form(...),
+    latitude: float | None = Form(None),
+    longitude: float | None = Form(None),
+    note: str | None = Form(None),
+    selfie: UploadFile = File(...),
 ):
     employee = await _require_active_employee(session, current_user)
+    try:
+        payload = EmployeeCheckInRequest(
+            location_id=location_id, latitude=latitude, longitude=longitude, note=note,
+        )
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors()[0]["msg"]) from exc
+    selfie_bytes, _ = await read_image(selfie)
     client_ip, _ = await resolve_client_ip(request)
     data = await AttendanceService(session).check_in(
-        employee, payload, client_ip=client_ip, actor_id=current_user.id
+        employee, payload, client_ip=client_ip, actor_id=current_user.id, selfie=selfie_bytes,
     )
     msg = (
         "Checked in late after grace period — flagged for Super Admin approval."

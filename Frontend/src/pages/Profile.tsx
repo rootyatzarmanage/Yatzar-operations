@@ -489,9 +489,9 @@ export default function Profile() {
               employeeValues.district || profile?.district || "Coimbatore",
             pincode: employeeValues.pincode || profile?.pincode || "",
             photo:
-              employeeValues.photo ||
               profile?.profile_image ||
               user?.photo ||
+              employeeValues.photo ||
               "",
           });
           setIsDifferentAddress(

@@ -29,6 +29,7 @@ import {
 import { FieldControl } from "@/components/teams/EmployeeFormControls";
 import { EditIcon, TrashIcon, UsersIcon, ContactsIcon, GridIcon, WorkspaceIcon, ShieldIcon } from "@/icons";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { hasPermission, useAuth } from "@/context/AuthContext";
@@ -575,7 +576,7 @@ export default function Teams() {
   useAutoDismissMessage(successMessage, setSuccessMessage);
   const [, setIsLoading] = useState(true);
   const [formValues, setFormValues] = useState<TeamFormValues>({});
-  const [editingCode, setEditingCode] = useState<string | null>(null);
+  const [editingEmployeeId, setEditingEmployeeId] = useState<string | null>(null);
   const [isLoadingEmployee, setIsLoadingEmployee] = useState(false);
   const [nextEmployeeCodeNumber, setNextEmployeeCodeNumber] = useState<
     number | null
@@ -632,13 +633,18 @@ export default function Teams() {
   const [drafts, setDrafts] = useState<EmployeeDraft[]>([]);
   const [draftId, setDraftId] = useState<string | null>(null);
   const [pendingEmployeeId, setPendingEmployeeId] = useState<string | null>(null);
+  const handledEmployeeAction = useRef<string | null>(null);
   const clearEmployeeActionUrl = () => {
     const params = new URLSearchParams(location.search);
+    handledEmployeeAction.current = null;
+    setConfirmAction(null);
+    setIsLoadingEmployee(false);
+    setIsLoadingPreview(false);
+    if (!params.has("employee_id") && !params.has("employee_action")) return;
     params.delete("employee_id");
     params.delete("employee_action");
     navigate({ pathname: location.pathname, search: params.toString() ? `?${params}` : "" }, { replace: true });
   };
-  const handledEmployeeAction = useRef<string | null>(null);
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const employeeId = params.get("employee_id");
@@ -659,20 +665,30 @@ export default function Teams() {
         canManageSalary ? getPayrollProfile(employeeId).catch(() => null) : Promise.resolve(null),
       ])
         .then(([employee, salaryProfile]) => {
+          if (handledEmployeeAction.current !== actionKey) return;
           setPreviewSalaryProfile(salaryProfile);
           setPreviewEmployee({
             ...employee,
             ...salaryProfileToFormValues(salaryProfile),
           });
         })
-        .catch((error) => setApiError(error instanceof Error ? error.message : "Unable to load employee details."))
-        .finally(() => setIsLoadingPreview(false));
+        .catch((error) => {
+          if (handledEmployeeAction.current === actionKey) {
+            setApiError(error instanceof Error ? error.message : "Unable to load employee details.");
+          }
+        })
+        .finally(() => {
+          if (handledEmployeeAction.current === actionKey) setIsLoadingPreview(false);
+        });
       return;
     }
     setPreviewEmployee(null);
     setPreviewSalaryProfile(null);
     setSuccessMessage("");
     setDraftId(null);
+    setPendingEmployeeId(null);
+    setEditingEmployeeId(employeeId);
+    setConfirmAction(null);
     setIsLoadingEmployee(true);
     setIsCreating(true);
     setValidationErrors({});
@@ -684,6 +700,7 @@ export default function Teams() {
       canManageSalary ? listOptions("salary_template").catch(() => []) : Promise.resolve([]),
     ])
       .then(([employee, salaryProfile, templateRows]) => {
+        if (handledEmployeeAction.current !== actionKey) return;
         const loadedTemplates =
           templateRows.length > 0
             ? buildSalaryTemplateOptions(templateRows)
@@ -700,6 +717,9 @@ export default function Teams() {
         setFormValues({
           ...employeeToFormValues(employee),
           ...salaryProfileToFormValues(salaryProfile),
+          // Passwords are never returned by the API. Keep this input empty on
+          // edit so stale/local values cannot be displayed as a saved password.
+          password: "",
         });
         setSalaryEarnings(loadedEarnings);
         setSalaryEffectiveMonth(
@@ -707,15 +727,17 @@ export default function Teams() {
         );
         setSalaryHistory(salaryProfile?.salary_history ?? []);
         setSalaryTemplate(savedTemplate);
-        setEditingCode(employee.employee_code);
         setIsDifferentAddress(Boolean(employee.permanent_address_line1));
       })
       .catch((error) => {
+        if (handledEmployeeAction.current !== actionKey) return;
         setIsCreating(false);
-        setEditingCode(null);
+        setEditingEmployeeId(null);
         setApiError(error instanceof Error ? error.message : "Unable to load employee details.");
       })
-      .finally(() => setIsLoadingEmployee(false));
+      .finally(() => {
+        if (handledEmployeeAction.current === actionKey) setIsLoadingEmployee(false);
+      });
   }, [location.search, canManageSalary]);
   useEffect(() => () => {
     Object.values(selectedFilePreviewUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
@@ -941,7 +963,7 @@ export default function Teams() {
       setIsCreating(false);
       setPreviewEmployee(null);
       setPreviewSalaryProfile(null);
-      setEditingCode(null);
+      setEditingEmployeeId(null);
       clearEmployeeActionUrl();
     };
     window.addEventListener("teams:navigate-list", showList);
@@ -993,13 +1015,13 @@ export default function Teams() {
     `EMP-${new Date().getFullYear()}-${String(nextEmployeeCodeNumber ?? 1).padStart(4, "0")}`;
 
   const handleCreate = async (confirmed = false) => {
-    if (saveLock.current) return;
-    if (editingCode ? !canUpdate : !canCreate) return;
+    if (saveLock.current || isLoadingEmployee) return;
+    if (editingEmployeeId ? !canUpdate : !canCreate) return;
     const requiredErrors: Record<string, string> = {};
     visibleFieldGroups.forEach((group) => {
       group.fields.forEach((field) => {
         if (!field.required || field.name === "employee_code") return;
-        if (editingCode && field.name === "password") return;
+        if (editingEmployeeId && field.name === "password") return;
         if (field.name === "permanent_address") {
           if (isDifferentAddress) {
             let hasPermanentAddressError = false;
@@ -1052,7 +1074,7 @@ export default function Teams() {
       setSalaryComponentError("");
     }
     if (!confirmed) {
-      setConfirmAction(editingCode ? "update" : "create");
+      setConfirmAction(editingEmployeeId ? "update" : "create");
       return;
     }
     setConfirmAction(null);
@@ -1084,25 +1106,19 @@ export default function Teams() {
       payload.workspace_ids = workspaceIds;
       delete payload.permanent_address;
       Object.keys(selectedFiles).forEach((name) => delete payload[name]);
+      delete payload.employee_code;
+      if (editingEmployeeId && !payload.password) delete payload.password;
       let savedEmployee: EmployeeRecord;
       if (pendingEmployeeId) {
         savedEmployee = await updateEmployee(pendingEmployeeId, payload);
-      } else if (editingCode) {
-        const employee = teams.find((team) => team.code === editingCode);
-        if (!employee?.id) throw new Error("Employee id is missing.");
-        if (!payload.password) delete payload.password;
-        delete payload.employee_code;
-        savedEmployee = await updateEmployee(employee.id, payload);
+      } else if (editingEmployeeId) {
+        savedEmployee = await updateEmployee(editingEmployeeId, payload);
       } else {
-        delete payload.employee_code;
         savedEmployee = draftId
           ? await saveEmployeeDraftAsEmployee(draftId, payload)
           : await createEmployee(payload);
       }
-      const employee = editingCode
-        ? teams.find((team) => team.code === editingCode)
-        : savedEmployee;
-      const employeeId = editingCode ? employee?.id : savedEmployee.id;
+      const employeeId = savedEmployee.id;
       if (!employeeId) throw new Error("Employee id is missing.");
       setPendingEmployeeId(employeeId);
       for (const [fieldName, file] of Object.entries(selectedFiles)) {
@@ -1121,12 +1137,13 @@ export default function Teams() {
           ),
         );
       }
-      if (draftId && !editingCode) await refreshDrafts();
+      if (draftId && !editingEmployeeId) await refreshDrafts();
       if (!savedEmployee.employee_code) {
         throw new Error("The server did not return an employee code.");
       }
       await refreshEmployees();
-      setEditingCode(null);
+      clearEmployeeActionUrl();
+      setEditingEmployeeId(null);
       setDraftId(null);
       setPendingEmployeeId(null);
       setFormValues({});
@@ -1136,7 +1153,7 @@ export default function Teams() {
       setIsCreating(false);
       setApiError("");
       setSuccessMessage(
-        editingCode
+        editingEmployeeId
           ? ""
           : `Employee created with code ${savedEmployee.employee_code}.`,
       );
@@ -1168,7 +1185,7 @@ export default function Teams() {
   };
 
   const handleSaveDraft = async (confirmed = false) => {
-    if (!canCreate || saveLock.current) return;
+    if (!canCreate || saveLock.current || isLoadingEmployee || editingEmployeeId) return;
     if (!confirmed) {
       setConfirmAction("draft");
       return;
@@ -1215,7 +1232,9 @@ export default function Teams() {
   };
 
   const handleResumeDraft = (draft: EmployeeDraft) => {
-    setEditingCode(null);
+    clearEmployeeActionUrl();
+    setEditingEmployeeId(null);
+    setPendingEmployeeId(null);
     setDraftId(draft.id);
     setFormValues({
       smtp_mailer: "smtp",
@@ -1569,7 +1588,9 @@ export default function Teams() {
             {canCreate && <button
               type="button"
               onClick={() => {
-                setEditingCode(null);
+                clearEmployeeActionUrl();
+                setEditingEmployeeId(null);
+                setPendingEmployeeId(null);
                 setDraftId(null);
                 setFormValues({
                   smtp_mailer: "smtp",
@@ -1972,17 +1993,18 @@ export default function Teams() {
           <div className="flex flex-col gap-4 border-b border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 dark:border-gray-800">
             <div>
               <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">
-                {editingCode ? "Update employee" : "Add employee"}
+                {editingEmployeeId ? "Update employee" : "Add employee"}
               </h3>
             </div>
             <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:gap-3">
               <button
                 type="button"
                 onClick={() => {
+                  clearEmployeeActionUrl();
                   setIsCreating(false);
                   setDraftId(null);
                   setPendingEmployeeId(null);
-                  setEditingCode(null);
+                  setEditingEmployeeId(null);
                   setFormValues({});
                   clearSelectedFiles();
                   setIsDifferentAddress(false);
@@ -1992,7 +2014,7 @@ export default function Teams() {
               >
                 ← Back to table
               </button>
-              {!editingCode && canCreate && !pendingEmployeeId && (
+              {!editingEmployeeId && canCreate && !pendingEmployeeId && (
                 <button
                   type="button"
                   onClick={() => void handleSaveDraft()}
@@ -2002,7 +2024,7 @@ export default function Teams() {
                   {isSaving ? "Saving..." : "Save as draft"}
                 </button>
               )}
-              {(editingCode ? canUpdate : canCreate) && <button
+              {(editingEmployeeId ? canUpdate : canCreate) && <button
                 type="button"
                 onClick={() => void handleCreate()}
                 disabled={isLoadingEmployee || isSaving}
@@ -2385,12 +2407,14 @@ export default function Teams() {
                       className={`mb-2 block text-sm font-medium ${validationErrors[field.name] ? "text-error-500" : "text-gray-700 dark:text-gray-300"}`}
                     >
                       {field.label}
-                      {field.required && (
+                      {field.required && !(editingEmployeeId && field.name === "password") && (
                         <span className="ms-1 text-error-500">*</span>
                       )}
                     </span>
                     <FieldControl
-                      field={field}
+                      field={editingEmployeeId && field.name === "password"
+                        ? { ...field, placeholder: "Leave blank to keep the current password" }
+                        : field}
                       value={formValues[field.name]}
                       selectedFile={selectedFiles[field.name]}
                       selectedFilePreviewUrl={selectedFilePreviewUrls[field.name]}
@@ -2481,9 +2505,9 @@ export default function Teams() {
           </div>
         </section>
       )}
-      {confirmAction && (
+      {confirmAction && createPortal(
         <div
-          className="fixed inset-0 z-9999 flex items-center justify-center bg-gray-950/45 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[100000] flex items-center justify-center bg-gray-950/45 p-4 backdrop-blur-[2px]"
           role="presentation"
         >
           <div
@@ -2525,7 +2549,8 @@ export default function Teams() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
       {deleteTarget && (
         <div

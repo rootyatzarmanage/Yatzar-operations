@@ -15,3 +15,5 @@ cryptography
 geopy>=2.4.0
 tzdata>=2024.1
 weasyprint>=66,<70
+opencv-python-headless>=4.10,<5
+Pillow>=10

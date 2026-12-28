@@ -18,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 
 from yo.core.config import settings
 from yo.core.exceptions import AppException, ConflictException, NotFoundException
+from yo.services.attendance_selfie import verify_team_photo
 from yo.models.attendance import (
     AttendanceHoliday,
     AttendanceLocation,
@@ -1408,6 +1409,8 @@ class AttendanceService:
         payload: EmployeeCheckInRequest,
         client_ip: str | None,
         actor_id: UUID,
+        *,
+        selfie: bytes,
     ) -> AttendanceWeeklySummaryResponse:
         now = self.now_local()
         today = now.date()
@@ -1437,6 +1440,9 @@ class AttendanceService:
             detail = "; ".join(reasons) if reasons else "Location/IP verification failed"
             raise AppException(f"Check-in blocked: {detail}.", 403)
 
+        await run_in_threadpool(
+            verify_team_photo, employee.photo, employee.id, actor_id, selfie,
+        )
         record = await self._get_or_create_record(employee.id, today, actor_id, for_update=True)
         if record.check_in_at is not None and record.check_out_at is None:
             raise ConflictException("You are already checked in for today.")
