@@ -74,6 +74,46 @@ On macOS or Linux, activate the environment with:
 source .venv/bin/activate
 ```
 
+### Attendance selfie verification
+
+On the machine or container running the backend, run these commands from
+`Backend` using the same Python environment and service account as the API:
+
+```bash
+python -m pip install -r requirements.txt
+python setup_face_models.py
+```
+
+The setup command downloads and checks the official OpenCV YuNet and SFace
+models, then loads both to confirm the backend can use them. Run
+`python setup_face_models.py --check` to verify an existing installation
+without downloading. If the server cannot download directly, copy the following
+model files into its `storage/face-models/` directory and run the check:
+
+```bash
+mkdir -p storage/face-models
+curl -fL https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx -o storage/face-models/face_detection_yunet_2023mar.onnx
+curl -fL https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx -o storage/face-models/face_recognition_sface_2021dec.onnx
+```
+
+On Windows, create the same folder with
+`New-Item -ItemType Directory -Force storage/face-models` and run the two
+download commands using `curl.exe`.
+
+Keep both filenames exactly as shown. The backend loads them from
+`Backend/storage/face-models/` without an environment variable. The storage
+directory is ignored by Git, so install the models separately on each backend
+host. With containers, keep them in the storage volume or provision them after
+the volume is mounted. Restart the API after installing or replacing the
+dependencies or model files. If check-in still reports that selfie verification
+is unavailable, check the API logs for the OpenCV import, model loading, or
+inference error.
+
+Upload the employee's reference photo in **Yatzar Team → Edit employee →
+Identity & Registration**. Check-in compares the selfie against that Teams photo
+and requires a similarity score of at least 0.40. Both images must show one clear
+face. Browser camera access requires HTTPS or localhost.
+
 ## Database Migration
 
 Run migrations from the `Backend` directory:

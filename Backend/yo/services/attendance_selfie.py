@@ -1,4 +1,6 @@
+import logging
 from functools import lru_cache
+from importlib import import_module
 from io import BytesIO
 from math import isfinite
 from pathlib import Path
@@ -11,18 +13,29 @@ from yo.core.storage import STORAGE_DIR
 
 MIN_SIMILARITY = 0.40
 MODEL_DIR = STORAGE_DIR / "face-models"
+DETECTOR_MODEL = "face_detection_yunet_2023mar.onnx"
+RECOGNIZER_MODEL = "face_recognition_sface_2021dec.onnx"
 _inference_lock = Lock()
+logger = logging.getLogger(__name__)
 
 
 @lru_cache(maxsize=1)
 def _models():
     import cv2
+    import_module("PIL.Image")
+
+    detector_path = MODEL_DIR / DETECTOR_MODEL
+    recognizer_path = MODEL_DIR / RECOGNIZER_MODEL
+    for path in (detector_path, recognizer_path):
+        with path.open("rb") as model_file:
+            if not model_file.read(1):
+                raise OSError(f"Face model file is empty: {path}")
 
     detector = cv2.FaceDetectorYN.create(
-        str(MODEL_DIR / "face_detection_yunet_2023mar.onnx"), "", (320, 320),
+        str(detector_path), "", (320, 320),
     )
     recognizer = cv2.FaceRecognizerSF.create(
-        str(MODEL_DIR / "face_recognition_sface_2021dec.onnx"), "",
+        str(recognizer_path), "",
     )
     return detector, recognizer
 
@@ -66,16 +79,22 @@ def verify_team_photo(photo: str | None, employee_id: UUID, user_id: UUID, selfi
     try:
         import cv2
     except ImportError as exc:
+        logger.exception("Attendance selfie verification could not import OpenCV")
         raise AppException("Selfie verification is unavailable. Contact your admin.", 503) from exc
 
     # Both OpenCV model instances hold mutable state during inference.
     with _inference_lock:
         try:
             detector, recognizer = _models()
+        except (cv2.error, ImportError, OSError) as exc:
+            logger.exception("Attendance selfie models could not load from %s", MODEL_DIR)
+            raise AppException("Selfie verification is unavailable. Contact your admin.", 503) from exc
+        try:
             expected = _feature(reference, "Your Teams photo", detector, recognizer)
             captured = _feature(BytesIO(selfie), "Your selfie", detector, recognizer)
             similarity = recognizer.match(expected, captured, cv2.FaceRecognizerSF_FR_COSINE)
         except (cv2.error, ImportError) as exc:
+            logger.exception("Attendance selfie inference failed")
             raise AppException("Selfie verification is unavailable. Contact your admin.", 503) from exc
     if not isfinite(similarity) or similarity < MIN_SIMILARITY:
         raise AppException("Your selfie did not match your Teams photo. Retake it and try again.", 403)
