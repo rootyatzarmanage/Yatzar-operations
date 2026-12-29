@@ -25,12 +25,11 @@ class EmployeeRepository:
             selectinload(Employee.experiences),
         ).execution_options(populate_existing=True)
 
-    async def get_employee(self, employee_id: UUID) -> Employee | None:
-        result = await self.session.execute(
-            self._employee_query().where(
-                Employee.id == employee_id, Employee.deleted_at.is_(None)
-            )
-        )
+    async def get_employee(self, employee_id: UUID, *, for_update: bool = False) -> Employee | None:
+        query = self._employee_query().where(Employee.id == employee_id, Employee.deleted_at.is_(None))
+        if for_update:
+            query = query.with_for_update(of=Employee)
+        result = await self.session.execute(query)
         return result.unique().scalar_one_or_none()
 
     async def get_active_employee_for_user(self, user_id: UUID) -> Employee | None:

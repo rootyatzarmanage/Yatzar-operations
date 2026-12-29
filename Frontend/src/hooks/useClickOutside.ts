@@ -1,29 +1,23 @@
 import { useEffect, type RefObject } from "react";
 
-/**
- * Hook that alerts clicks outside of the passed ref
- * @param ref Ref of the element to monitor
- * @param handler Function to call on outside click
- */
 export function useClickOutside(
   ref: RefObject<HTMLElement | null>,
-  handler: () => void
+  handler: () => void,
+  enabled = true,
+  popupRef?: RefObject<HTMLElement | null>,
 ) {
   useEffect(() => {
-    const listener = (event: MouseEvent | TouchEvent) => {
-      // Do nothing if clicking ref's element or descendent elements
-      if (!ref.current || ref.current.contains(event.target as Node)) {
-        return;
+    if (!enabled) return;
+
+    const listener = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && ref.current &&
+          !ref.current.contains(target) && !popupRef?.current?.contains(target)) {
+        handler();
       }
-      handler();
     };
 
-    document.addEventListener("mousedown", listener);
-    document.addEventListener("touchstart", listener);
-
-    return () => {
-      document.removeEventListener("mousedown", listener);
-      document.removeEventListener("touchstart", listener);
-    };
-  }, [ref, handler]);
+    document.addEventListener("pointerdown", listener, true);
+    return () => document.removeEventListener("pointerdown", listener, true);
+  }, [ref, handler, enabled, popupRef]);
 }

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Eye, EyeOff, Image as ImageIcon, Plus, Trash2, X } from "lucide-react";
 
+import { useClickOutside } from "@/hooks/useClickOutside";
+import { EmployeeDateInput } from "@/components/teams/EmployeeDateInput";
 import { ChevronDownIcon, UploadIcon } from "@/icons";
 import {
   getEmployeeFileUrl,
@@ -59,6 +61,12 @@ export function SearchableSelect({
   const [query, setQuery] = useState("");
   const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const closeMenu = () => {
+    setIsOpen(false);
+    setQuery("");
+  };
+  useClickOutside(wrapperRef, closeMenu, isOpen, menuRef);
   const safeOptions = options.filter(
     (option): option is string =>
       typeof option === "string" && option.trim().length > 0,
@@ -106,7 +114,8 @@ export function SearchableSelect({
     >
       <button
         type="button"
-        onClick={() => setIsOpen((current) => !current)}
+        onClick={() => isOpen ? closeMenu() : setIsOpen(true)}
+        aria-expanded={isOpen}
         className={`${teamInputClass} ${hasError ? "border-error-500" : ""} flex items-center justify-between text-start`}
       >
         <span
@@ -121,6 +130,7 @@ export function SearchableSelect({
       {isOpen &&
         createPortal(
           <div
+            ref={menuRef}
             style={menuStyle}
             className="fixed z-9999 flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white p-2 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark"
           >
@@ -261,26 +271,16 @@ export function SkillMultiSelect({
           : { top: rect.bottom + gap }),
       });
     };
-    const handleOutsideClick = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (
-        wrapperRef.current?.contains(target) ||
-        menuRef.current?.contains(target)
-      ) {
-        return;
-      }
-      setIsOpen(false);
-    };
     updatePlacement();
     window.addEventListener("resize", updatePlacement);
     window.addEventListener("scroll", updatePlacement, true);
-    document.addEventListener("mousedown", handleOutsideClick);
     return () => {
       window.removeEventListener("resize", updatePlacement);
       window.removeEventListener("scroll", updatePlacement, true);
-      document.removeEventListener("mousedown", handleOutsideClick);
     };
   }, [isOpen, selectedSkills.length]);
+
+  useClickOutside(wrapperRef, () => setIsOpen(false), isOpen, menuRef);
 
   const commitSelection = (nextItems: string[]) => {
     onChange(nextItems.join(", "));
@@ -541,6 +541,9 @@ export function FieldControl({
   onAddressValueChange,
   workspaceOptions = [],
   readOnlyFields = ["employee_code"],
+  verified = false,
+  maskValue = false,
+  currentFilePreviewUrl,
 }: {
   field: Field;
   value?: string;
@@ -559,6 +562,9 @@ export function FieldControl({
   onAddressValueChange?: (name: string, value: string) => void;
   workspaceOptions?: WorkspaceOption[];
   readOnlyFields?: string[];
+  verified?: boolean;
+  maskValue?: boolean;
+  currentFilePreviewUrl?: string;
 }) {
   const [isDragging, setIsDragging] = useState(false);
   const [isWorkspaceMenuOpen, setIsWorkspaceMenuOpen] = useState(false);
@@ -578,14 +584,6 @@ export function FieldControl({
         setWorkspaceMenuStyle({ left: rect.left, top: rect.bottom + 4, width: rect.width });
       }
     };
-    const closeOutside = (event: PointerEvent) => {
-      const target = event.target;
-      if (target instanceof Node
-        && !workspaceWrapperRef.current?.contains(target)
-        && !workspaceMenuRef.current?.contains(target)) {
-        setIsWorkspaceMenuOpen(false);
-      }
-    };
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setIsWorkspaceMenuOpen(false);
@@ -593,17 +591,17 @@ export function FieldControl({
       }
     };
     updatePosition();
-    document.addEventListener("pointerdown", closeOutside, true);
     document.addEventListener("keydown", closeOnEscape);
     window.addEventListener("resize", updatePosition);
     window.addEventListener("scroll", updatePosition, true);
     return () => {
-      document.removeEventListener("pointerdown", closeOutside, true);
       document.removeEventListener("keydown", closeOnEscape);
       window.removeEventListener("resize", updatePosition);
       window.removeEventListener("scroll", updatePosition, true);
     };
   }, [isWorkspaceMenuOpen]);
+
+  useClickOutside(workspaceWrapperRef, () => setIsWorkspaceMenuOpen(false), isWorkspaceMenuOpen, workspaceMenuRef);
 
   const photoPreviewUrl = selectedFile?.type.startsWith("image/")
     ? selectedFilePreviewUrl ?? ""
@@ -831,7 +829,13 @@ export function FieldControl({
         )}
         {!selectedFile && value && (
           <p className="mt-4 max-w-full truncate text-xs text-gray-500 dark:text-gray-400">
-            Current file: {value.split("/").pop()}
+            Current file:{" "}
+            {currentFilePreviewUrl ? (
+              <a href={currentFilePreviewUrl} target="_blank" rel="noopener noreferrer"
+                className="font-medium text-brand-600 underline dark:text-brand-400">
+                {value.split("/").pop()}
+              </a>
+            ) : value.split("/").pop()}
           </p>
         )}
         {selectedFile?.type.startsWith("image/") && photoPreviewError && (
@@ -841,6 +845,8 @@ export function FieldControl({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
+            aria-label={`Choose ${field.label}`}
+            aria-invalid={hasError}
             className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-600"
           >
             {selectedFile ? "Change file" : "Browse file"}
@@ -963,15 +969,7 @@ export function FieldControl({
       />
     );
   if (field.type === "date")
-    return (
-      <input
-        type="date"
-        value={value}
-        onChange={(event) => onValueChange(event.target.value)}
-        placeholder={`Select ${field.label.toLowerCase()}`}
-        className={`${teamInputClass} ${fieldClass}`}
-      />
-    );
+    return <EmployeeDateInput label={field.label} value={value} onChange={onValueChange} hasError={hasError} />;
   if (field.type === "textarea")
     return (
       <textarea
@@ -989,19 +987,38 @@ export function FieldControl({
       </button>
     </div>
   ) : (
-    <input
-      type={field.type || "text"}
-      readOnly={isReadOnly}
-      value={value}
-      minLength={field.minLength}
-      maxLength={field.maxLength}
-      pattern={field.pattern}
-      inputMode={field.inputMode}
-      onChange={(event) => {
-        if (!isReadOnly) onValueChange(normalizeInput(event.target.value));
-      }}
-      placeholder={field.name === "employee_code" ? "Generated employee ID" : `Enter ${field.label.toLowerCase()}`}
-      className={`${teamInputClass} ${fieldClass} ${isReadOnly ? "cursor-not-allowed bg-gray-50 text-gray-500 dark:bg-white/5 dark:text-gray-400" : ""}`}
-    />
+    <div className="relative">
+      <input
+        type={maskValue && !showPassword ? "password" : field.type || "text"}
+        autoComplete={maskValue ? "off" : undefined}
+        readOnly={isReadOnly}
+        value={value}
+        minLength={field.minLength}
+        maxLength={field.maxLength}
+        pattern={field.pattern}
+        inputMode={field.inputMode}
+        aria-label={field.label}
+        aria-invalid={hasError}
+        onChange={(event) => {
+          if (!isReadOnly) onValueChange(normalizeInput(event.target.value));
+        }}
+        placeholder={field.placeholder ?? (field.name === "employee_code" ? "Generated employee ID" : `Enter ${field.label.toLowerCase()}`)}
+        className={`${teamInputClass} ${fieldClass} ${verified && maskValue ? "pe-20" : verified || maskValue ? "pe-10" : ""} ${isReadOnly ? "cursor-not-allowed bg-gray-50 text-gray-500 dark:bg-white/5 dark:text-gray-400" : ""}`}
+      />
+      {maskValue && (
+        <button type="button" onClick={() => setShowPassword((visible) => !visible)}
+          aria-label={`${showPassword ? "Hide" : "Show"} ${field.label.toLowerCase()}`}
+          aria-pressed={showPassword}
+          className="absolute inset-y-0 end-0 flex items-center px-3 text-gray-500 hover:text-brand-600">
+          {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+        </button>
+      )}
+      {verified && (
+        <span role="status" className={`pointer-events-none absolute inset-y-0 ${maskValue ? "end-10" : "end-0"} flex items-center pe-3 text-green-600 dark:text-green-400`}>
+          <Check size={18} aria-hidden="true" />
+          <span className="sr-only">Account numbers match</span>
+        </span>
+      )}
+    </div>
   );
 }

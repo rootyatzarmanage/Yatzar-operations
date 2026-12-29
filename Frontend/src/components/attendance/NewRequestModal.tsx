@@ -4,14 +4,16 @@ import {
   createEmployeeAttendanceRequest,
   getEmployeeLeavePolicy,
   type AttendanceShiftScale,
+  type AttendanceLeaveType,
   type EmployeeAttendanceLocation,
   type EmployeeLeavePolicy,
 } from "@/api/attendance";
+import { leaveLabels, paidLeaveAllowances } from "@/components/attendance/leaveTypes";
 import TimeSelect from "@/components/attendance/TimeSelect";
 
 type RequestType = "duty" | "leave" | "reg";
 type SlotType = "full" | "morning" | "afternoon";
-type LeaveKey = "casual" | "sick" | "priv";
+type LeaveKey = Exclude<AttendanceLeaveType, "duty">;
 
 type Props = {
   initialDate: string;
@@ -81,17 +83,19 @@ export default function NewRequestModal({
     };
   }, [requestDate]);
 
-  const leaveLeft = (key: LeaveKey): string => {
-    if (!policy) return "";
-    const capMap = {
-      casual: policy.yearly.casual_leave_days,
-      sick: policy.yearly.sick_leave_days,
-      priv: policy.yearly.privilege_leave_days,
-    };
-    const taken = policy.yearly_used[key] + policy.yearly_pending[key];
-    const left = Math.max(0, capMap[key] - taken);
-    return ` · ${Number.isInteger(left) ? left : left.toFixed(1)} left`;
+  const paidDaysLeft = (key: LeaveKey): number | null => {
+    const allowance = paidLeaveAllowances.find((entry) => entry.key === key);
+    if (!policy || !allowance) return null;
+    return Math.max(0, Math.min(
+      policy.yearly[allowance.annualKey] - policy.yearly_used[key] - policy.yearly_pending[key],
+      policy.monthly[allowance.monthlyKey] - policy.monthly_used[key] - policy.monthly_pending[key],
+    ));
   };
+  const eligible = policy?.eligible_leave_types ?? ["casual", "priv", "lwp", "sabbatical", "sick"];
+  const requestedDays = slot === "full" ? 1 : 0.5;
+  const casualRemaining = paidDaysLeft("casual");
+  const estimatedUnpaid = leaveKey === "lwp" ? requestedDays
+    : leaveKey === "casual" && casualRemaining !== null ? Math.max(0, requestedDays - casualRemaining) : 0;
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -314,10 +318,20 @@ export default function NewRequestModal({
                 onChange={(event) => setLeaveKey(event.target.value as LeaveKey)}
                 className={inputClass}
               >
-                <option value="casual">Casual leave{leaveLeft("casual")}</option>
-                <option value="sick">Sick leave{leaveLeft("sick")}</option>
-                <option value="priv">Privilege leave{leaveLeft("priv")}</option>
+                {(Object.keys(leaveLabels) as AttendanceLeaveType[]).filter(
+                  (key): key is LeaveKey => key !== "duty" && eligible.includes(key),
+                ).map((key) => {
+                  const left = paidDaysLeft(key);
+                  return <option key={key} value={key}>{leaveLabels[key]}{left === null ? "" : ` · ${left} paid days left`}</option>;
+                })}
               </select>
+              {estimatedUnpaid > 0 && (
+                <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">
+                  {leaveKey === "lwp"
+                    ? `Approval will deduct ${estimatedUnpaid} day(s) from payroll.`
+                    : `Based on the current balance, ${estimatedUnpaid} day(s) will be unpaid if approved.`}
+                </p>
+              )}
             </div>
           )}
 

@@ -40,6 +40,8 @@ export type Employee = {
   pan_number: string | null;
   uan_number: string | null;
   bank_name: string | null;
+  bank_branch?: string | null;
+  esi_number?: string | null;
   account_number: string | null;
   ifsc_code: string | null;
   resume_file: string | null;

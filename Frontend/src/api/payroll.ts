@@ -18,6 +18,8 @@ export type PayrollEmployee = {
   department: string | null;
   work_location?: string | null;
   bank_name: string | null;
+  bank_branch?: string | null;
+  esi_number?: string | null;
   account_number: string | null;
   ifsc_code: string | null;
   pan_number: string | null;
@@ -56,6 +58,8 @@ export type PayrollAttendance = {
   absent_days: number;
   leave_days: number;
   loss_of_pay_days: number;
+  sick_document_loss_days?: number;
+  leave_without_pay_days?: number;
   present_days: number;
   duty_days: number;
   holiday_days: number;
@@ -71,7 +75,10 @@ export type PayrollRunDetails = {
   adjustment?: number;
   paid_leave_days?: number;
   unpaid_leave_days?: number;
+  sick_document_loss_days?: number;
+  leave_without_pay_days?: number;
   unpaid_absence_days?: number;
+  attendance_absence_days?: number;
   note?: string;
   attendance_verified?: boolean;
   pay_verified?: boolean;

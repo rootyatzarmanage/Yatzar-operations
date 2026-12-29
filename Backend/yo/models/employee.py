@@ -2,6 +2,7 @@ import uuid
 from datetime import date
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint, Column, Date, ForeignKey, Integer, SmallInteger, String, Table, Text, Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -85,11 +86,19 @@ class Employee(Base, TimestampMixin, SoftDeleteMixin):
     pan_number: Mapped[str | None] = mapped_column(String(20))
     uan_number: Mapped[str | None] = mapped_column(String(30))
     bank_name: Mapped[str | None] = mapped_column(String(150))
+    bank_branch: Mapped[str | None] = mapped_column(String(150))
+    esi_number: Mapped[str | None] = mapped_column(String(30))
     account_number: Mapped[str | None] = mapped_column(String(50))
     ifsc_code: Mapped[str | None] = mapped_column(String(20))
     resume_file: Mapped[str | None] = mapped_column(String(500))
     id_proof_file: Mapped[str | None] = mapped_column(String(500))
     offer_letter_file: Mapped[str | None] = mapped_column(String(500))
+    aadhar_card_file: Mapped[str | None] = mapped_column(String(500))
+    pan_card_file: Mapped[str | None] = mapped_column(String(500))
+    highest_qualification_file: Mapped[str | None] = mapped_column(String(500))
+    other_document_file: Mapped[str | None] = mapped_column(String(500))
+    experience_file: Mapped[str | None] = mapped_column(String(500))
+    has_experience: Mapped[bool | None] = mapped_column(Boolean)
     experience: Mapped[str | None] = mapped_column(String(100))
     skills: Mapped[str | None] = mapped_column(Text)
     qualifications: Mapped[str | None] = mapped_column(Text)

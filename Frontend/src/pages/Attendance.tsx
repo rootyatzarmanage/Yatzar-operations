@@ -5,17 +5,19 @@ import PageMeta from "@/components/common/PageMeta";
 import AttendanceSmtpTab from "@/components/attendance/AttendanceSmtpTab";
 import ApprovalsTab from "@/components/attendance/ApprovalsTab";
 import AttendanceSummaryPanel from "@/components/attendance/AttendanceSummaryPanel";
+import LeaveDocumentsTab from "@/components/attendance/LeaveDocumentsTab";
 import LeaveAndHolidayPolicyTab from "@/components/attendance/LeaveAndHolidayPolicyTab";
 import ShiftAndLocationsTab from "@/components/attendance/ShiftAndLocationsTab";
 import { listAttendanceApprovals } from "@/api/attendance";
 
-type AttendanceTab = "summary" | "shift" | "leave" | "approvals" | "smtp";
+type AttendanceTab = "summary" | "shift" | "leave" | "approvals" | "documents" | "smtp";
 
 const TABS: ReadonlyArray<{ id: AttendanceTab; label: string }> = [
   { id: "summary", label: "Attendance Summary" },
   { id: "shift", label: "Shift & locations" },
-  { id: "leave", label: "Leave & holiday policy" },
+  { id: "leave", label: "Leave policy" },
   { id: "approvals", label: "Approvals" },
+  { id: "documents", label: "Documents" },
   { id: "smtp", label: "SMTP" },
 ];
 
@@ -82,6 +84,8 @@ export default function Attendance() {
             <ShiftAndLocationsTab />
           ) : activeTab === "leave" ? (
             <LeaveAndHolidayPolicyTab />
+          ) : activeTab === "documents" ? (
+            <LeaveDocumentsTab admin />
           ) : activeTab === "smtp" ? (
             <AttendanceSmtpTab />
           ) : (

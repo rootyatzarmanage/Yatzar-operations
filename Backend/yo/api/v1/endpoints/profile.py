@@ -2,7 +2,7 @@ import logging
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
@@ -26,6 +26,7 @@ from yo.schemas.responses.profile import (
     EmployeeProfileResponse,
     ProfileResponse,
 )
+from yo.services.employee_documents import EMPLOYEE_DOCUMENT_FIELDS, upload_employee_document
 from yo.services.profile import EmployeeProfileService, ProfileService
 
 logger = logging.getLogger(__name__)
@@ -167,6 +168,27 @@ async def upload_employee_id_proof(
         message="Employee ID proof uploaded successfully",
         data={"path": path},
     )
+
+
+@router.post(
+    "/employee/files/{file_type}", status_code=201,
+    response_model=SuccessResponse[dict[str, str]],
+)
+async def upload_profile_document(
+    file_type: str, session: DatabaseSession, current_user: CurrentUser,
+    background_tasks: BackgroundTasks, file: UploadFile = File(...),
+):
+    if file_type not in EMPLOYEE_DOCUMENT_FIELDS:
+        raise HTTPException(422, "Choose a valid employee document type.")
+    employee = await get_employee_profile_service(session).get_employee(current_user)
+    repository = EmployeeRepository(session)
+    employee = await repository.get_employee(employee.id, for_update=True)
+    if employee is None:
+        raise HTTPException(404, "Employee profile not found.")
+    path = await upload_employee_document(
+        repository, employee, file_type, file, current_user.id, background_tasks,
+    )
+    return SuccessResponse(message="Employee document uploaded successfully", data={"path": path})
 
 
 async def save_profile_photo(

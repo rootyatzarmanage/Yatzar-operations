@@ -1,4 +1,4 @@
-import { request } from "@/api/client";
+import { request, requestBlob } from "@/api/client";
 
 export type LocationType = "office" | "site" | "client";
 export type VerificationMode = "both" | "either" | "gps" | "ip";
@@ -144,6 +144,9 @@ export type YearlyLeavePolicy = {
   casual_leave_days: number;
   sick_leave_days: number;
   privilege_leave_days: number;
+  paternity_leave_days: number;
+  maternity_leave_days: number;
+  sabbatical_leave_days: number;
   carry_forward_days: number;
   planned_leave_notice_days: number;
   listed_holiday_count: number;
@@ -152,13 +155,13 @@ export type YearlyLeavePolicy = {
 };
 
 export type YearlyLeavePolicyPayload = {
-  paid_holidays: number;
   on_duty_days: number;
   casual_leave_days: number;
   sick_leave_days: number;
   privilege_leave_days: number;
-  carry_forward_days: number;
-  planned_leave_notice_days: number;
+  paternity_leave_days: number;
+  maternity_leave_days: number;
+  sabbatical_leave_days: number;
 };
 
 export type MonthlyLeavePolicy = {
@@ -168,6 +171,9 @@ export type MonthlyLeavePolicy = {
   max_casual_leave_days: number;
   max_sick_leave_days: number;
   max_privilege_leave_days: number;
+  max_paternity_leave_days: number;
+  max_maternity_leave_days: number;
+  max_sabbatical_leave_days: number;
   holidays: AttendanceHoliday[];
   is_saved: boolean;
   updated_at: string | null;
@@ -178,6 +184,9 @@ export type MonthlyLeavePolicyPayload = {
   max_casual_leave_days: number;
   max_sick_leave_days: number;
   max_privilege_leave_days: number;
+  max_paternity_leave_days: number;
+  max_maternity_leave_days: number;
+  max_sabbatical_leave_days: number;
 };
 
 export type LeaveUsageBucket = {
@@ -185,9 +194,14 @@ export type LeaveUsageBucket = {
   casual: number;
   sick: number;
   priv: number;
+  lwp: number;
+  paternity: number;
+  maternity: number;
+  sabbatical: number;
 };
 
 export type EmployeeLeavePolicy = {
+  eligible_leave_types: AttendanceLeaveType[];
   yearly: YearlyLeavePolicy;
   monthly: MonthlyLeavePolicy;
   holidays: AttendanceHoliday[];
@@ -337,7 +351,7 @@ export type AttendanceRequestItem = {
   request_date: string;
   slot: "full" | "morning" | "afternoon";
   slot_display: string;
-  leave_key: "duty" | "casual" | "sick" | "priv" | null;
+  leave_key: AttendanceLeaveType | null;
   detail_label: string;
   reason: string | null;
   detail_summary: string;
@@ -548,7 +562,7 @@ export function createEmployeeAttendanceRequest(payload: {
   request_type: "duty" | "leave" | "reg";
   request_date: string;
   slot: "full" | "morning" | "afternoon";
-  leave_key?: "casual" | "sick" | "priv" | null;
+  leave_key?: Exclude<AttendanceLeaveType, "duty"> | null;
   location_id?: string | null;
   site_name?: string | null;
   check_in_time?: string | null;
@@ -651,4 +665,59 @@ export function saveAttendanceSmtp(settings: AttendanceSmtpSettings & { password
     method: "PUT",
     body: JSON.stringify(settings),
   });
+}
+
+
+export type AttendanceLeaveType = "casual" | "priv" | "lwp" | "paternity" | "maternity" | "sabbatical" | "sick" | "duty";
+
+export type AttendanceLeaveAttachment = {
+  id: string;
+  name: string;
+  content_type: string;
+};
+
+export type AttendanceLeaveDocument = {
+  id: string;
+  request_date: string;
+  leave_type: AttendanceLeaveType;
+  slot_display: string;
+  can_upload: boolean;
+  request_status: "pending" | "approved";
+  document_due_date: string | null;
+  proof_received_by_deadline: boolean;
+  casual_days_charged: number;
+  loss_of_pay_days: number;
+  note: string | null;
+  attachments: AttendanceLeaveAttachment[];
+};
+
+export function listAttendanceLeaveDocuments(
+  filters: { employeeId?: string; leaveType?: AttendanceLeaveType; month?: string; page: number; perPage: number },
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams({ page: String(filters.page), per_page: String(filters.perPage) });
+  if (filters.employeeId) params.set("employee_id", filters.employeeId);
+  if (filters.leaveType) params.set("leave_type", filters.leaveType);
+  if (filters.month) params.set("month", filters.month);
+  const path = filters.employeeId ? "/attendance/leave-documents" : "/attendance/employee/leave-documents";
+  return request<{ items: AttendanceLeaveDocument[]; total: number; eligible_leave_types?: AttendanceLeaveType[] | null }>(`${path}?${params}`, { signal });
+}
+
+export function saveAttendanceLeaveDocuments(requestId: string, note: string, files: File[]) {
+  const body = new FormData();
+  body.set("note", note);
+  files.forEach((file) => body.append("files", file));
+  return request<AttendanceLeaveDocument>(`/attendance/employee/leave-documents/${requestId}`, {
+    method: "PUT",
+    body,
+  });
+}
+
+export function getAttendanceLeaveAttachment(
+  requestId: string, attachmentId: string, employeeId?: string, signal?: AbortSignal,
+) {
+  const path = employeeId
+    ? `/attendance/leave-documents/${employeeId}`
+    : "/attendance/employee/leave-documents";
+  return requestBlob(`${path}/${requestId}/files/${attachmentId}`, signal);
 }

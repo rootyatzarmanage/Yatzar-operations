@@ -1,7 +1,9 @@
 from datetime import date
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import Response
 from pydantic import ValidationError
 
 from yo.core.auth.dependencies import CurrentUser
@@ -10,6 +12,7 @@ from yo.core.secret_box import encrypt_secret
 from yo.core.database import DatabaseSession
 from yo.core.schemas.responses import SuccessResponse
 from yo.core.storage import read_image
+from yo.models.attendance import AttendanceLeaveAttachment
 from yo.schemas.requests.attendance import (
     ApprovalDecisionRequest,
     AttendanceHolidayRequest,
@@ -29,6 +32,8 @@ from yo.schemas.responses.attendance import (
     AttendanceApprovalListResponse,
     AttendanceEmployeeOptionResponse,
     AttendanceHolidayResponse,
+    AttendanceLeaveDocumentResponse,
+    AttendanceLeaveDocumentsResponse,
     AttendanceLocationResponse,
     AttendanceMonthlySummaryResponse,
     AttendanceRequestItemResponse,
@@ -46,6 +51,8 @@ from yo.schemas.responses.attendance import (
 )
 from yo.repositories.employee import EmployeeRepository
 from yo.services.attendance import AttendanceService, resolve_client_ip
+from yo.core.leave_types import LeaveType, eligible_leave_types
+from yo.services.attendance_documents import AttendanceDocumentsService
 from yo.schemas.requests.attendance_mail import AttendanceSmtpSettings, AttendanceSmtpUpdate
 from yo.services.attendance_mail import get_attendance_mail_row, send_attendance_mail
 from yo.services.role import RoleService
@@ -216,6 +223,7 @@ async def get_employee_leave_policy(
     service = AttendanceService(session)
     y_used, y_pend, m_used, m_pend = await service.get_employee_leave_usage(employee.id, year, month)
     data = EmployeeLeavePolicyResponse(
+        eligible_leave_types=eligible_leave_types(employee.gender),
         yearly=await service.get_yearly_leave_policy(year),
         monthly=await service.get_monthly_leave_policy(year, month),
         holidays=await service.list_year_holidays(year),
@@ -653,3 +661,90 @@ async def bulk_decide_attendance_approvals(
         message=f"{len(data)} request(s) {payload.decision}",
         data=data,
     )
+
+
+@router.get("/employee/leave-documents", response_model=SuccessResponse[AttendanceLeaveDocumentsResponse])
+async def list_employee_leave_documents(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    leave_type: LeaveType | None = Query(default=None),
+    month: str | None = Query(default=None, pattern=r"^(19|20|21)\d{2}-(0[1-9]|1[0-2])$"),
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=10, ge=1, le=50),
+):
+    employee = await _require_active_employee(session, current_user)
+    data = await AttendanceDocumentsService(session).list_documents(
+        employee.id, leave_type, month, page, per_page,
+    )
+    data.eligible_leave_types = eligible_leave_types(employee.gender)
+    return SuccessResponse(data=data)
+
+
+@router.put("/employee/leave-documents/{request_id}", response_model=SuccessResponse[AttendanceLeaveDocumentResponse])
+async def save_employee_leave_documents(
+    request_id: UUID,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    note: str = Form(default="", max_length=2000),
+    files: list[UploadFile] | None = File(default=None),
+):
+    employee = await _require_active_employee(session, current_user)
+    data = await AttendanceDocumentsService(session).save_documents(
+        employee.id, request_id, note, files or [],
+    )
+    return SuccessResponse(data=data)
+
+
+@router.get("/leave-documents", response_model=SuccessResponse[AttendanceLeaveDocumentsResponse])
+async def list_admin_leave_documents(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    employee_id: UUID,
+    leave_type: LeaveType | None = Query(default=None),
+    month: str | None = Query(default=None, pattern=r"^(19|20|21)\d{2}-(0[1-9]|1[0-2])$"),
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=10, ge=1, le=50),
+):
+    require_super_admin(current_user)
+    employee = await AttendanceService(session).get_employee_or_404(employee_id)
+    data = await AttendanceDocumentsService(session).list_documents(
+        employee.id, leave_type, month, page, per_page,
+    )
+    return SuccessResponse(data=data)
+
+
+def leave_document_file_response(attachment: AttendanceLeaveAttachment) -> Response:
+    return Response(
+        content=attachment.content,
+        media_type=attachment.content_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(attachment.name, safe='')}",
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/employee/leave-documents/{request_id}/files/{attachment_id}", response_class=Response)
+async def get_employee_leave_document(
+    request_id: UUID,
+    attachment_id: UUID,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    employee = await _require_active_employee(session, current_user)
+    attachment = await AttendanceDocumentsService(session).get_attachment(employee.id, request_id, attachment_id)
+    return leave_document_file_response(attachment)
+
+
+@router.get("/leave-documents/{employee_id}/{request_id}/files/{attachment_id}", response_class=Response)
+async def get_admin_leave_document(
+    employee_id: UUID,
+    request_id: UUID,
+    attachment_id: UUID,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    attachment = await AttendanceDocumentsService(session).get_attachment(employee_id, request_id, attachment_id)
+    return leave_document_file_response(attachment)

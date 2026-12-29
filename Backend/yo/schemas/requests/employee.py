@@ -108,13 +108,17 @@ class EmployeeCreateRequest(EmployeeRequestBase):
     uan_number: str | None = Field(default=None, max_length=12)
 
     bank_name: str | None = Field(default=None, max_length=150)
+    bank_branch: str | None = Field(default=None, max_length=150)
+    esi_number: str | None = Field(default=None, max_length=30)
     account_number: str | None = Field(default=None, max_length=50)
+    confirm_account_number: str | None = Field(default=None, max_length=50)
     ifsc_code: str | None = Field(default=None, max_length=11)
 
     resume_file: str | None = Field(default=None, max_length=500)
     id_proof_file: str | None = Field(default=None, max_length=500)
     offer_letter_file: str | None = Field(default=None, max_length=500)
 
+    has_experience: bool | None = None
     experience: str | None = Field(default=None, max_length=100)
     skills: str | None = None
     qualifications: str | None = None
@@ -174,6 +178,8 @@ class EmployeeDraftRequest(EmployeeRequestBase):
     uan_number: str | None = Field(default=None, max_length=12)
 
     bank_name: str | None = Field(default=None, max_length=150)
+    bank_branch: str | None = Field(default=None, max_length=150)
+    esi_number: str | None = Field(default=None, max_length=30)
     account_number: str | None = Field(default=None, max_length=50)
     ifsc_code: str | None = Field(default=None, max_length=11)
 
@@ -181,6 +187,7 @@ class EmployeeDraftRequest(EmployeeRequestBase):
     id_proof_file: str | None = Field(default=None, max_length=500)
     offer_letter_file: str | None = Field(default=None, max_length=500)
 
+    has_experience: bool | None = None
     experience: str | None = Field(default=None, max_length=100)
     skills: str | None = None
     qualifications: str | None = None
@@ -234,13 +241,17 @@ class EmployeeUpdateRequest(EmployeeRequestBase):
     uan_number: str | None = Field(default=None, max_length=12)
 
     bank_name: str | None = Field(default=None, max_length=150)
+    bank_branch: str | None = Field(default=None, max_length=150)
+    esi_number: str | None = Field(default=None, max_length=30)
     account_number: str | None = Field(default=None, max_length=50)
+    confirm_account_number: str | None = Field(default=None, max_length=50)
     ifsc_code: str | None = Field(default=None, max_length=11)
 
     resume_file: str | None = Field(default=None, max_length=500)
     id_proof_file: str | None = Field(default=None, max_length=500)
     offer_letter_file: str | None = Field(default=None, max_length=500)
 
+    has_experience: bool | None = None
     experience: str | None = Field(default=None, max_length=100)
     skills: str | None = None
     qualifications: str | None = None

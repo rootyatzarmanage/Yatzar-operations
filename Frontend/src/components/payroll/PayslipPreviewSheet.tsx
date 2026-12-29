@@ -1,16 +1,14 @@
-import type {
-  PayrollEmployee,
-  PayrollProfile,
-  PayrollRun,
-} from "@/api/payroll";
+import type { PayrollEmployee, PayrollProfile, PayrollRun } from "@/api/payroll";
+import payslipLogo from "@/assets/payroll/payslip-logo.png";
+import payslipSeal from "@/assets/payroll/payslip-seal.png";
+import payslipSignature from "@/assets/payroll/payslip-signature.png";
 import {
   type ComputedPaySummary,
   RUN_STATUS_META,
-  formatMoney,
   formatMonthLabel,
-  formatShortDate,
-  maskIdentifier,
 } from "@/components/payroll/payrollMath";
+import { rupeesInWords } from "@/utils/amountWords";
+import "./payslip.css";
 
 type PayslipPreviewSheetProps = {
   employee: PayrollEmployee;
@@ -22,6 +20,44 @@ type PayslipPreviewSheetProps = {
   adminNote?: string;
 };
 
+const amount = new Intl.NumberFormat("en-IN", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+const componentLabels: Record<string, string> = {
+  "house rent allowance (hra)": "HRA",
+  "other allowance": "Other Allowance",
+  "employee pf": "EPF",
+  "professional tax": "PT",
+  "income tax (tds)": "TDS",
+};
+
+function slipDate(value?: string | null) {
+  return value ? value.slice(0, 10).split("-").reverse().join(".") : "—";
+}
+
+function DetailsTable({
+  label,
+  rows,
+}: {
+  label: string;
+  rows: [string, string | number | null | undefined][];
+}) {
+  return (
+    <table className="salary-slip-details" aria-label={label}>
+      <tbody>
+        {rows.map(([name, value]) => (
+          <tr key={name}>
+            <th scope="row">{name}</th>
+            <td>{typeof value === "number" ? value : value?.trim() || "—"}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 export function PayslipPreviewSheet({
   employee,
   profile,
@@ -31,242 +67,167 @@ export function PayslipPreviewSheet({
   statusOverride,
   adminNote,
 }: PayslipPreviewSheetProps) {
-  const statusKey = statusOverride ?? run?.status ?? "draft";
-  const statusLabel = RUN_STATUS_META[statusKey]?.label ?? statusKey;
-  const version = run?.version ?? 1;
+  const status = statusOverride ?? run?.status ?? "draft";
+  const [year, month] = payrollMonth.split("-").map(Number);
+  const issueDate = slipDate(new Date(Date.UTC(year, month, 0)).toISOString());
+  const isYatzar = /^yatzar creations (?:pvt\.? ltd\.?|private limited)$/i.test(
+    profile.company.trim(),
+  );
+  const company = isYatzar ? "Yatzar Creations Private Limited" : profile.company;
+  const cin = profile.cin || (isYatzar ? "U45309TZ2022PTC038512" : "");
+  const signature = profile.signature;
+  const signatureImage = signature && /^data:image\/(?:png|jpeg|webp);base64,/i.test(signature)
+    ? signature
+    : isYatzar ? payslipSignature : null;
+  const earnings = summary.earnings.map(({ name, monthly, earned }) => ({
+    name: componentLabels[name.toLowerCase()] ?? name,
+    actual: amount.format(monthly),
+    earned: amount.format(earned),
+  }));
+  if (summary.bonus !== 0) {
+    earnings.push({ name: "Bonus", actual: "—", earned: amount.format(summary.bonus) });
+  }
+  if (summary.adjustment !== 0) {
+    earnings.push({ name: "Adjustment", actual: "—", earned: amount.format(summary.adjustment) });
+  }
 
   return (
-    <div className="payslip-print-sheet rounded-xl border border-gray-200 bg-white p-5 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 sm:p-6">
-      <div className="payslip-print-avoid-break flex flex-wrap items-start justify-between gap-4 border-b border-gray-200 pb-4 dark:border-gray-700">
-        <div>
-          <h3 className="text-lg font-bold text-gray-900 dark:text-white">
-            {profile.company}
-          </h3>
-          {profile.cin ? (
-            <p className="payslip-muted text-xs text-gray-500 dark:text-gray-400">
-              CIN · {profile.cin}
-            </p>
-          ) : null}
-        </div>
-        <div className="text-left sm:text-right">
-          <div className="text-base font-semibold text-gray-900 dark:text-white">
-            Payslip · {formatMonthLabel(payrollMonth)}
+    <div className="salary-slip-preview">
+      <style media="print">{`@page { size: letter; margin: 0; }`}</style>
+      <div className="salary-slip-scroll">
+        <article className="payslip-print-sheet" aria-label="Salary Slip">
+          <div className="salary-slip-heading">
+            <img className="salary-slip-logo" src={payslipLogo} alt="Yatzar logo" />
+            <div>
+              <h2>{company}</h2>
+              {cin && <p>(CIN: {cin})</p>}
+            </div>
           </div>
-          <p className="payslip-muted text-xs text-gray-500 dark:text-gray-400">
-            {statusLabel} · v{version}
-            {run?.is_paid ? " · Payment Recorded" : ""}
-          </p>
-        </div>
-      </div>
 
-      <div className="payslip-print-avoid-break mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="payslip-meta-card space-y-1.5 rounded-lg border border-gray-100 bg-gray-50/70 p-3.5 dark:border-gray-800 dark:bg-white/[0.02]">
-          <div className="flex justify-between gap-3">
-            <span className="payslip-muted text-gray-500 dark:text-gray-400">Employee</span>
-            <span className="font-medium text-right">{employee.employee_name}</span>
+          <div className="salary-slip-period">
+            <h3>Salary Slip</h3>
+            <div><strong>Period</strong><p>{formatMonthLabel(payrollMonth)}</p></div>
           </div>
-          <div className="flex justify-between gap-3">
-            <span className="payslip-muted text-gray-500 dark:text-gray-400">Code</span>
-            <span className="font-medium text-right">{employee.employee_code}</span>
-          </div>
-          <div className="flex justify-between gap-3">
-            <span className="payslip-muted text-gray-500 dark:text-gray-400">Designation</span>
-            <span className="font-medium text-right">
-              {employee.designation || "—"}
-            </span>
-          </div>
-          <div className="flex justify-between gap-3">
-            <span className="payslip-muted text-gray-500 dark:text-gray-400">Department</span>
-            <span className="font-medium text-right">
-              {employee.department || "—"}
-            </span>
-          </div>
-          <div className="flex justify-between gap-3">
-            <span className="payslip-muted text-gray-500 dark:text-gray-400">Date of joining</span>
-            <span className="font-medium text-right">
-              {formatShortDate(employee.date_of_joining)}
-            </span>
-          </div>
-          <div className="flex justify-between gap-3">
-            <span className="payslip-muted text-gray-500 dark:text-gray-400">Location</span>
-            <span className="font-medium text-right">
-              {employee.work_location || "—"}
-            </span>
-          </div>
-        </div>
 
-        <div className="payslip-meta-card space-y-1.5 rounded-lg border border-gray-100 bg-gray-50/70 p-3.5 dark:border-gray-800 dark:bg-white/[0.02]">
-          <div className="flex justify-between gap-3">
-            <span className="payslip-muted text-gray-500 dark:text-gray-400">Bank</span>
-            <span className="font-medium text-right">
-              {employee.bank_name || "—"}
-            </span>
+          <div className="salary-slip-columns salary-slip-information">
+            <DetailsTable
+              label="Employee details"
+              rows={[
+                ["Employee Name", employee.employee_name],
+                ["Employee Code", employee.employee_code],
+                ["Date of Joining", slipDate(employee.date_of_joining)],
+                ["Date of Birth", slipDate(employee.date_of_birth)],
+                ["Designation", employee.designation],
+                ["Days in Month", summary.daysInMonth],
+                ["Earned Days", summary.payableDays],
+                ["Loss of Pay", summary.lossDays],
+              ]}
+            />
+            <DetailsTable
+              label="Bank and statutory details"
+              rows={[
+                ["Bank Name", employee.bank_name],
+                ["Branch Name", employee.bank_branch],
+                ["IFSC Code", employee.ifsc_code],
+                ["Account Number", employee.account_number],
+                ["UAN Number", employee.uan_number],
+                ["ESI Number", employee.esi_number],
+                ["PAN Number", employee.pan_number],
+                ["Aadhaar Number", employee.aadhar_number],
+              ]}
+            />
           </div>
-          <div className="flex justify-between gap-3">
-            <span className="payslip-muted text-gray-500 dark:text-gray-400">Account</span>
-            <span className="font-medium text-right">
-              {maskIdentifier(employee.account_number)}
-            </span>
-          </div>
-          <div className="flex justify-between gap-3">
-            <span className="payslip-muted text-gray-500 dark:text-gray-400">IFSC</span>
-            <span className="font-medium text-right">
-              {employee.ifsc_code || "—"}
-            </span>
-          </div>
-          <div className="flex justify-between gap-3">
-            <span className="payslip-muted text-gray-500 dark:text-gray-400">UAN</span>
-            <span className="font-medium text-right">
-              {maskIdentifier(employee.uan_number)}
-            </span>
-          </div>
-          <div className="flex justify-between gap-3">
-            <span className="payslip-muted text-gray-500 dark:text-gray-400">PAN</span>
-            <span className="font-medium text-right">
-              {maskIdentifier(employee.pan_number)}
-            </span>
-          </div>
-        </div>
-      </div>
 
-      <div className="payslip-stats-box payslip-print-avoid-break mt-4 grid grid-cols-2 gap-3 rounded-lg bg-[#eff9ff] p-3.5 dark:bg-[#00a6f4]/10 sm:grid-cols-4">
-        <div>
-          <div className="payslip-muted text-xs text-gray-500 dark:text-gray-400">Month days</div>
-          <div className="text-base font-semibold">{summary.daysInMonth}</div>
-        </div>
-        <div>
-          <div className="payslip-muted text-xs text-gray-500 dark:text-gray-400">Eligible</div>
-          <div className="text-base font-semibold">{summary.eligibleDays}</div>
-        </div>
-        <div>
-          <div className="payslip-muted text-xs text-gray-500 dark:text-gray-400">Unpaid (LOP)</div>
-          <div className="text-base font-semibold">{summary.lossDays}</div>
-        </div>
-        <div>
-          <div className="payslip-muted text-xs text-gray-500 dark:text-gray-400">Payable days</div>
-          <div className="text-base font-semibold">{summary.payableDays}</div>
-        </div>
-      </div>
-
-      <p className="payslip-muted mt-2 text-xs text-gray-500 dark:text-gray-400">
-        {summary.paidLeaveDays} paid leave · {summary.unpaidLeaveDays} unpaid leave ·{" "}
-        {summary.unpaidAbsenceDays} unpaid absence
-      </p>
-
-      <div className="mt-4 overflow-x-auto">
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-gray-200 bg-gray-50 text-gray-600 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-300">
-              <th className="px-3 py-2 text-left font-medium">Earnings</th>
-              <th className="px-3 py-2 text-right font-medium">Monthly</th>
-              <th className="px-3 py-2 text-right font-medium">Earned</th>
-            </tr>
-          </thead>
-          <tbody>
-            {summary.earnings.map((row, idx) => (
-              <tr
-                key={`${row.name}-${idx}`}
-                className="border-b border-gray-100 dark:border-gray-800"
-              >
-                <td className="px-3 py-2">{row.name}</td>
-                <td className="px-3 py-2 text-right tabular-nums">
-                  {formatMoney(row.monthly)}
-                </td>
-                <td className="px-3 py-2 text-right tabular-nums">
-                  {formatMoney(row.earned)}
-                </td>
-              </tr>
-            ))}
-            {summary.bonus !== 0 ? (
-              <tr className="border-b border-gray-100 dark:border-gray-800">
-                <td className="px-3 py-2">Bonus</td>
-                <td className="px-3 py-2 text-right text-gray-400">—</td>
-                <td className="px-3 py-2 text-right tabular-nums">
-                  {formatMoney(summary.bonus)}
-                </td>
-              </tr>
-            ) : null}
-            {summary.adjustment !== 0 ? (
-              <tr className="border-b border-gray-100 dark:border-gray-800">
-                <td className="px-3 py-2">Adjustment</td>
-                <td className="px-3 py-2 text-right text-gray-400">—</td>
-                <td className="px-3 py-2 text-right tabular-nums">
-                  {formatMoney(summary.adjustment)}
-                </td>
-              </tr>
-            ) : null}
-            <tr className="payslip-total-row bg-gray-50/70 font-semibold dark:bg-gray-800/40">
-              <td className="px-3 py-2">Gross earnings</td>
-              <td className="px-3 py-2 text-right tabular-nums">
-                {formatMoney(summary.monthlyFixedTotal)}
-              </td>
-              <td className="px-3 py-2 text-right tabular-nums">
-                {formatMoney(summary.grossPay)}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div className="mt-4 overflow-x-auto">
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-gray-200 bg-gray-50 text-gray-600 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-300">
-              <th className="px-3 py-2 text-left font-medium">Deductions</th>
-              <th className="px-3 py-2 text-right font-medium">Amount</th>
-            </tr>
-          </thead>
-          <tbody>
-            {summary.deductions.length === 0 ? (
-              <tr className="border-b border-gray-100 dark:border-gray-800">
-                <td colSpan={2} className="px-3 py-2 text-center text-gray-400">
-                  No deductions
-                </td>
-              </tr>
-            ) : (
-              summary.deductions.map((row, idx) => (
-                <tr
-                  key={`${row.name}-${idx}`}
-                  className="border-b border-gray-100 dark:border-gray-800"
-                >
-                  <td className="px-3 py-2">{row.name}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">
-                    {formatMoney(row.amount)}
-                  </td>
+          <div className="salary-slip-columns salary-slip-pay">
+            <table className="salary-slip-line-items salary-slip-earnings" aria-label="Earning Details">
+              <colgroup><col /><col /><col /></colgroup>
+              <thead>
+                <tr><th colSpan={3}>Earning Details</th></tr>
+                <tr><th scope="col">Particulars</th><th scope="col">Actual</th><th scope="col">Earned</th></tr>
+              </thead>
+              <tbody>
+                {earnings.map((row, index) => (
+                  <tr key={`${row.name}-${index}`}>
+                    <th scope="row">{row.name}</th>
+                    <td>{row.actual}</td>
+                    <td>{row.earned}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tbody className="salary-slip-total">
+                <tr>
+                  <th scope="row">Total Earning</th>
+                  <td>{amount.format(summary.monthlyFixedTotal)}</td>
+                  <td>{amount.format(summary.grossPay)}</td>
                 </tr>
-              ))
+              </tbody>
+            </table>
+
+            <table className="salary-slip-line-items salary-slip-deductions" aria-label="Deduction Details">
+              <thead>
+                <tr><th colSpan={2}>Deduction Details</th></tr>
+                <tr><th scope="col">Particulars</th><th scope="col">Amount</th></tr>
+              </thead>
+              <tbody>
+                {summary.deductions.map(({ name, amount: deduction }, index) => (
+                  <tr key={`${name}-${index}`}>
+                    <th scope="row">{componentLabels[name.toLowerCase()] ?? name}</th>
+                    <td>{amount.format(deduction)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tbody className="salary-slip-total">
+                <tr>
+                  <th scope="row">Total Deduction</th>
+                  <td>{amount.format(summary.totalDeductions)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <table className="salary-slip-net" aria-label="Net pay">
+            <tbody>
+              <tr><th scope="row">NET Pay</th><td>₹ {amount.format(summary.netPay)}</td></tr>
+              <tr><th scope="row">NET Pay (in words)</th><td>{rupeesInWords(summary.netPay)}</td></tr>
+            </tbody>
+          </table>
+
+          <div className="salary-slip-authorization">
+            {isYatzar && (
+              <img className="salary-slip-seal" src={payslipSeal} alt="Yatzar company seal" />
             )}
-            <tr className="payslip-total-row bg-gray-50/70 font-semibold dark:bg-gray-800/40">
-              <td className="px-3 py-2">Total deductions</td>
-              <td className="px-3 py-2 text-right tabular-nums">
-                {formatMoney(summary.totalDeductions)}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+            <div className="salary-slip-signoff">
+              <div>
+                {signatureImage ? (
+                  <img className="salary-slip-signature" src={signatureImage} alt={profile.signatory} />
+                ) : (
+                  <p>{signature || profile.signatory}</p>
+                )}
+                <strong>AUTHORIZED SIGNATURE</strong>
+              </div>
+              <div><p>{issueDate}</p><strong>DATE</strong></div>
+            </div>
+          </div>
 
-      <div className="payslip-print-avoid-break mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-4 dark:border-gray-700">
-        <span className="text-base font-semibold text-gray-700 dark:text-gray-200">
-          Net pay
-        </span>
-        <span className="text-2xl font-bold tabular-nums text-gray-900 dark:text-white">
-          {formatMoney(summary.netPay)}
-        </span>
+          <footer className="salary-slip-footer">
+            <p><em>For questions concerning this salary slip, please contact</em></p>
+            <p>
+              {company}
+              {isYatzar && ", (+91) 88706 76664, sherly.jayanandaraj@yatzarcreations.com"}
+            </p>
+            {isYatzar && <p>yatzarcreations.com</p>}
+          </footer>
+        </article>
       </div>
-
-      <div className="payslip-muted payslip-print-avoid-break mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400">
-        <span>
-          {payrollMonth}-{employee.employee_code}-v{version}
-        </span>
-        <span>Prepared by {profile.signatory}</span>
+      <div className="no-print mt-3 text-xs text-gray-500 dark:text-gray-400">
+        {RUN_STATUS_META[status]?.label ?? status} · v{run?.version ?? 1}
+        {run?.is_paid ? " · Payment Recorded" : ""}
       </div>
-
-      {adminNote ? (
+      {adminNote && (
         <div className="no-print mt-3 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200">
           Admin note: {adminNote}
         </div>
-      ) : null}
+      )}
     </div>
   );
 }

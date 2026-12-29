@@ -16,8 +16,9 @@ export function listEmployeeDrafts(): Promise<EmployeeDraft[]> {
               !["id", "updated_at", "created_at", "status"].includes(key) &&
               value !== null &&
               value !== undefined,
-          ),
-        ) as Record<string, string>;
+          )
+          .map(([key, value]) => [key, String(value)]),
+        );
         const workspaces = item.workspaces;
         if (Array.isArray(workspaces)) {
           data.workspace_ids = workspaces
@@ -73,12 +74,13 @@ export function saveEmployeeDraft(
     "aadhar_number",
     "pan_number",
     "uan_number",
+    "esi_number",
     "bank_name",
+    "bank_branch",
     "account_number",
     "ifsc_code",
-    "resume_file",
-    "id_proof_file",
     "offer_letter_file",
+    "has_experience",
     "experience",
     "skills",
     "qualifications",

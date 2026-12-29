@@ -18,6 +18,10 @@ from yo.schemas.requests.employee import (
     EmployeeDraftRequest,
     EmployeeUpdateRequest,
 )
+from yo.schemas.requests.identifiers import verify_account_number
+from yo.services.employee_documents import (
+    EMPLOYEE_DOCUMENT_FIELDS, REQUIRED_EMPLOYEE_DOCUMENTS, employee_document_path,
+)
 
 
 class EmployeeService:
@@ -40,10 +44,10 @@ class EmployeeService:
 
     async def get_employee(
         self, employee_id: UUID | None = None, employee_code: str | None = None,
-        status: int | None = None,
+        status: int | None = None, *, for_update: bool = False,
     ) -> Employee:
         if employee_id is not None:
-            employee = await self.repository.get_employee(employee_id)
+            employee = await self.repository.get_employee(employee_id, for_update=for_update)
         elif employee_code is not None:
             employee = await self.repository.get_employee_by_code(employee_code)
         else:
@@ -140,6 +144,24 @@ class EmployeeService:
 
         return workspaces
 
+    @staticmethod
+    def validate_completed_record(employee: Employee, values: dict) -> None:
+        required = ("aadhar_number", "pan_number", "bank_name", "account_number", "ifsc_code")
+        missing = [name for name in required if not (values.get(name, getattr(employee, name)) or "").strip()]
+        missing.extend(
+            EMPLOYEE_DOCUMENT_FIELDS[document_type]
+            for document_type in REQUIRED_EMPLOYEE_DOCUMENTS
+            if employee_document_path(employee, document_type) is None
+        )
+        if missing:
+            raise HTTPException(422, detail=[
+                {"loc": ["body", name], "msg": "This field is required."} for name in missing
+            ])
+        verify_account_number(
+            values.get("account_number", employee.account_number),
+            values.pop("confirm_account_number", None),
+        )
+
     async def create_employee(self, payload: EmployeeCreateRequest, user_id: UUID):
         code = await self._next_employee_code()
         await self._ensure_unique_code(code)
@@ -147,7 +169,7 @@ class EmployeeService:
         user = await self._new_user(payload, user_id)
         user.workspaces = workspaces
         values = payload.model_dump(
-            exclude=self.ACCOUNT_FIELDS | {"employee_code", "status", "workspace_ids"},
+            exclude=self.ACCOUNT_FIELDS | {"employee_code", "status", "workspace_ids", "confirm_account_number"},
         )
         self._protect_smtp_password(values)
         values.update(
@@ -176,7 +198,7 @@ class EmployeeService:
     async def update_employee(
         self, employee_id: UUID, payload: EmployeeUpdateRequest, user_id: UUID,
     ):
-        employee = await self.get_employee(employee_id=employee_id)
+        employee = await self.get_employee(employee_id=employee_id, for_update=True)
         values = payload.model_dump(exclude_unset=True)
         self._protect_smtp_password(values, employee)
         workspace_ids = values.pop("workspace_ids", None)
@@ -184,14 +206,17 @@ class EmployeeService:
             values["workspaces"] = await self._get_workspaces(workspace_ids)
         account = {key: values.pop(key) for key in self.ACCOUNT_FIELDS if key in values}
         if employee.status == 1:
+            self.validate_completed_record(employee, values)
             required = {
                 name for name, field in EmployeeCreateRequest.model_fields.items()
                 if field.is_required()
             }
             if any(value is None and key in required for key, value in {**values, **account}.items()):
                 raise HTTPException(422, "Required saved employee fields cannot be null.")
-        elif account:
-            raise HTTPException(422, "Supply login details using the draft save endpoint.")
+        else:
+            values.pop("confirm_account_number", None)
+            if account:
+                raise HTTPException(422, "Supply login details using the draft save endpoint.")
         if "is_active" in account and account["is_active"] is None:
             raise HTTPException(422, "is_active cannot be null.")
 
@@ -234,15 +259,17 @@ class EmployeeService:
     async def save_draft(
         self, employee_id: UUID, payload: EmployeeCreateRequest, user_id: UUID,
     ):
-        employee = await self.get_employee(employee_id=employee_id)
+        employee = await self.get_employee(employee_id=employee_id, for_update=True)
         if employee.status == 1:
             raise HTTPException(409, "Employee is already saved.")
         user = await self._new_user(payload, user_id)
         draft_root = STORAGE_DIR / "teams" / str(employee.id)
         user_root = STORAGE_DIR / "teams" / str(user.id)
         values = payload.model_dump(
+            exclude_unset=True,
             exclude=self.ACCOUNT_FIELDS | {"status", "workspace_ids"},
         )
+        self.validate_completed_record(employee, values)
         self._protect_smtp_password(values, employee)
         if "workspace_ids" in payload.model_fields_set:
             values["workspaces"] = await self._get_workspaces(payload.workspace_ids)

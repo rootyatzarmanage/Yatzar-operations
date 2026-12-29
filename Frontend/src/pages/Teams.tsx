@@ -1,12 +1,10 @@
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import {
-  createEmployee,
-  saveEmployeeDraftAsEmployee,
+  submitEmployeeRecord,
   deleteEmployee,
   getEmployee,
   listEmployees,
-  updateEmployee,
   uploadEmployeeFile,
   type EmployeeRecord,
 } from "@/api/employees";
@@ -18,6 +16,7 @@ import {
   setEmployeeWorkspaceIds,
 } from "@/utils/workspaceAccess";
 import { getVisiblePageNumbers } from "@/utils/pagination";
+import { useClickOutside } from "@/hooks/useClickOutside";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { listCountries, listDistricts, listStates } from "@/api/locations";
 import {
@@ -27,6 +26,15 @@ import {
   type EmployeeDraft,
 } from "@/api/employeeDrafts";
 import { FieldControl } from "@/components/teams/EmployeeFormControls";
+import { EmployeeDocumentDownload } from "@/components/teams/EmployeeDocumentDownload";
+import {
+  employeeDocumentsFields,
+  employeeDocumentTypes,
+  employeeFileTypes,
+  showEmployeeField,
+  statutoryFields,
+  type Field,
+} from "@/components/teams/employeeFormConfig";
 import { EditIcon, TrashIcon, UsersIcon, ContactsIcon, GridIcon, WorkspaceIcon, ShieldIcon } from "@/icons";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -55,16 +63,6 @@ import {
 } from "@/components/payroll/payrollMath";
 import { Eye, Filter, Mail as MailIcon, Plus, Trash2, Wallet } from "lucide-react";
 
-type Field = {
-  name: string;
-  label: string;
-  type?: string;
-  required?: boolean;
-  options?: string[];
-  description?: string;
-  placeholder?: string;
-  searchable?: boolean;
-};
 type Team = {
   id: string;
   code: string;
@@ -262,28 +260,7 @@ const fieldGroups: {
   {
     label: "Statutory / Compliance",
     icon: ShieldIcon,
-    fields: [
-      {
-        name: "aadhar_number",
-        label: "Aadhar number",
-        required: false,
-      },
-      {
-        name: "pan_number",
-        label: "PAN number",
-        required: false,
-      },
-      {
-        name: "uan_number",
-        label: "UAN number",
-      },
-      { name: "bank_name", label: "Bank name" },
-      {
-        name: "account_number",
-        label: "Account number",
-      },
-      { name: "ifsc_code", label: "IFSC code" },
-    ],
+    fields: statutoryFields,
   },
   {
     label: "Payment Structure",
@@ -343,43 +320,7 @@ const fieldGroups: {
   {
     label: "Documents / Other",
     icon: GridIcon,
-    fields: [
-      {
-        name: "resume_file",
-        label: "Resume file",
-        type: "file",
-        description: "Upload a resume in any file format.",
-      },
-      {
-        name: "id_proof_file",
-        label: "ID proof file",
-        type: "file",
-        description: "Upload an ID proof in any file format.",
-      },
-      {
-        name: "offer_letter_file",
-        label: "Offer letter",
-        type: "file",
-        description: "Upload an offer letter in any file format.",
-      },
-      {
-        name: "experience",
-        label: "Experience",
-      },
-      {
-        name: "skills",
-        label: "Skills",
-      },
-      {
-        name: "qualifications",
-        label: "Qualifications",
-      },
-      {
-        name: "remarks",
-        label: "Remarks",
-        type: "textarea",
-      },
-    ],
+    fields: employeeDocumentsFields,
   },
   {
     label: "Login & Access",
@@ -569,6 +510,8 @@ export default function Teams() {
   const [typeFilter, setTypeFilter] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("");
   const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const filterRef = useRef<HTMLDivElement>(null);
+  useClickOutside(filterRef, () => setIsFilterOpen(false), isFilterOpen);
   const [teams, setTeams] = useState<Team[]>([]);
   const [apiError, setApiError] = useState("");
   useAutoDismissMessage(apiError, setApiError, 6000);
@@ -576,6 +519,8 @@ export default function Teams() {
   useAutoDismissMessage(successMessage, setSuccessMessage);
   const [, setIsLoading] = useState(true);
   const [formValues, setFormValues] = useState<TeamFormValues>({});
+  const accountNumber = formValues.account_number?.trim();
+  const accountNumbersMatch = Boolean(accountNumber && accountNumber === formValues.confirm_account_number?.trim());
   const [editingEmployeeId, setEditingEmployeeId] = useState<string | null>(null);
   const savedPhotoOnLoad = useRef<string | null>(null);
   const [isLoadingEmployee, setIsLoadingEmployee] = useState(false);
@@ -634,6 +579,7 @@ export default function Teams() {
   const [drafts, setDrafts] = useState<EmployeeDraft[]>([]);
   const [draftId, setDraftId] = useState<string | null>(null);
   const [pendingEmployeeId, setPendingEmployeeId] = useState<string | null>(null);
+  const formEmployeeId = editingEmployeeId ?? pendingEmployeeId ?? draftId;
   const handledEmployeeAction = useRef<string | null>(null);
   const clearEmployeeActionUrl = () => {
     const params = new URLSearchParams(location.search);
@@ -748,6 +694,11 @@ export default function Teams() {
   }, []);
 
   const updateFile = (name: string, file: File | null) => {
+    setValidationErrors((current) => {
+      const next = { ...current };
+      delete next[name];
+      return next;
+    });
     const nextPreviewUrls = { ...selectedFilePreviewUrlsRef.current };
     const previousPreviewUrl = nextPreviewUrls[name];
     if (previousPreviewUrl) URL.revokeObjectURL(previousPreviewUrl);
@@ -1001,6 +952,7 @@ export default function Teams() {
     setValidationErrors((current) => {
       const next = { ...current };
       delete next[name];
+      if (name === "account_number") delete next.confirm_account_number;
       return next;
     });
   };
@@ -1023,6 +975,17 @@ export default function Teams() {
     const requiredErrors: Record<string, string> = {};
     visibleFieldGroups.forEach((group) => {
       group.fields.forEach((field) => {
+        const value = formValues[field.name]?.trim();
+        const file = selectedFiles[field.name];
+        if (file && showEmployeeField(field.name, formValues.has_experience === "true") &&
+          (!file.size || file.size > 20 * 1024 * 1024)) {
+          requiredErrors[field.name] = "Choose a non-empty file up to 20 MB.";
+          return;
+        }
+        if (value && field.pattern && !new RegExp(`^(?:${field.pattern})$`).test(value)) {
+          requiredErrors[field.name] = `Enter a valid ${field.label}.`;
+          return;
+        }
         if (!field.required || field.name === "employee_code") return;
         if (editingEmployeeId && field.name === "password") return;
         if (field.name === "permanent_address") {
@@ -1044,10 +1007,14 @@ export default function Teams() {
           }
           return;
         }
-        if (!formValues[field.name]?.trim() && field.name !== "is_active")
+        if (!value && !file && field.name !== "is_active")
           requiredErrors[field.name] = "This field is required.";
       });
     });
+    if (!requiredErrors.confirm_account_number &&
+      formValues.account_number?.trim() !== formValues.confirm_account_number?.trim()) {
+      requiredErrors.confirm_account_number = "Account numbers must match.";
+    }
     setValidationErrors(requiredErrors);
     const firstInvalidTab = visibleFieldGroups.findIndex((group) =>
       group.fields.some((field) => requiredErrors[field.name]),
@@ -1091,12 +1058,15 @@ export default function Teams() {
             (name) =>
               name !== "employee_code" &&
               name !== "permanent_address" &&
+              !employeeDocumentTypes[name] &&
+              showEmployeeField(name, formValues.has_experience === "true") &&
               !name.startsWith("salary_"),
           ),
       );
       const payload: Record<string, unknown> = {
         ...Object.fromEntries(Object.entries(formValues).filter(([name]) => allowedFields.has(name))),
         is_active: formValues.is_active === "true",
+        has_experience: formValues.has_experience === "true",
       };
       const workspaceIds = (formValues.workspace_ids ?? "")
         .split(",")
@@ -1117,24 +1087,34 @@ export default function Teams() {
           delete payload.photo;
         }
       }
+      if (editingEmployeeId && !canManageMail) {
+        for (const name of ["username", "login_email", "password", "role", "is_active", "workspace_ids"]) {
+          delete payload[name];
+        }
+      }
       delete payload.employee_code;
       if (editingEmployeeId && !payload.password) delete payload.password;
-      let savedEmployee: EmployeeRecord;
-      if (pendingEmployeeId) {
-        savedEmployee = await updateEmployee(pendingEmployeeId, payload);
-      } else if (editingEmployeeId) {
-        savedEmployee = await updateEmployee(editingEmployeeId, payload);
-      } else {
-        savedEmployee = draftId
-          ? await saveEmployeeDraftAsEmployee(draftId, payload)
-          : await createEmployee(payload);
+      const documents: Record<string, File> = {};
+      for (const [fieldName, file] of Object.entries(selectedFiles)) {
+        const fileType = employeeDocumentTypes[fieldName];
+        if (fileType && showEmployeeField(fieldName, formValues.has_experience === "true")) {
+          documents[fileType] = file;
+        }
+      }
+      const savedEmployee = await submitEmployeeRecord(
+        payload, documents, pendingEmployeeId ?? editingEmployeeId ?? draftId ?? undefined,
+      );
+      for (const fieldName of Object.keys(employeeDocumentTypes)) {
+        const path = savedEmployee[fieldName];
+        if (typeof path !== "string") continue;
+        setFormValues((current) => ({ ...current, [fieldName]: path }));
+        if (documents[employeeDocumentTypes[fieldName]]) updateFile(fieldName, null);
       }
       const employeeId = savedEmployee.id;
-      if (!employeeId) throw new Error("Employee id is missing.");
       setPendingEmployeeId(employeeId);
-      for (const [fieldName, file] of Object.entries(selectedFiles)) {
-        const fileType = fieldName === "photo" ? "profile-photo" : fieldName === "resume_file" ? "resume" : fieldName === "offer_letter_file" ? "offerletter" : "id-proof";
-        await uploadEmployeeFile(employeeId, fileType, file);
+      for (const fieldName of ["photo", "offer_letter_file"]) {
+        const file = selectedFiles[fieldName];
+        if (file) await uploadEmployeeFile(employeeId, employeeFileTypes[fieldName], file);
       }
       if (savedEmployee.user_id === user?.id && (selectedFiles.photo || payload.photo === null)) {
         await refreshUser();
@@ -1151,7 +1131,7 @@ export default function Teams() {
           ),
         );
       }
-      if (draftId && !editingEmployeeId) await refreshDrafts();
+      if (!editingEmployeeId) await refreshDrafts();
       if (!savedEmployee.employee_code) {
         throw new Error("The server did not return an employee code.");
       }
@@ -1210,7 +1190,8 @@ export default function Teams() {
     try {
       // Keep secrets and the preview employee code out of the draft
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { employee_code, password, smtp_password, ...safeValues } = formValues;
+      const { employee_code, password, smtp_password, confirm_account_number, ...safeValues } = formValues;
+      if (safeValues.has_experience !== "true") delete safeValues.experience;
       if (!canManageMail) fieldGroups.find((group) => group.label === "Mails")?.fields.forEach((field) => { delete safeValues[field.name]; });
       if (!canManageSalary) {
         fieldGroups.find((group) => group.label === "Payment Structure")?.fields.forEach((field) => { delete safeValues[field.name]; });
@@ -1223,8 +1204,11 @@ export default function Teams() {
       const savedDraft = await saveEmployeeDraft(safeValues, draftId ?? undefined);
       setDraftId(savedDraft.id);
       for (const [fieldName, file] of Object.entries(selectedFiles)) {
-        const fileType = fieldName === "photo" ? "profile-photo" : fieldName === "resume_file" ? "resume" : fieldName === "offer_letter_file" ? "offerletter" : "id-proof";
-        await uploadEmployeeFile(savedDraft.id, fileType, file);
+        const fileType = employeeFileTypes[fieldName];
+        if (!fileType || !showEmployeeField(fieldName, formValues.has_experience === "true")) continue;
+        const { path } = await uploadEmployeeFile(savedDraft.id, fileType, file);
+        setFormValues((current) => ({ ...current, [fieldName]: path }));
+        updateFile(fieldName, null);
       }
       await refreshDrafts();
       setFormValues({});
@@ -1559,7 +1543,12 @@ export default function Teams() {
                     </h3>
                     <div className="grid gap-3 sm:grid-cols-2">
                       {group.fields
-                        .filter((field) => field.type !== "password-toggle" && field.type !== "file")
+                        .filter((field) =>
+                          field.type !== "password-toggle" &&
+                          field.name !== "confirm_account_number" &&
+                          (field.type !== "file" || employeeDocumentTypes[field.name]) &&
+                          showEmployeeField(field.name, Boolean(previewEmployee.has_experience)),
+                        )
                         .map((field) => {
                           const rawValue = (previewEmployee as unknown as Record<string, unknown>)[field.name];
                           const value =
@@ -1576,7 +1565,13 @@ export default function Teams() {
                                 {field.label}
                               </span>
                               <div className="min-h-10 break-words rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:border-gray-700 dark:bg-white/[0.02] dark:text-gray-200">
-                                {value || "—"}
+                                {employeeDocumentTypes[field.name] && typeof rawValue === "string" && rawValue ? (
+                                  <EmployeeDocumentDownload
+                                    employeeId={previewEmployee.id}
+                                    documentType={employeeDocumentTypes[field.name]}
+                                    storedPath={rawValue}
+                                  />
+                                ) : value || "—"}
                               </div>
                             </div>
                           );
@@ -1717,7 +1712,7 @@ export default function Teams() {
                   ? "Loading employees..."
                   : `${filteredTeams.length} of ${teams.length} members`}
               </span> */}
-              <div className="relative">
+              <div ref={filterRef} className="relative">
                 <button
                   type="button"
                   onClick={() => setIsFilterOpen((open) => !open)}
@@ -2407,12 +2402,15 @@ export default function Teams() {
                     Current address
                   </h4>
                 )}
-                {visibleFieldGroups[activeTab].fields.map((field) => (
+                {visibleFieldGroups[activeTab].fields
+                  .filter((field) => showEmployeeField(field.name, formValues.has_experience === "true"))
+                  .map((field) => (
                   <div
                     key={field.name}
                     className={
                       field.type === "textarea" ||
-                      field.type === "conditional-address"
+                      field.type === "conditional-address" ||
+                      field.name === "has_experience"
                         ? "md:col-span-2"
                         : ""
                     }
@@ -2420,7 +2418,7 @@ export default function Teams() {
                     <span
                       className={`mb-2 block text-sm font-medium ${validationErrors[field.name] ? "text-error-500" : "text-gray-700 dark:text-gray-300"}`}
                     >
-                      {field.label}
+                      {field.name !== "has_experience" && field.label}
                       {field.required && !(editingEmployeeId && field.name === "password") && (
                         <span className="ms-1 text-error-500">*</span>
                       )}
@@ -2430,11 +2428,12 @@ export default function Teams() {
                         ? { ...field, placeholder: "Leave blank to keep the current password" }
                         : field}
                       value={formValues[field.name]}
+                      verified={field.name === "account_number" && accountNumbersMatch}
                       selectedFile={selectedFiles[field.name]}
                       selectedFilePreviewUrl={selectedFilePreviewUrls[field.name]}
                       onFileChange={(file) => updateFile(field.name, file)}
                       onValueChange={(value) =>
-                        updateFormValue(field.name, value)
+                        !employeeDocumentTypes[field.name] && updateFormValue(field.name, value)
                       }
                       isDifferentAddress={isDifferentAddress}
                       onDifferentAddressChange={(value) => {
@@ -2487,6 +2486,15 @@ export default function Teams() {
                         permanent_district: permDistricts,
                       }}
                     />
+                    {formEmployeeId && employeeDocumentTypes[field.name] && formValues[field.name] && (
+                      <div className="mt-2">
+                        <EmployeeDocumentDownload
+                          employeeId={formEmployeeId}
+                          documentType={employeeDocumentTypes[field.name]}
+                          storedPath={formValues[field.name]}
+                        />
+                      </div>
+                    )}
                     {validationErrors[field.name] && (
                       <span className="mt-1.5 block text-xs text-error-500">
                         {validationErrors[field.name]}

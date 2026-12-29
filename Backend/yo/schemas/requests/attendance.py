@@ -16,6 +16,8 @@ def parse_hhmm(value: str) -> int:
         raise ValueError("Time must be in HH:MM 24-hour format.")
     return int(match.group(1)) * 60 + int(match.group(2))
 
+from yo.core.leave_types import LeaveRequestType
+
 
 class AttendanceLocationRequest(BaseModel):
     name: str = Field(min_length=1, max_length=150)
@@ -173,13 +175,16 @@ class AttendanceVerifyRequest(BaseModel):
 
 
 class YearlyLeavePolicyRequest(BaseModel):
-    paid_holidays: float = Field(ge=0, le=366)
+    paid_holidays: float | None = Field(default=None, ge=0, le=366)
     on_duty_days: float = Field(ge=0, le=366)
     casual_leave_days: float = Field(ge=0, le=366)
     sick_leave_days: float = Field(ge=0, le=366)
     privilege_leave_days: float = Field(ge=0, le=366)
-    carry_forward_days: float = Field(ge=0, le=366)
-    planned_leave_notice_days: float = Field(ge=0, le=366)
+    paternity_leave_days: float | None = Field(default=None, ge=0, le=366)
+    maternity_leave_days: float | None = Field(default=None, ge=0, le=366)
+    sabbatical_leave_days: float | None = Field(default=None, ge=0, le=366)
+    carry_forward_days: float | None = Field(default=None, ge=0, le=366)
+    planned_leave_notice_days: float | None = Field(default=None, ge=0, le=366)
 
     model_config = ConfigDict(extra="forbid")
 
@@ -189,6 +194,9 @@ class MonthlyLeavePolicyRequest(BaseModel):
     max_casual_leave_days: float = Field(ge=0, le=31)
     max_sick_leave_days: float = Field(ge=0, le=31)
     max_privilege_leave_days: float = Field(ge=0, le=31)
+    max_paternity_leave_days: float | None = Field(default=None, ge=0, le=31)
+    max_maternity_leave_days: float | None = Field(default=None, ge=0, le=31)
+    max_sabbatical_leave_days: float | None = Field(default=None, ge=0, le=31)
 
     model_config = ConfigDict(extra="forbid")
 
@@ -283,7 +291,7 @@ class EmployeeAttendanceRequestCreate(BaseModel):
     request_type: Literal["duty", "leave", "reg"]
     request_date: date
     slot: Literal["full", "morning", "afternoon"] = "full"
-    leave_key: Literal["casual", "sick", "priv"] | None = None
+    leave_key: LeaveRequestType | None = None
     location_id: UUID | None = None
     site_name: str | None = Field(default=None, max_length=150)
     check_in_time: str | None = None

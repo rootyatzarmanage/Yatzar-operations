@@ -56,6 +56,20 @@ export function createEmployee(payload: Record<string, unknown>) {
   });
 }
 
+export function submitEmployeeRecord(
+  details: Record<string, unknown>,
+  documents: Record<string, File>,
+  employeeId?: string,
+) {
+  const body = new FormData();
+  body.append("details", JSON.stringify(details));
+  if (employeeId) body.append("employee_id", employeeId);
+  for (const [documentType, file] of Object.entries(documents)) {
+    body.append(documentType.replaceAll("-", "_"), file);
+  }
+  return request<EmployeeRecord>("/employees/submit", { method: "POST", body });
+}
+
 export function uploadEmployeeFile(employeeId: string, fileType: string, file: File) {
   const body = new FormData();
   body.append("file", file);

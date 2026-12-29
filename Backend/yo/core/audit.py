@@ -49,6 +49,7 @@ _AUDIT_CAPTURED_KEY = "yatzar_audit_captured"
 _SKIP_TABLES = {"audit_logs", "contact_tags"}
 _SENSITIVE_FIELD_NAMES = (
     "password", "token", "secret", "credential", "authorization", "mail_password",
+    "confirm_account_number",
 )
 _AUDIT_METADATA_FIELDS = {
     "id", "user_id", "created_at", "updated_at", "deleted_at",
@@ -247,9 +248,14 @@ def _json_safe(value: Any) -> Any:
 def _changed_values(state: Any, is_new: bool, is_deleted: bool = False) -> dict[str, dict[str, Any]]:
     changes: dict[str, dict[str, Any]] = {}
     entity = state.object
+    table = getattr(entity, "__tablename__", "")
     for field in _changed_fields(state, is_new, is_deleted):
+        if table == "attendance_requests" and field == "document_note":
+            continue
+        if table == "attendance_leave_attachments" and field in {"name", "content"}:
+            continue
         if field in {"inventory_settings", "inventory_profile"} or (
-            getattr(entity, "__tablename__", "") in {"inventory_documents", "inventory_mail"}
+            table in {"inventory_documents", "inventory_mail"}
             and field in {"html", "to_emails", "cc_emails", "bcc_emails", "from_address"}
         ):
             continue

@@ -66,9 +66,17 @@ class EmployeeProfileResponse(BaseModel):
     pan_number: str | None = None
     uan_number: str | None = None
     bank_name: str | None = None
+    bank_branch: str | None = None
+    esi_number: str | None = None
     account_number: str | None = None
     ifsc_code: str | None = None
     id_proof_file: str | None = None
+    aadhar_card_file: str | None = None
+    pan_card_file: str | None = None
+    highest_qualification_file: str | None = None
+    other_document_file: str | None = None
+    experience_file: str | None = None
+    has_experience: bool | None = None
     experience: str | None = None
     skills: str | None = None
     qualifications: str | None = None
