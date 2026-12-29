@@ -171,6 +171,7 @@ class LeaveUsageBucketResponse(BaseModel):
 
 class EmployeeLeavePolicyResponse(BaseModel):
     eligible_leave_types: list[LeaveType]
+    medical_available_days: float = 0
     yearly: YearlyLeavePolicyResponse
     monthly: MonthlyLeavePolicyResponse
     holidays: list[AttendanceHolidayResponse] = Field(default_factory=list)

@@ -8,7 +8,7 @@ import {
   type EmployeeAttendanceLocation,
   type EmployeeLeavePolicy,
 } from "@/api/attendance";
-import { leaveLabels, paidLeaveAllowances } from "@/components/attendance/leaveTypes";
+import { casualDaysRemaining, formatLeaveDays, leaveLabels, paidLeaveAllowances } from "@/components/attendance/leaveTypes";
 import TimeSelect from "@/components/attendance/TimeSelect";
 
 type RequestType = "duty" | "leave" | "reg";
@@ -17,6 +17,7 @@ type LeaveKey = Exclude<AttendanceLeaveType, "duty">;
 
 type Props = {
   initialDate: string;
+  today: string;
   initialType: RequestType;
   shift: AttendanceShiftScale;
   locations: EmployeeAttendanceLocation[];
@@ -43,6 +44,7 @@ function formatHHMM(minutes: number): string {
 
 export default function NewRequestModal({
   initialDate,
+  today,
   initialType,
   shift,
   locations,
@@ -59,41 +61,52 @@ export default function NewRequestModal({
   );
   const [customSiteName, setCustomSiteName] = useState("");
 
-  const [leaveKey, setLeaveKey] = useState<LeaveKey>("casual");
+  const [preferredLeaveKey, setLeaveKey] = useState<LeaveKey>("casual");
   const [checkInTime, setCheckInTime] = useState(formatHHMM(shift.start_minutes));
   const [checkOutTime, setCheckOutTime] = useState(formatHHMM(shift.end_minutes));
   const [reason, setReason] = useState("");
-  const [policy, setPolicy] = useState<EmployeeLeavePolicy | null>(null);
+  const period = requestDate.slice(0, 7);
+  const [policyResult, setPolicyResult] = useState<{ period: string; policy: EmployeeLeavePolicy } | null>(null);
+  const policy = policyResult?.period === period ? policyResult.policy : null;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const parts = requestDate.split("-").map(Number);
-    if (parts.length !== 3 || !parts[0] || !parts[1]) return;
+    const [year, month] = period.split("-").map(Number);
+    if (!year || !month) return;
     let active = true;
-    getEmployeeLeavePolicy(parts[0], parts[1])
+    getEmployeeLeavePolicy(year, month)
       .then((data) => {
-        if (active) setPolicy(data);
+        if (active) setPolicyResult({ period, policy: data });
       })
       .catch(() => {
-        if (active) setPolicy(null);
+        if (active) setPolicyResult(null);
       });
     return () => {
       active = false;
     };
-  }, [requestDate]);
+  }, [period]);
 
   const paidDaysLeft = (key: LeaveKey): number | null => {
     const allowance = paidLeaveAllowances.find((entry) => entry.key === key);
     if (!policy || !allowance) return null;
+    if (key === "sick") return policy.medical_available_days;
+    if (key === "casual") return casualDaysRemaining(policy);
     return Math.max(0, Math.min(
       policy.yearly[allowance.annualKey] - policy.yearly_used[key] - policy.yearly_pending[key],
       policy.monthly[allowance.monthlyKey] - policy.monthly_used[key] - policy.monthly_pending[key],
     ));
   };
-  const eligible = policy?.eligible_leave_types ?? ["casual", "priv", "lwp", "sabbatical", "sick"];
+  const casualRemaining = policy ? casualDaysRemaining(policy) : null;
+  const eligible: AttendanceLeaveType[] = policy?.eligible_leave_types ?? ["casual"];
+  const leaveOptions = (Object.keys(leaveLabels) as AttendanceLeaveType[]).filter(
+    (key): key is LeaveKey => key !== "duty"
+      && eligible.includes(key)
+      && (key !== "casual" || requestDate > today)
+      && (key !== "lwp" || casualRemaining === 0),
+  );
+  const leaveKey = leaveOptions.includes(preferredLeaveKey) ? preferredLeaveKey : "";
   const requestedDays = slot === "full" ? 1 : 0.5;
-  const casualRemaining = paidDaysLeft("casual");
   const estimatedUnpaid = leaveKey === "lwp" ? requestedDays
     : leaveKey === "casual" && casualRemaining !== null ? Math.max(0, requestedDays - casualRemaining) : 0;
 
@@ -102,6 +115,11 @@ export default function NewRequestModal({
     setError("");
     if (!requestDate) {
       setError("Pick a date first.");
+      return;
+    }
+
+    if (requestType === "leave" && !leaveKey) {
+      setError("Select a leave type.");
       return;
     }
 
@@ -116,7 +134,7 @@ export default function NewRequestModal({
         request_type: requestType,
         request_date: requestDate,
         slot: requestType === "reg" ? "full" : slot,
-        leave_key: requestType === "leave" ? leaveKey : null,
+        leave_key: requestType === "leave" && leaveKey ? leaveKey : null,
         location_id:
           requestType === "duty" && selectedSiteId !== "other" ? selectedSiteId : null,
         site_name:
@@ -237,8 +255,8 @@ export default function NewRequestModal({
                   {(
                     [
                       ["full", "Full day"],
-                      ["morning", "Morning"],
-                      ["afternoon", "Afternoon"],
+                      ["morning", "Morning (½ day)"],
+                      ["afternoon", "Afternoon (½ day)"],
                     ] as const
                   ).map(([s, label]) => (
                     <button
@@ -315,16 +333,39 @@ export default function NewRequestModal({
               <select
                 id="req-leave-type"
                 value={leaveKey}
+                disabled={leaveOptions.length === 0}
                 onChange={(event) => setLeaveKey(event.target.value as LeaveKey)}
                 className={inputClass}
               >
-                {(Object.keys(leaveLabels) as AttendanceLeaveType[]).filter(
-                  (key): key is LeaveKey => key !== "duty" && eligible.includes(key),
-                ).map((key) => {
+                <option value="" disabled>
+                  {leaveOptions.length === 0 ? "No leave types available" : "Select a leave type"}
+                </option>
+                {leaveOptions.map((key) => {
                   const left = paidDaysLeft(key);
-                  return <option key={key} value={key}>{leaveLabels[key]}{left === null ? "" : ` · ${left} paid days left`}</option>;
+                  return <option key={key} value={key}>{leaveLabels[key]}{left === null ? "" : ` · ${formatLeaveDays(left)} of paid leave left`}</option>;
                 })}
               </select>
+              {leaveKey === "casual" && (
+                <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">
+                  {casualRemaining !== null && casualRemaining > 0 && (
+                    <span className="mb-1 block">
+                      This request uses {formatLeaveDays(Math.min(requestedDays, casualRemaining))} of Casual Leave.
+                      {" "}{formatLeaveDays(Math.max(0, casualRemaining - requestedDays))} will remain for this month.
+                    </span>
+                  )}
+                  Approved full-day Casual Leave on both sides of a holiday block makes the whole block unpaid, including both leave days.
+                </p>
+              )}
+              {requestDate === today && (
+                <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                  Casual Leave must be requested at least one day in advance.
+                </p>
+              )}
+              {leaveKey === "sick" && (
+                <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">
+                  Upload Medical Leave proof in Documents by the end of the leave month to keep these days paid.
+                </p>
+              )}
               {estimatedUnpaid > 0 && (
                 <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">
                   {leaveKey === "lwp"
@@ -402,7 +443,7 @@ export default function NewRequestModal({
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || (requestType === "leave" && !leaveKey)}
               className="h-10 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50"
             >
               {submitting ? "Sending…" : "Send for approval"}

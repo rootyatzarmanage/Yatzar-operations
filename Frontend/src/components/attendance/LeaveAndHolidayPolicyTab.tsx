@@ -40,7 +40,7 @@ export default function LeaveAndHolidayPolicyTab() {
   const [yearlyForm, setYearlyForm] = useState<Record<keyof YearlyLeavePolicyPayload, string>>({
     on_duty_days: "20",
     casual_leave_days: "12",
-    sick_leave_days: "8",
+    sick_leave_days: "12",
     privilege_leave_days: "15",
     paternity_leave_days: "0",
     maternity_leave_days: "0",
@@ -49,8 +49,8 @@ export default function LeaveAndHolidayPolicyTab() {
 
   const [monthlyForm, setMonthlyForm] = useState<Record<keyof MonthlyLeavePolicyPayload, string>>({
     max_on_duty_days: "4",
-    max_casual_leave_days: "2",
-    max_sick_leave_days: "2",
+    max_casual_leave_days: "1",
+    max_sick_leave_days: "1",
     max_privilege_leave_days: "3",
     max_paternity_leave_days: "31",
     max_maternity_leave_days: "31",
@@ -185,15 +185,19 @@ export default function LeaveAndHolidayPolicyTab() {
   const yearlyFields = paidLeaveAllowances.map((field) => ({
     key: field.annualKey,
     label: `${leaveLabels[field.key]} (days per year)`,
+    fixedNote: field.key === "casual" ? "One day per month. Unused days expire."
+      : field.key === "sick" ? "One day accrues per month after one year of employment." : undefined,
   }));
   const monthlyFields = paidLeaveAllowances.map((field) => ({
     key: field.monthlyKey,
-    label: `${leaveLabels[field.key]} (days per month)`,
+    label: `${leaveLabels[field.key]} (${field.key === "sick" ? "days earned per month" : "days per month"})`,
+    fixedNote: field.key === "casual" ? "Unused days expire at month-end."
+      : field.key === "sick" ? "Unused days carry forward across months and years." : undefined,
   }));
   const unpaidLeave = (
     <div className="rounded-xl border border-gray-200 p-3.5 dark:border-gray-800">
       <h4 className="text-xs font-medium text-gray-700 dark:text-gray-300">Leave Without Pay</h4>
-      <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Approved unpaid days reduce payroll. Casual Leave beyond the available balance counts as unpaid.</p>
+      <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Approved unpaid days reduce payroll. Casual Leave beyond the monthly balance is unpaid. Full-day Casual Leave on both sides of a holiday block makes the entire block unpaid.</p>
     </div>
   );
 
@@ -311,11 +315,13 @@ export default function LeaveAndHolidayPolicyTab() {
                   max={366}
                   step={0.5}
                   value={yearlyForm[field.key]}
+                  readOnly={Boolean(field.fixedNote)}
                   onChange={(event) =>
                     setYearlyForm({ ...yearlyForm, [field.key]: event.target.value })
                   }
                   className={inputClass}
                 />
+                {field.fixedNote && <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">{field.fixedNote}</p>}
               </div>
             ))}
             {unpaidLeave}
@@ -354,11 +360,13 @@ export default function LeaveAndHolidayPolicyTab() {
                     max={31}
                     step={0.5}
                     value={monthlyForm[field.key]}
+                    readOnly={Boolean(field.fixedNote)}
                     onChange={(event) =>
                       setMonthlyForm({ ...monthlyForm, [field.key]: event.target.value })
                     }
                     className={inputClass}
                   />
+                  {field.fixedNote && <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">{field.fixedNote}</p>}
                 </div>
               ))}
               {unpaidLeave}

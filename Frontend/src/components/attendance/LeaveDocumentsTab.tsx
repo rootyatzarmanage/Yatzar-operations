@@ -107,7 +107,7 @@ function LeaveDocumentDialog({ row, employeeId, mode, onClose, onSaved }: Dialog
           </p>
           {row.document_due_date && (
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              Sick Leave proof due {formatDate(row.document_due_date)}.
+              Medical Leave proof due {formatDate(row.document_due_date)}.
               {(row.casual_days_charged > 0 || row.loss_of_pay_days > 0) && " Late uploads are kept for reference."}
             </p>
           )}
@@ -291,7 +291,7 @@ export default function LeaveDocumentsTab({ admin = false }: { admin?: boolean }
           >
             <option value="">All leave types</option>
             {(Object.keys(leaveLabels) as AttendanceLeaveType[])
-              .filter((key) => admin || (result?.eligible_leave_types?.includes(key) ?? (key !== "paternity" && key !== "maternity")))
+              .filter((key) => admin || (result?.eligible_leave_types?.includes(key) ?? (key === "casual" || key === "lwp" || key === "duty")))
               .map((key) => <option key={key} value={key}>{leaveLabels[key]}</option>)}
           </select>
         </label>

@@ -95,6 +95,7 @@ class AttendanceDocumentsService:
             outcome.request.id: len(outcome.slots) / 2
             for year in {row.request_date.year for row, key in rows if key in {"casual", "lwp"}}
             for outcome in await unpaid_leave_outcomes(attendance, employee_id, year)
+            if outcome.request is not None
         }
         return AttendanceLeaveDocumentsResponse(
             items=[
@@ -146,7 +147,6 @@ class AttendanceDocumentsService:
             request_status=request.status,
             document_due_date=due,
             proof_received_by_deadline=cutoff is not None and any(file.created_at < cutoff for file in attachments),
-            casual_days_charged=len(outcome.casual_slots) / 2 if outcome else 0,
             loss_of_pay_days=unpaid_days + (len(outcome.loss_slots) / 2 if outcome else 0),
             note=request.document_note,
             attachments=[
@@ -164,7 +164,7 @@ class AttendanceDocumentsService:
     ) -> AttendanceLeaveDocumentResponse:
         request, leave_type = await self._get_request(employee_id, request_id, lock=True)
         if leave_type not in DOCUMENT_LEAVE_TYPES:
-            raise AppException("Documents and notes are only available for On Duty and Sick Leave.", 400)
+            raise AppException("Documents and notes are only available for On Duty and Medical Leave.", 400)
         attachments = (await self._attachments([request_id])).get(request_id, [])
         if len(attachments) + len(files) > MAX_ATTACHMENTS:
             raise AppException(f"Each leave entry can have up to {MAX_ATTACHMENTS} documents.", 400)

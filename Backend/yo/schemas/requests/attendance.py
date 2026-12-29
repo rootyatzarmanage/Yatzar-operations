@@ -177,8 +177,8 @@ class AttendanceVerifyRequest(BaseModel):
 class YearlyLeavePolicyRequest(BaseModel):
     paid_holidays: float | None = Field(default=None, ge=0, le=366)
     on_duty_days: float = Field(ge=0, le=366)
-    casual_leave_days: float = Field(ge=0, le=366)
-    sick_leave_days: float = Field(ge=0, le=366)
+    casual_leave_days: Literal[12] = 12
+    sick_leave_days: Literal[12] = 12
     privilege_leave_days: float = Field(ge=0, le=366)
     paternity_leave_days: float | None = Field(default=None, ge=0, le=366)
     maternity_leave_days: float | None = Field(default=None, ge=0, le=366)
@@ -191,8 +191,8 @@ class YearlyLeavePolicyRequest(BaseModel):
 
 class MonthlyLeavePolicyRequest(BaseModel):
     max_on_duty_days: float = Field(ge=0, le=31)
-    max_casual_leave_days: float = Field(ge=0, le=31)
-    max_sick_leave_days: float = Field(ge=0, le=31)
+    max_casual_leave_days: Literal[1] = 1
+    max_sick_leave_days: Literal[1] = 1
     max_privilege_leave_days: float = Field(ge=0, le=31)
     max_paternity_leave_days: float | None = Field(default=None, ge=0, le=31)
     max_maternity_leave_days: float | None = Field(default=None, ge=0, le=31)
