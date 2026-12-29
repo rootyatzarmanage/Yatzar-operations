@@ -80,11 +80,11 @@ export class ApiRequestError extends Error {
   }
 }
 
-export async function request<T>(
+async function requestResponse(
   path: string,
   init?: RequestInit,
   sessionMode: "normal" | "check" | "cookie" = "normal",
-): Promise<T> {
+): Promise<Response> {
   const token = getAuthToken();
   const headers = new Headers(init?.headers);
   let requestPath = path;
@@ -185,6 +185,10 @@ export async function request<T>(
     window.dispatchEvent(new Event("auth:check-session"));
   }
 
+  return response;
+}
+
+async function parseApiResponse<T>(response: Response): Promise<T> {
   const responseText = await response.text();
   let body: ApiEnvelope<T> | ApiError;
   try {
@@ -246,4 +250,19 @@ function getStoredWorkspaceId(): string | null {
     // Ignore unavailable or invalid workspace storage.
   }
   return null;
+}
+
+
+export async function request<T>(
+  path: string,
+  init?: RequestInit,
+  sessionMode: "normal" | "check" | "cookie" = "normal",
+): Promise<T> {
+  return parseApiResponse<T>(await requestResponse(path, init, sessionMode));
+}
+
+export async function requestBlob(path: string, signal?: AbortSignal): Promise<Blob> {
+  const response = await requestResponse(path, { signal });
+  if (!response.ok) return parseApiResponse<never>(response);
+  return response.blob();
 }

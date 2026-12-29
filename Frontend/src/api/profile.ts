@@ -84,10 +84,10 @@ export function updateEmployeeProfile(profile: Record<string, unknown>) {
   });
 }
 
-export function uploadEmployeeProfileFile(file: File) {
+export function uploadEmployeeProfileFile(fileType: string, file: File) {
   const formData = new FormData();
   formData.append("file", file);
-  return request<{ path: string }>("/profile/employee/files/id-proof", {
+  return request<{ path: string }>(`/profile/employee/files/${fileType}`, {
     method: "POST",
     body: formData,
   });

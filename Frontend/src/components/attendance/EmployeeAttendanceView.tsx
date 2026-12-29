@@ -4,6 +4,7 @@ import { Building2, Clock, MapPin, Star } from "lucide-react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import ApprovalsTab from "./ApprovalsTab";
+import LeaveDocumentsTab from "./LeaveDocumentsTab";
 import { hasPermission, useAuth } from "@/context/AuthContext";
 import AttendanceSummaryPanel from "@/components/attendance/AttendanceSummaryPanel";
 import EmployeeLeaveBalance from "@/components/attendance/EmployeeLeaveBalance";
@@ -15,12 +16,13 @@ import {
   type OfficeShiftPolicy,
 } from "@/api/attendance";
 
-type AttendanceTab = "summary" | "shift" | "leave" | "approvals";
+type AttendanceTab = "summary" | "shift" | "leave" | "documents" | "approvals";
 
 const TABS: ReadonlyArray<{ id: AttendanceTab; label: string }> = [
   { id: "summary", label: "Attendance Summary" },
   { id: "shift", label: "Shift & locations" },
   { id: "leave", label: "My leave balance" },
+  { id: "documents", label: "Leave Documents" },
   { id: "approvals", label: "Approvals" },
 ];
 
@@ -426,6 +428,7 @@ export default function EmployeeAttendanceView() {
             </>
           )}
           {activeTab === "leave" && <EmployeeLeaveBalance />}
+          {activeTab === "documents" && <LeaveDocumentsTab />}
           {activeTab === "approvals" && canReview && <ApprovalsTab />}
         </div>
       </section>

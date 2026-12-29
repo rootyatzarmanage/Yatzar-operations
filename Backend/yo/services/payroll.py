@@ -24,6 +24,7 @@ from yo.schemas.responses.payroll import (
     PayrollSalaryHistoryResponse,
 )
 from yo.services.attendance import AttendanceService
+from yo.services.sick_leave import sick_leave_outcomes
 
 
 class PayrollService:
@@ -275,6 +276,9 @@ class PayrollService:
             )
         )
         details = dict(payload.details or {})
+        await self._validate_sick_leave_for_run(
+            employee_id, payroll_month, details, publishing=payload.status == "published" and not payload.create_correction,
+        )
         if payload.create_correction and run is not None:
             if run.is_paid:
                 details["prior_paid_version"] = run.version
@@ -364,6 +368,9 @@ class PayrollService:
             )
         )
         for run in runs:
+            await self._validate_sick_leave_for_run(
+                run.employee_id, month_date, run.details or {}, publishing=payload.target_status == "published",
+            )
             run.status = payload.target_status
             run.updated_by = actor_id
         await self.session.commit()
@@ -547,6 +554,30 @@ class PayrollService:
             return self._default_profile_response()
         return self._profile_response(profile)
 
+    async def _validate_sick_leave_for_run(
+        self, employee_id: UUID, month: date, details: dict, *, publishing: bool,
+    ) -> None:
+        attendance = AttendanceService(self.session)
+        outcomes = [
+            outcome for outcome in await sick_leave_outcomes(attendance, employee_id, month.year)
+            if outcome.request.request_date.month == month.month
+        ]
+        if publishing and any(outcome.awaiting_document for outcome in outcomes):
+            raise HTTPException(
+                status_code=409,
+                detail="Sick Leave proof is outstanding. Wait until the upload deadline or until proof is uploaded before publishing.",
+            )
+        required_loss = sum(len(outcome.loss_slots) for outcome in outcomes) / 2
+        recorded_loss = details.get("sick_document_loss_days", 0)
+        unpaid_leave = details.get("unpaid_leave_days", 0)
+        if recorded_loss != required_loss or (
+            required_loss and (not isinstance(unpaid_leave, (int, float)) or unpaid_leave < required_loss)
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Sick Leave loss of pay has changed. Reopen or refresh the payroll draft and save it before proceeding.",
+            )
+
     async def _monthly_attendance(
         self,
         employee: Employee,
@@ -581,6 +612,7 @@ class PayrollService:
             absent_days=totals.absent_days,
             leave_days=totals.leave_days,
             loss_of_pay_days=loss,
+            sick_document_loss_days=totals.sick_document_loss_days,
             present_days=totals.present_days,
             duty_days=totals.duty_days,
             holiday_days=totals.holiday_days,

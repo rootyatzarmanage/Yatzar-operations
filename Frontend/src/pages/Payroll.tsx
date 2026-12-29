@@ -312,6 +312,7 @@ export default function Payroll({ screen = "payroll" }: PayrollProps) {
         activeItem.profile,
         activeItem.attendance,
         activeItem.run,
+        activeItem.run.status !== "published" || Boolean(options?.createCorrection),
       );
       const nextDetails = {
         ...details,

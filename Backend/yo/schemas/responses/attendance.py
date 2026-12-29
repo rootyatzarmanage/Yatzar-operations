@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -236,6 +237,7 @@ class AttendanceWeekTotalsResponse(BaseModel):
     holiday_days: float
     weekend_days: float
     absent_days: float
+    sick_document_loss_days: float = 0
     pending_days: float
     worked_minutes: int
     on_duty_credit_minutes: int
@@ -333,3 +335,29 @@ class GeocodeResultResponse(BaseModel):
     display_name: str
     latitude: float
     longitude: float
+
+
+class AttendanceLeaveAttachmentResponse(BaseModel):
+    id: UUID
+    name: str
+    content_type: str
+
+
+class AttendanceLeaveDocumentResponse(BaseModel):
+    id: UUID
+    request_date: date
+    leave_type: Literal["duty", "casual", "sick", "priv"]
+    slot_display: str
+    can_upload: bool
+    request_status: Literal["pending", "approved"]
+    document_due_date: date | None = None
+    proof_received_by_deadline: bool = False
+    casual_days_charged: float = 0
+    loss_of_pay_days: float = 0
+    note: str | None
+    attachments: list[AttendanceLeaveAttachmentResponse]
+
+
+class AttendanceLeaveDocumentsResponse(BaseModel):
+    items: list[AttendanceLeaveDocumentResponse]
+    total: int

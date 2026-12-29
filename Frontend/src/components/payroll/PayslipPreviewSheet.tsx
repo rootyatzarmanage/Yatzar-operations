@@ -1,4 +1,3 @@
-import { useState } from "react";
 import type { PayrollEmployee, PayrollProfile, PayrollRun } from "@/api/payroll";
 import payslipLogo from "@/assets/payroll/payslip-logo.png";
 import payslipSeal from "@/assets/payroll/payslip-seal.png";
@@ -24,13 +23,6 @@ type PayslipPreviewSheetProps = {
 const amount = new Intl.NumberFormat("en-IN", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
-});
-
-const issueDateFormat = new Intl.DateTimeFormat("en-GB", {
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-  timeZone: "Asia/Kolkata",
 });
 
 const componentLabels: Record<string, string> = {
@@ -76,7 +68,8 @@ export function PayslipPreviewSheet({
   adminNote,
 }: PayslipPreviewSheetProps) {
   const status = statusOverride ?? run?.status ?? "draft";
-  const [issueDate] = useState(() => issueDateFormat.format(new Date()).replaceAll("/", "."));
+  const [year, month] = payrollMonth.split("-").map(Number);
+  const issueDate = slipDate(new Date(Date.UTC(year, month, 0)).toISOString());
   const isYatzar = /^yatzar creations (?:pvt\.? ltd\.?|private limited)$/i.test(
     profile.company.trim(),
   );

@@ -68,6 +68,7 @@ class EmployeeProfileUpdateRequest(BaseModel):
     bank_branch: str | None = Field(default=None, max_length=150)
     esi_number: str | None = Field(default=None, max_length=30)
     account_number: str | None = Field(default=None, max_length=50)
+    confirm_account_number: str | None = Field(default=None, max_length=50)
     ifsc_code: str | None = Field(default=None, max_length=11)
 
     @field_validator(
@@ -79,6 +80,7 @@ class EmployeeProfileUpdateRequest(BaseModel):
         if info.field_name is None:
             return value
         return normalize_statutory_identifier(info.field_name, value)
+    has_experience: bool | None = None
     experience: str | None = Field(default=None, max_length=100)
     skills: str | None = None
     qualifications: str | None = None

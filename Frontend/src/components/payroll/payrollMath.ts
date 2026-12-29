@@ -268,6 +268,7 @@ export function buildInitialRunDetails(
   profile: PayrollProfile,
   attendance: PayrollAttendance,
   run: PayrollRun | null,
+  refreshSickLeave = run?.status !== "published",
 ): Required<
   Pick<
     PayrollRunDetails,
@@ -277,6 +278,7 @@ export function buildInitialRunDetails(
     | "adjustment"
     | "paid_leave_days"
     | "unpaid_leave_days"
+    | "sick_document_loss_days"
     | "unpaid_absence_days"
     | "note"
     | "attendance_verified"
@@ -284,6 +286,10 @@ export function buildInitialRunDetails(
   >
 > {
   const details = run?.details ?? {};
+  const savedSickLoss = details.sick_document_loss_days ?? 0;
+  const attendanceSickLoss = attendance.sick_document_loss_days ?? 0;
+  const sickLoss = refreshSickLeave ? attendanceSickLoss : savedSickLoss;
+  const sickLossChange = sickLoss - savedSickLoss;
   const earnings =
     Array.isArray(details.earnings) && details.earnings.length > 0
       ? details.earnings.map((row) => ({
@@ -307,16 +313,14 @@ export function buildInitialRunDetails(
     adjustment: round2(Number(details.adjustment ?? 0)),
     paid_leave_days:
       typeof details.paid_leave_days === "number"
-        ? details.paid_leave_days
-        : attendance.leave_days,
-    unpaid_leave_days:
-      typeof details.unpaid_leave_days === "number"
-        ? details.unpaid_leave_days
-        : 0,
+        ? Math.max(0, details.paid_leave_days - sickLossChange)
+        : attendance.leave_days + (refreshSickLeave ? 0 : attendanceSickLoss - savedSickLoss),
+    unpaid_leave_days: Math.max(0, (details.unpaid_leave_days ?? 0) - savedSickLoss) + sickLoss,
+    sick_document_loss_days: sickLoss,
     unpaid_absence_days:
       typeof details.unpaid_absence_days === "number"
         ? details.unpaid_absence_days
-        : attendance.absent_days,
+        : Math.max(0, attendance.absent_days - attendanceSickLoss),
     note: typeof details.note === "string" ? details.note : "",
     attendance_verified: Boolean(details.attendance_verified),
     pay_verified: Boolean(details.pay_verified),
@@ -334,7 +338,7 @@ export function computePaySummary(
     Number(details.paid_leave_days ?? attendance.leave_days),
   );
   const unpaidLeaveDays = Math.max(
-    0,
+    details.sick_document_loss_days ?? 0,
     Number(details.unpaid_leave_days ?? 0),
   );
   const unpaidAbsenceDays = Math.max(

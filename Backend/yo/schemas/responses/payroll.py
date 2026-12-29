@@ -61,6 +61,7 @@ class PayrollAttendanceResponse(BaseModel):
     absent_days: float
     leave_days: float
     loss_of_pay_days: float
+    sick_document_loss_days: float = 0
     present_days: float
     duty_days: float
     holiday_days: float

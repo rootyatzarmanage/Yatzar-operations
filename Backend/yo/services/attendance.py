@@ -19,6 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from yo.core.config import settings
 from yo.core.exceptions import AppException, ConflictException, NotFoundException
 from yo.services.attendance_selfie import verify_team_photo
+from yo.services.sick_leave import sick_leave_outcomes
 from yo.models.attendance import (
     AttendanceHoliday,
     AttendanceLocation,
@@ -1653,6 +1654,17 @@ class AttendanceService:
                 if req.request_date.month == month:
                     m_pend[key] += amt
 
+        for outcome in await sick_leave_outcomes(self, employee_id, year):
+            if outcome.awaiting_document:
+                continue
+            sick_days = (len(outcome.casual_slots) + len(outcome.loss_slots)) / 2
+            casual_days = len(outcome.casual_slots) / 2
+            y_used["sick"] -= sick_days
+            y_used["casual"] += casual_days
+            if outcome.request.request_date.month == month:
+                m_used["sick"] -= sick_days
+                m_used["casual"] += casual_days
+
         return (
             LeaveUsageBucketResponse(**y_used),
             LeaveUsageBucketResponse(**y_pend),
@@ -1790,6 +1802,7 @@ class AttendanceService:
                 request_date=req_date,
                 slot=payload.slot,
                 leave_key=leave_key,
+                sick_document_required=leave_key == "sick",
                 location_id=payload.location_id,
                 detail_label=detail_label,
                 reason=payload.reason,
@@ -2259,6 +2272,18 @@ class AttendanceService:
             )
         )
         record_map = {r.attendance_date: r for r in records}
+        sick_adjustments: dict[date, dict[str, AttendanceSlotResponse]] = {}
+        if start_date < today.replace(day=1):
+            for year in range(start_date.year, end_date.year + 1):
+                for outcome in await sick_leave_outcomes(self, employee.id, year):
+                    day = outcome.request.request_date
+                    if outcome.awaiting_document or not start_date <= day <= end_date:
+                        continue
+                    slots = sick_adjustments.setdefault(day, {})
+                    for slot in outcome.casual_slots:
+                        slots[slot] = AttendanceSlotResponse(status="leave", label="Casual leave", pending=False)
+                    for slot in outcome.loss_slots:
+                        slots[slot] = AttendanceSlotResponse(status="absent", label="Loss of pay · missing sick leave document", pending=False)
         today_rec = record_map.get(today)
         shift = (
             office_shift_map.get(today_rec.location_id, default_shift)
@@ -2322,7 +2347,7 @@ class AttendanceService:
         live_checkin: AttendanceLiveCheckinResponse | None = None
         alert: AttendanceAlertResponse | None = None
 
-        c_present = c_duty = c_leave = c_hol = c_wk = c_absent = c_pend = 0.0
+        c_present = c_duty = c_leave = c_hol = c_wk = c_absent = c_pend = c_sick_loss = 0.0
         total_worked = total_duty_credit = total_expected = 0
         dow_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -2474,6 +2499,19 @@ class AttendanceService:
                 else:
                     a_slot = AttendanceSlotResponse(status=default_st, label="", pending=False)
 
+            sick_slots = sick_adjustments.get(d, {})
+            original_slots = {"morning": m_slot, "afternoon": a_slot}
+            for name, original in original_slots.items():
+                replacement = sick_slots.get(name)
+                if replacement is None or original.status != "leave" or original.pending:
+                    continue
+                if name == "morning":
+                    m_slot = replacement
+                else:
+                    a_slot = replacement
+                if replacement.status == "absent":
+                    c_sick_loss += 0.5
+
             # Totals accumulation
             for sl in (m_slot, a_slot):
                 if sl.pending:
@@ -2507,7 +2545,10 @@ class AttendanceService:
                 and not is_live
                 and not before_joining
                 and not reg_pending
-                and (m_slot.status == "absent" or a_slot.status == "absent")
+                and any(
+                    slot.status == "absent"
+                    for slot in (original_slots["morning"], original_slots["afternoon"])
+                )
             )
 
             def slot_word(sl: AttendanceSlotResponse) -> str:
@@ -2518,7 +2559,7 @@ class AttendanceService:
                 if sl.status == "leave":
                     return sl.label or "Leave"
                 if sl.status == "absent":
-                    return "Absent"
+                    return sl.label or "Absent"
                 if sl.status == "holiday":
                     return sl.label or "Holiday"
                 if sl.status == "weekend":
@@ -2539,7 +2580,7 @@ class AttendanceService:
             elif m_slot.status == "none" and a_slot.status == "none":
                 caption = "Not checked in yet" if is_today else "Upcoming day"
             elif m_slot.status == a_slot.status and m_slot.label == a_slot.label:
-                if m_slot.status == "absent":
+                if m_slot.status == "absent" and not m_slot.label:
                     caption = "Absent for the full day" + wait_txt
                 elif m_slot.status == "duty" and m_slot.label:
                     caption = f"Full day · On Duty at {m_slot.label}{wait_txt}"
@@ -2593,6 +2634,7 @@ class AttendanceService:
             holiday_days=round(c_hol, 1),
             weekend_days=round(c_wk, 1),
             absent_days=round(c_absent, 1),
+            sick_document_loss_days=c_sick_loss,
             pending_days=round(c_pend, 1),
             worked_minutes=total_worked,
             on_duty_credit_minutes=total_duty_credit,

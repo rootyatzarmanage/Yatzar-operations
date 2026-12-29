@@ -3,7 +3,7 @@
 import PageMeta from "@/components/common/PageMeta";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import { useAuth } from "@/context/AuthContext";
-import { ApiValidationError, request } from "@/api/client";
+import { ApiRequestError, ApiValidationError, request } from "@/api/client";
 import { getStorageFileUrl } from "@/api/storage";
 import {
   changeEmployeeProfilePassword,
@@ -24,8 +24,11 @@ import {
 import { listCountries, listDistricts, listStates } from "@/api/locations";
 import { createOrGetOption, listOptions } from "@/api/options";
 import { FieldControl } from "@/components/teams/EmployeeFormControls";
+import { EmployeeDocumentDownload } from "@/components/teams/EmployeeDocumentDownload";
 import {
   employeeFieldGroups,
+  employeeDocumentTypes,
+  showEmployeeField,
   type FieldGroup,
   type TeamFormValues,
 } from "@/components/teams/employeeFormConfig";
@@ -61,11 +64,10 @@ const cardClass =
 const READ_ONLY_PROFILE_FIELDS = ["employee_code", "employee_name"];
 const HIDDEN_IDENTITY_FIELDS = new Set(["display_name", "employee_type"]);
 const HIDDEN_DOCUMENT_FIELDS = new Set([
-  "resume_file",
   "offer_letter_file",
   "remarks",
 ]);
-const PROFILE_FILE_FIELDS = new Set(["photo", "id_proof_file"]);
+const PROFILE_FILE_FIELDS = new Set(["photo", ...Object.keys(employeeDocumentTypes)]);
 const PERMANENT_ADDRESS_FIELDS = [
   "permanent_address_line1",
   "permanent_address_line2",
@@ -109,9 +111,7 @@ const profileFieldGroups: FieldGroup[] = employeeFieldGroups
   .map((group) => {
     if (group.label === "Documents / Other") {
       const fields = group.fields.filter(
-        (field) =>
-          field.name !== "experience" &&
-          !HIDDEN_DOCUMENT_FIELDS.has(field.name),
+        (field) => !HIDDEN_DOCUMENT_FIELDS.has(field.name),
       );
       const skillsIndex = fields.findIndex((field) => field.name === "skills");
       const qualificationsIndex = fields.findIndex(
@@ -427,7 +427,10 @@ export default function Profile() {
       try {
         const [profile, matchedEmployee] = await Promise.all([
           isAdmin ? getProfile() : Promise.resolve(null),
-          isAdmin ? Promise.resolve(null) : getEmployeeProfile(),
+          user?.role === "Super Admin" ? Promise.resolve(null) : getEmployeeProfile().catch((error) => {
+            if (isAdmin && error instanceof ApiRequestError && error.status === 403) return null;
+            throw error;
+          }),
         ]);
         if (!active) return;
 
@@ -505,7 +508,7 @@ export default function Profile() {
     return () => {
       active = false;
     };
-  }, [isAdmin, name, user?.email, user?.id, user?.photo, user?.username]);
+  }, [isAdmin, name, user?.email, user?.id, user?.photo, user?.role, user?.username]);
 
   const updateAdminField = (field: keyof AdminProfileForm, value: string) => {
     setAdminForm((current) => ({ ...current, [field]: value }));
@@ -726,8 +729,11 @@ export default function Profile() {
   const persistEmployeeSection = async (group: FieldGroup) => {
     if (saveLock.current || profileLoading) return;
 
+    const visibleFields = group.fields.filter((field) =>
+      showEmployeeField(field.name, formValues.has_experience === "true"),
+    );
     const sectionFieldNames = new Set(
-      group.fields
+      visibleFields
         .map((field) => field.name)
         .filter(
           (fieldName) =>
@@ -735,6 +741,26 @@ export default function Profile() {
             fieldName !== "permanent_address",
         ),
     );
+
+    if (group.label === "Statutory / Compliance" || group.label === "Documents / Other") {
+      const errors: Record<string, string> = {};
+      for (const field of visibleFields) {
+        const file = selectedFiles[field.name];
+        if (field.required && !formValues[field.name]?.trim() && !file) {
+          errors[field.name] = "This field is required.";
+        } else if (file && (!file.size || file.size > 20 * 1024 * 1024)) {
+          errors[field.name] = "Choose a non-empty file up to 20 MB.";
+        }
+      }
+      if (group.label === "Statutory / Compliance" && !errors.confirm_account_number &&
+          formValues.account_number?.trim() !== formValues.confirm_account_number?.trim()) {
+        errors.confirm_account_number = "Account numbers must match.";
+      }
+      if (Object.keys(errors).length) {
+        setValidationErrors((current) => ({ ...current, ...errors }));
+        return;
+      }
+    }
 
     if (group.label === "Address" && isDifferentAddress) {
       const nextErrors: Record<string, string> = {};
@@ -787,6 +813,10 @@ export default function Profile() {
         ) {
           continue;
         }
+        if (fieldName === "has_experience") {
+          payload.has_experience = formValues.has_experience === "true";
+          continue;
+        }
         const rawValue = formValues[fieldName] ?? "";
         const trimmed = rawValue.trim();
         if (!trimmed) {
@@ -821,13 +851,12 @@ export default function Profile() {
       }
 
       for (const fieldName of sectionFieldNames) {
-        if (fieldName === "photo" || !selectedFiles[fieldName]) continue;
-        if (fieldName !== "id_proof_file") {
-          throw new Error(
-            "This document cannot be uploaded from your profile.",
-          );
-        }
-        await uploadEmployeeProfileFile(selectedFiles[fieldName]);
+        const fileType = employeeDocumentTypes[fieldName];
+        const file = selectedFiles[fieldName];
+        if (!fileType || !file) continue;
+        const { path } = await uploadEmployeeProfileFile(fileType, file);
+        setFormValues((current) => ({ ...current, [fieldName]: path }));
+        clearSectionFiles(new Set([fieldName]));
       }
 
       const refreshed = await getEmployeeProfile();
@@ -1232,8 +1261,11 @@ export default function Profile() {
               </form>
             </section>
           </>
-        ) : (
-          profileFieldGroups.map((group) => {
+        ) : null}
+        {(!isAdmin || employeeRecord) &&
+          profileFieldGroups.filter((group) => !isAdmin ||
+            group.label === "Statutory / Compliance" || group.label === "Documents / Other"
+          ).map((group) => {
             const Icon = group.icon;
             const isSectionSaving = savingSection === group.label;
             const showNotice =
@@ -1264,7 +1296,9 @@ export default function Profile() {
                           Current address
                         </h4>
                       )}
-                      {group.fields.map((field) => {
+                      {group.fields
+                        .filter((field) => showEmployeeField(field.name, formValues.has_experience === "true"))
+                        .map((field) => {
                         const isReadOnly = READ_ONLY_PROFILE_FIELDS.includes(
                           field.name,
                         );
@@ -1273,7 +1307,8 @@ export default function Profile() {
                             <div
                               className={
                                 field.type === "textarea" ||
-                                field.type === "conditional-address"
+                                field.type === "conditional-address" ||
+                                field.name === "has_experience"
                                   ? "md:col-span-2"
                                   : ""
                               }
@@ -1281,7 +1316,7 @@ export default function Profile() {
                               <span
                                 className={`mb-2 block text-sm font-medium ${validationErrors[field.name] ? "text-error-500" : "text-gray-700 dark:text-gray-300"}`}
                               >
-                                {field.label}
+                                {field.name !== "has_experience" && field.label}
                                 {field.required && !isReadOnly && (
                                   <span className="ms-1 text-error-500">*</span>
                                 )}
@@ -1297,7 +1332,7 @@ export default function Profile() {
                                   updateFile(field.name, file)
                                 }
                                 onValueChange={(value) =>
-                                  updateFormValue(field.name, value)
+                                  !employeeDocumentTypes[field.name] && updateFormValue(field.name, value)
                                 }
                                 isDifferentAddress={isDifferentAddress}
                                 onDifferentAddressChange={(value) => {
@@ -1345,6 +1380,15 @@ export default function Profile() {
                                       : [],
                                 }}
                               />
+                              {employeeRecord && employeeDocumentTypes[field.name] && formValues[field.name] && (
+                                <div className="mt-2">
+                                  <EmployeeDocumentDownload
+                                    employeeId={employeeRecord.id}
+                                    documentType={employeeDocumentTypes[field.name]}
+                                    storedPath={formValues[field.name]}
+                                  />
+                                </div>
+                              )}
                               {validationErrors[field.name] && (
                                 <span className="mt-1.5 block text-xs text-error-500">
                                   {validationErrors[field.name]}
@@ -1357,11 +1401,11 @@ export default function Profile() {
                               )}
                             </div>
                             {group.label === "Documents / Other" &&
-                              field.name === "id_proof_file" && (
+                              field.name === "skills" && (
                                 <div className="flex h-full flex-col">
                                   <header className="relative mb-2 h-5">
                                     <h3 className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                                      Experience
+                                      Work history
                                     </h3>
                                     <div className="absolute right-0 top-1/2 flex -translate-y-1/2 items-center gap-1">
                                       <button
@@ -1539,8 +1583,7 @@ export default function Profile() {
                 </section>
               </Fragment>
             );
-          })
-        )}
+          })}
 
         <section className={cardClass}>
           <div className="mb-3">

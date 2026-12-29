@@ -1,5 +1,7 @@
 from typing import Any
 
+from fastapi import HTTPException
+
 
 _STATUTORY_IDENTIFIER_LENGTHS = {
     "aadhar_number": 12,
@@ -38,3 +40,11 @@ def normalize_statutory_identifier(field_name: str, value: Any) -> Any:
         raise ValueError(f"{label} must contain exactly {required_length} {unit}.")
 
     return normalized
+
+
+def verify_account_number(account_number: str | None, confirmation: str | None) -> None:
+    if not account_number or account_number.strip() != (confirmation or "").strip():
+        raise HTTPException(422, detail=[{
+            "loc": ["body", "confirm_account_number"],
+            "msg": "Re-enter the same account number.",
+        }])

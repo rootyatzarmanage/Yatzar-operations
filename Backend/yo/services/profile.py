@@ -14,6 +14,7 @@ from yo.repositories.employee import EmployeeRepository
 from yo.repositories.employee_experience import EmployeeExperienceRepository
 from yo.repositories.support import SupportRepository
 from yo.repositories.user import UserRepository
+from yo.schemas.requests.identifiers import verify_account_number
 from yo.schemas.requests.profile import (
     ChangePasswordRequest,
     EmployeeExperienceRequest,
@@ -135,6 +136,9 @@ class EmployeeProfileService:
     ) -> EmployeeProfileResponse:
         employee = await self.get_employee(user)
         values = request.model_dump(exclude_unset=True)
+        confirmation = values.pop("confirm_account_number", None)
+        if "account_number" in values and values["account_number"] != employee.account_number:
+            verify_account_number(values["account_number"], confirmation)
         values["updated_by"] = user.id
         employee = await self.repository.update_employee(employee, values)
         if values.get("skills"):

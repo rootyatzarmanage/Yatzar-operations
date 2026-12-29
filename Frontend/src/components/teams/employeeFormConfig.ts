@@ -40,6 +40,115 @@ export function getEmployeeFileUrl(path: string) {
 export const teamInputClass =
   "h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-transparent px-3 text-base text-gray-800 shadow-theme-xs outline-none transition focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 sm:text-sm dark:border-gray-800 dark:bg-gray-dark dark:text-white/90 dark:focus:border-brand-800";
 
+export const employeeDocumentTypes: Readonly<Record<string, string>> = {
+  aadhar_card_file: "aadhar-card",
+  pan_card_file: "pan-card",
+  highest_qualification_file: "highest-qualification",
+  other_document_file: "other-document",
+  experience_file: "experience",
+};
+
+export const employeeFileTypes: Readonly<Record<string, string>> = {
+  ...employeeDocumentTypes,
+  photo: "profile-photo",
+  offer_letter_file: "offerletter",
+};
+
+export function showEmployeeField(name: string, hasExperience: boolean) {
+  return hasExperience || (name !== "experience" && name !== "experience_file");
+}
+
+export const statutoryFields: Field[] = [
+  {
+    name: "aadhar_number",
+    label: "Aadhar number",
+    required: true,
+    minLength: 12,
+    maxLength: 12,
+    pattern: "[0-9]{12}",
+    inputMode: "numeric",
+    inputFormat: "digits",
+  },
+  {
+    name: "pan_number",
+    label: "PAN number",
+    required: true,
+    minLength: 10,
+    maxLength: 10,
+    pattern: "[A-Za-z0-9]{10}",
+    inputFormat: "alphanumeric",
+  },
+  {
+    name: "uan_number",
+    label: "UAN number",
+    minLength: 12,
+    maxLength: 12,
+    pattern: "[0-9]{12}",
+    inputMode: "numeric",
+    inputFormat: "digits",
+  },
+  { name: "esi_number", label: "ESI number", maxLength: 30 },
+  { name: "bank_name", label: "Bank name", required: true, maxLength: 150 },
+  { name: "bank_branch", label: "Bank branch", maxLength: 150 },
+  {
+    name: "account_number",
+    label: "Account number",
+    maxLength: 50,
+    required: true,
+  },
+  {
+    name: "confirm_account_number",
+    label: "Re-enter account number",
+    placeholder: "Re-enter account number",
+    maxLength: 50,
+    required: true,
+  },
+  {
+    name: "ifsc_code",
+    label: "IFSC code",
+    required: true,
+    minLength: 11,
+    maxLength: 11,
+    pattern: "[A-Za-z0-9]{11}",
+    inputFormat: "alphanumeric",
+  },
+];
+
+export const employeeDocumentsFields: Field[] = [
+  { name: "aadhar_card_file", label: "Aadhar Card", type: "file", required: true },
+  { name: "pan_card_file", label: "PAN Card", type: "file", required: true },
+  {
+    name: "highest_qualification_file",
+    label: "Highest Educational Qualification",
+    type: "file",
+    required: true,
+  },
+  { name: "other_document_file", label: "Others", type: "file" },
+  {
+    name: "offer_letter_file",
+    label: "Offer letter",
+    type: "file",
+    description: "Upload an offer letter in any file format.",
+  },
+  { name: "has_experience", label: "Has experience", type: "checkbox" },
+  { name: "experience", label: "Experience details", placeholder: "For example, 2 years", maxLength: 100 },
+  { name: "experience_file", label: "Experience document", type: "file" },
+  {
+    name: "skills",
+    label: "Skills",
+    type: "skills-select",
+  },
+  {
+    name: "qualifications",
+    label: "Qualifications",
+  },
+  {
+    name: "remarks",
+    label: "Remarks",
+    type: "textarea",
+  },
+];
+
 export const employeeFieldGroups: FieldGroup[] = [
   {
     label: "Identity & Registration",
@@ -217,93 +326,12 @@ export const employeeFieldGroups: FieldGroup[] = [
   {
     label: "Statutory / Compliance",
     icon: ShieldIcon,
-    fields: [
-      {
-        name: "aadhar_number",
-        label: "Aadhar number",
-        required: false,
-        minLength: 12,
-        maxLength: 12,
-        pattern: "[0-9]{12}",
-        inputMode: "numeric",
-        inputFormat: "digits",
-      },
-      {
-        name: "pan_number",
-        label: "PAN number",
-        required: false,
-        minLength: 10,
-        maxLength: 10,
-        pattern: "[A-Za-z0-9]{10}",
-        inputFormat: "alphanumeric",
-      },
-      {
-        name: "uan_number",
-        label: "UAN number",
-        minLength: 12,
-        maxLength: 12,
-        pattern: "[0-9]{12}",
-        inputMode: "numeric",
-        inputFormat: "digits",
-      },
-      { name: "esi_number", label: "ESI number", maxLength: 30 },
-      { name: "bank_name", label: "Bank name" },
-      { name: "bank_branch", label: "Bank branch", maxLength: 150 },
-      {
-        name: "account_number",
-        label: "Account number",
-      },
-      {
-        name: "ifsc_code",
-        label: "IFSC code",
-        minLength: 11,
-        maxLength: 11,
-        pattern: "[A-Za-z0-9]{11}",
-        inputFormat: "alphanumeric",
-      },
-    ],
+    fields: statutoryFields,
   },
   {
     label: "Documents / Other",
     icon: GridIcon,
-    fields: [
-      {
-        name: "resume_file",
-        label: "Resume file",
-        type: "file",
-        description: "Upload a resume in any file format.",
-      },
-      {
-        name: "id_proof_file",
-        label: "ID proof file",
-        type: "file",
-        description: "Upload an ID proof in any file format.",
-      },
-      {
-        name: "offer_letter_file",
-        label: "Offer letter",
-        type: "file",
-        description: "Upload an offer letter in any file format.",
-      },
-      {
-        name: "experience",
-        label: "Experience",
-      },
-      {
-        name: "skills",
-        label: "Skills",
-        type: "skills-select",
-      },
-      {
-        name: "qualifications",
-        label: "Qualifications",
-      },
-      {
-        name: "remarks",
-        label: "Remarks",
-        type: "textarea",
-      },
-    ],
+    fields: employeeDocumentsFields,
   },
   {
     label: "Login & Access",

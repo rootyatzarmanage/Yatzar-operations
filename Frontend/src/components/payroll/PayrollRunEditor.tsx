@@ -352,7 +352,7 @@ export function PayrollRunEditor({
                 </label>
                 <input
                   type="number"
-                  min={0}
+                  min={details.sick_document_loss_days}
                   max={summary.eligibleDays}
                   step="0.5"
                   value={details.unpaid_leave_days}
@@ -362,7 +362,7 @@ export function PayrollRunEditor({
                     setDetails((prev) => ({
                       ...prev,
                       unpaid_leave_days: Math.max(
-                        0,
+                        prev.sick_document_loss_days,
                         Number(e.target.value) || 0,
                       ),
                       attendance_verified: false,
@@ -370,6 +370,11 @@ export function PayrollRunEditor({
                   }}
                   className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                 />
+                  {details.sick_document_loss_days > 0 && (
+                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                      Includes {details.sick_document_loss_days} day(s) of Sick Leave without proof.
+                    </p>
+                  )}
               </div>
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-gray-700 dark:text-gray-300">

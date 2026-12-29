@@ -2,7 +2,9 @@ import logging
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.responses import FileResponse
+from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from yo.core.auth.dependencies import CurrentUser
@@ -29,6 +31,9 @@ from yo.schemas.responses.employee import (
     EmployeeResponse,
 )
 from yo.services.employee import EmployeeService
+from yo.services.employee_documents import (
+    EMPLOYEE_DOCUMENT_FIELDS, employee_document_path, upload_employee_document,
+)
 from yo.services.role import RoleService
 
 logger = logging.getLogger(__name__)
@@ -187,11 +192,7 @@ async def get_employees(
         raise HTTPException(status_code=500, detail="Failed to retrieve employees")
 
 
-@router.put("/{employee_id}", response_model=SuccessResponse[EmployeeResponse], dependencies=[Depends(require_permission("teams", "update"))])
-async def update_employee(
-    employee_id: UUID, request: EmployeeUpdateRequest,
-    session: DatabaseSession, current_user: CurrentUser,
-):
+def check_employee_update_access(request: EmployeeUpdateRequest, current_user: CurrentUser):
     if (
         "role" in request.model_fields_set
         and request.role is not None
@@ -202,6 +203,14 @@ async def update_employee(
         request.model_fields_set & (EmployeeService.ACCOUNT_FIELDS | EmployeeService.SMTP_FIELDS | {"workspace_ids"})
     ):
         raise HTTPException(403, "Only administrators can change accounts, mail settings, or workspace assignments.")
+
+
+@router.put("/{employee_id}", response_model=SuccessResponse[EmployeeResponse], dependencies=[Depends(require_permission("teams", "update"))])
+async def update_employee(
+    employee_id: UUID, request: EmployeeUpdateRequest,
+    session: DatabaseSession, current_user: CurrentUser,
+):
+    check_employee_update_access(request, current_user)
     try:
         employee = await get_service(session).update_employee(employee_id, request, current_user.id)
         return SuccessResponse(
@@ -235,15 +244,91 @@ async def save_employee_draft(
         raise HTTPException(status_code=500, detail="Failed to save employee draft")
 
 
+@router.post("/submit", response_model=SuccessResponse[EmployeeResponse])
+async def submit_employee_record(
+    session: DatabaseSession, current_user: CurrentUser, background_tasks: BackgroundTasks,
+    details: str = Form(...), employee_id: UUID | None = Form(default=None),
+    aadhar_card: UploadFile | None = File(default=None),
+    pan_card: UploadFile | None = File(default=None),
+    highest_qualification: UploadFile | None = File(default=None),
+    other_document: UploadFile | None = File(default=None),
+    experience: UploadFile | None = File(default=None),
+):
+    repository = EmployeeRepository(session)
+    service = EmployeeService(repository)
+    roles = RoleService(session)
+    employee = await service.get_employee(employee_id=employee_id, for_update=True) if employee_id else None
+    is_existing_employee = employee is not None and employee.status == 1
+    schema = EmployeeUpdateRequest if is_existing_employee else EmployeeCreateRequest
+    try:
+        payload = schema.model_validate_json(details)
+    except ValidationError as exc:
+        raise HTTPException(422, detail=[
+            {"loc": ["body", *error["loc"]], "msg": error["msg"]}
+            for error in exc.errors(include_input=False)
+        ]) from exc
+
+    if isinstance(payload, EmployeeUpdateRequest):
+        await roles.check_permission(current_user, "teams", "update")
+        check_employee_update_access(payload, current_user)
+    else:
+        await require_workspace_admin(current_user)
+        if employee is None:
+            await roles.check_permission(current_user, "teams", "create")
+        else:
+            try:
+                await roles.check_permission(current_user, "teams", "update")
+            except AppException:
+                if employee.created_by != current_user.id:
+                    raise
+                await roles.check_permission(current_user, "teams", "create")
+        if not can_assign_role(current_user, payload.role):
+            raise HTTPException(403, "Only a Super Admin can assign the Super Admin role.")
+
+    uploads = {
+        "aadhar-card": aadhar_card,
+        "pan-card": pan_card,
+        "highest-qualification": highest_qualification,
+        "other-document": other_document,
+        "experience": experience if payload.has_experience else None,
+    }
+    written_files = []
+    try:
+        if employee is None:
+            employee = await service.create_employee(payload, current_user.id)
+        for document_type, file in uploads.items():
+            if file is not None:
+                path = await upload_employee_document(
+                    repository, employee, document_type, file, current_user.id, background_tasks,
+                )
+                written_files.append(STORAGE_DIR.parent / path)
+
+        if isinstance(payload, EmployeeUpdateRequest):
+            employee = await service.update_employee(employee.id, payload, current_user.id)
+        elif employee_id:
+            employee = await service.save_draft(employee.id, payload, current_user.id)
+        else:
+            service.validate_completed_record(employee, {
+                "confirm_account_number": payload.confirm_account_number,
+            })
+        data = await employee_data(employee, current_user, session)
+    except Exception:
+        for path in written_files:
+            await run_in_threadpool(path.unlink, missing_ok=True)
+        raise
+
+    return SuccessResponse(message="Employee record saved successfully", data=data)
+
+
 @router.post("/{employee_id}/files/{file_type}", status_code=status.HTTP_201_CREATED)
 async def upload_employee_file(
     employee_id: UUID, file_type: str, session: DatabaseSession,
-    current_user: CurrentUser, file: UploadFile = File(...),
+    current_user: CurrentUser, background_tasks: BackgroundTasks, file: UploadFile = File(...),
 ):
-    field_name = FILE_FIELDS.get(file_type)
+    field_name = FILE_FIELDS.get(file_type) or EMPLOYEE_DOCUMENT_FIELDS.get(file_type)
     if field_name is None:
         raise HTTPException(422, "Choose a valid employee document type.")
-    employee = await get_service(session).get_employee(employee_id=employee_id)
+    employee = await get_service(session).get_employee(employee_id=employee_id, for_update=True)
     roles = RoleService(session)
     if employee.status == 0:
         await roles.check_permission(current_user, "teams", "create")
@@ -254,6 +339,11 @@ async def upload_employee_file(
             if employee.created_by != current_user.id:
                 raise
             await roles.check_permission(current_user, "teams", "create")
+    if file_type in EMPLOYEE_DOCUMENT_FIELDS:
+        path = await upload_employee_document(
+            EmployeeRepository(session), employee, file_type, file, current_user.id, background_tasks,
+        )
+        return SuccessResponse(message="Employee file uploaded successfully", data={"path": path})
     content = await file.read(20 * 1024 * 1024 + 1)
     if not content or len(content) > 20 * 1024 * 1024:
         raise HTTPException(413, "Choose a non-empty file smaller than 20 MB.")
@@ -285,6 +375,24 @@ async def upload_employee_file(
         if old_file.parent == destination.resolve():
             await run_in_threadpool(old_file.unlink, missing_ok=True)
     return SuccessResponse(success=True, message="Employee file uploaded successfully", data={"path": path})
+
+
+@router.get("/{employee_id}/files/{file_type}", response_class=FileResponse)
+async def download_employee_document(
+    employee_id: UUID, file_type: str, session: DatabaseSession, current_user: CurrentUser,
+):
+    employee = await get_service(session).get_employee(employee_id=employee_id)
+    if employee.user_id != current_user.id:
+        await RoleService(session).check_permission(current_user, "teams", "view")
+    destination = employee_document_path(employee, file_type)
+    if destination is None:
+        raise HTTPException(404, "Employee document not found.")
+    return FileResponse(
+        destination,
+        filename=f"{file_type}{destination.suffix}",
+        media_type="application/octet-stream",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.delete("/{employee_id}", response_model=SuccessResponse[dict[str, str]], dependencies=[Depends(require_permission("teams", "delete"))])

@@ -1,4 +1,4 @@
-import { request } from "@/api/client";
+import { request, requestBlob } from "@/api/client";
 
 export type LocationType = "office" | "site" | "client";
 export type VerificationMode = "both" | "either" | "gps" | "ip";
@@ -651,4 +651,59 @@ export function saveAttendanceSmtp(settings: AttendanceSmtpSettings & { password
     method: "PUT",
     body: JSON.stringify(settings),
   });
+}
+
+
+export type AttendanceLeaveType = NonNullable<AttendanceRequestItem["leave_key"]>;
+
+export type AttendanceLeaveAttachment = {
+  id: string;
+  name: string;
+  content_type: string;
+};
+
+export type AttendanceLeaveDocument = {
+  id: string;
+  request_date: string;
+  leave_type: AttendanceLeaveType;
+  slot_display: string;
+  can_upload: boolean;
+  request_status: "pending" | "approved";
+  document_due_date: string | null;
+  proof_received_by_deadline: boolean;
+  casual_days_charged: number;
+  loss_of_pay_days: number;
+  note: string | null;
+  attachments: AttendanceLeaveAttachment[];
+};
+
+export function listAttendanceLeaveDocuments(
+  filters: { employeeId?: string; leaveType?: AttendanceLeaveType; month?: string; page: number; perPage: number },
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams({ page: String(filters.page), per_page: String(filters.perPage) });
+  if (filters.employeeId) params.set("employee_id", filters.employeeId);
+  if (filters.leaveType) params.set("leave_type", filters.leaveType);
+  if (filters.month) params.set("month", filters.month);
+  const path = filters.employeeId ? "/attendance/leave-documents" : "/attendance/employee/leave-documents";
+  return request<{ items: AttendanceLeaveDocument[]; total: number }>(`${path}?${params}`, { signal });
+}
+
+export function saveAttendanceLeaveDocuments(requestId: string, note: string, files: File[]) {
+  const body = new FormData();
+  body.set("note", note);
+  files.forEach((file) => body.append("files", file));
+  return request<AttendanceLeaveDocument>(`/attendance/employee/leave-documents/${requestId}`, {
+    method: "PUT",
+    body,
+  });
+}
+
+export function getAttendanceLeaveAttachment(
+  requestId: string, attachmentId: string, employeeId?: string, signal?: AbortSignal,
+) {
+  const path = employeeId
+    ? `/attendance/leave-documents/${employeeId}`
+    : "/attendance/employee/leave-documents";
+  return requestBlob(`${path}/${requestId}/files/${attachmentId}`, signal);
 }

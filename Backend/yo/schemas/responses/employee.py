@@ -71,6 +71,12 @@ class EmployeeResponse(BaseModel):
     id_proof_file: str | None = None
     offer_letter_file: str | None = None
 
+    aadhar_card_file: str | None = None
+    pan_card_file: str | None = None
+    highest_qualification_file: str | None = None
+    other_document_file: str | None = None
+    experience_file: str | None = None
+    has_experience: bool | None = None
     experience: str | None = None
     skills: str | None = None
     qualifications: str | None = None
