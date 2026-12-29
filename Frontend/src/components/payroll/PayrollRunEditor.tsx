@@ -377,7 +377,7 @@ export function PayrollRunEditor({
                   )}
                   {details.sick_document_loss_days > 0 && (
                     <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                      Includes {details.sick_document_loss_days} day(s) of Sick Leave without proof.
+                      Includes {details.sick_document_loss_days} day(s) of Medical Leave without proof.
                     </p>
                   )}
               </div>

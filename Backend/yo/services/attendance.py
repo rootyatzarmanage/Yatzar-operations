@@ -18,7 +18,10 @@ from starlette.concurrency import run_in_threadpool
 
 from yo.core.config import settings
 from yo.core.exceptions import AppException, ConflictException, NotFoundException
-from yo.core.leave_types import LEAVE_LABELS, eligible_leave_types
+from yo.core.leave_types import (
+    CASUAL_DAYS_PER_MONTH, CASUAL_DAYS_PER_YEAR, LEAVE_LABELS, LEAVE_TYPES_REQUIRING_ONE_YEAR,
+    MEDICAL_DAYS_PER_MONTH, MEDICAL_DAYS_PER_YEAR, eligible_leave_types, one_year_eligibility_date,
+)
 from yo.models.attendance import (
     AttendanceHoliday,
     AttendanceLocation,
@@ -65,7 +68,7 @@ from yo.schemas.responses.attendance import (
     YearlyLeavePolicyResponse,
 )
 from yo.services.attendance_selfie import verify_team_photo
-from yo.services.sick_leave import sick_leave_outcomes
+from yo.services.sick_leave import medical_available_days, sick_leave_outcomes
 from yo.services.unpaid_leave import unpaid_leave_outcomes
 
 DEFAULT_START_MINUTES = 540
@@ -729,8 +732,8 @@ class AttendanceService:
             year=year,
             paid_holidays=row.paid_holidays if row else 12.0,
             on_duty_days=row.on_duty_days if row else 20.0,
-            casual_leave_days=row.casual_leave_days if row else 12.0,
-            sick_leave_days=row.sick_leave_days if row else 8.0,
+            casual_leave_days=CASUAL_DAYS_PER_YEAR,
+            sick_leave_days=MEDICAL_DAYS_PER_YEAR,
             privilege_leave_days=row.privilege_leave_days if row else 15.0,
             paternity_leave_days=row.paternity_leave_days if row else 0.0,
             maternity_leave_days=row.maternity_leave_days if row else 0.0,
@@ -776,8 +779,8 @@ class AttendanceService:
             year=year,
             paid_holidays=row.paid_holidays,
             on_duty_days=row.on_duty_days,
-            casual_leave_days=row.casual_leave_days,
-            sick_leave_days=row.sick_leave_days,
+            casual_leave_days=CASUAL_DAYS_PER_YEAR,
+            sick_leave_days=MEDICAL_DAYS_PER_YEAR,
             privilege_leave_days=row.privilege_leave_days,
             paternity_leave_days=row.paternity_leave_days,
             maternity_leave_days=row.maternity_leave_days,
@@ -806,8 +809,8 @@ class AttendanceService:
             year=year,
             month=month,
             max_on_duty_days=row.max_on_duty_days if row else 4.0,
-            max_casual_leave_days=row.max_casual_leave_days if row else 2.0,
-            max_sick_leave_days=row.max_sick_leave_days if row else 2.0,
+            max_casual_leave_days=CASUAL_DAYS_PER_MONTH,
+            max_sick_leave_days=MEDICAL_DAYS_PER_MONTH,
             max_privilege_leave_days=row.max_privilege_leave_days if row else 3.0,
             max_paternity_leave_days=row.max_paternity_leave_days if row else 31.0,
             max_maternity_leave_days=row.max_maternity_leave_days if row else 31.0,
@@ -856,8 +859,8 @@ class AttendanceService:
             year=year,
             month=month,
             max_on_duty_days=row.max_on_duty_days,
-            max_casual_leave_days=row.max_casual_leave_days,
-            max_sick_leave_days=row.max_sick_leave_days,
+            max_casual_leave_days=CASUAL_DAYS_PER_MONTH,
+            max_sick_leave_days=MEDICAL_DAYS_PER_MONTH,
             max_privilege_leave_days=row.max_privilege_leave_days,
             max_paternity_leave_days=row.max_paternity_leave_days,
             max_maternity_leave_days=row.max_maternity_leave_days,
@@ -1664,28 +1667,29 @@ class AttendanceService:
                     m_pend[key] += amt
 
         for outcome in await unpaid_leave_outcomes(self, employee_id, year, include_pending=True):
-            if outcome.request.leave_key != "casual":
-                continue
             amount = len(outcome.slots) / 2
-            annual, monthly = (y_used, m_used) if outcome.request.status == "approved" else (y_pend, m_pend)
-            annual["casual"] -= amount
-            annual["lwp"] += amount
-            if outcome.request.request_date.month == month:
-                monthly["casual"] -= amount
-                monthly["lwp"] += amount
+            request = outcome.request
+            if request is None:
+                y_used["lwp"] += amount
+                if outcome.day.month == month:
+                    m_used["lwp"] += amount
+            elif request.leave_key == "casual":
+                annual, monthly = (y_used, m_used) if request.status == "approved" else (y_pend, m_pend)
+                annual["casual"] -= amount
+                annual["lwp"] += amount
+                if outcome.day.month == month:
+                    monthly["casual"] -= amount
+                    monthly["lwp"] += amount
 
         for outcome in await sick_leave_outcomes(self, employee_id, year):
             if outcome.awaiting_document:
                 continue
-            sick_days = (len(outcome.casual_slots) + len(outcome.loss_slots)) / 2
-            casual_days = len(outcome.casual_slots) / 2
-            y_used["sick"] -= sick_days
-            y_used["casual"] += casual_days
-            y_used["lwp"] += len(outcome.loss_slots) / 2
+            days = len(outcome.loss_slots) / 2
+            y_used["sick"] -= days
+            y_used["lwp"] += days
             if outcome.request.request_date.month == month:
-                m_used["sick"] -= sick_days
-                m_used["casual"] += casual_days
-                m_used["lwp"] += len(outcome.loss_slots) / 2
+                m_used["sick"] -= days
+                m_used["lwp"] += days
 
         return (
             LeaveUsageBucketResponse(**y_used),
@@ -1730,10 +1734,46 @@ class AttendanceService:
             assert leave_key is not None
             amt = 1.0 if payload.slot == "full" else 0.5
 
-            if leave_key not in eligible_leave_types(employee.gender):
-                raise AppException("This leave type is unavailable for your employee profile.", 400)
+            if leave_key == "casual" and req_date == today:
+                raise AppException("Request Casual Leave at least one day in advance.", 400)
             label_title = self._leave_label(leave_key)
-            if leave_key not in {"casual", "lwp"}:
+            if leave_key not in eligible_leave_types(employee.gender, employee.date_of_joining, today):
+                eligibility_date = one_year_eligibility_date(employee.date_of_joining)
+                if leave_key in LEAVE_TYPES_REQUIRING_ONE_YEAR and (eligibility_date is None or today < eligibility_date):
+                    raise AppException(f"{label_title} is available after one year of employment.", 400)
+                raise AppException("This leave type is unavailable for your employee profile.", 400)
+
+            # Serialize requests for this employee so eligibility, balance, and
+            # adjacency checks also apply when two requests arrive together.
+            await self.session.scalar(select(Employee.id).where(Employee.id == employee.id).with_for_update())
+            if leave_key in {"casual", "sick"}:
+                other_type = "sick" if leave_key == "casual" else "casual"
+                adjacent = await self.session.scalar(
+                    select(AttendanceRequest.id).where(
+                        AttendanceRequest.employee_id == employee.id,
+                        AttendanceRequest.request_type == "leave",
+                        AttendanceRequest.leave_key == other_type,
+                        AttendanceRequest.status.in_(("pending", "approved")),
+                        AttendanceRequest.deleted_at.is_(None),
+                        AttendanceRequest.request_date.between(
+                            req_date - timedelta(days=1), req_date + timedelta(days=1),
+                        ),
+                    ).limit(1)
+                )
+                if adjacent is not None:
+                    raise ConflictException("Casual Leave and Medical Leave cannot be taken on the same or consecutive dates.")
+
+            if leave_key == "lwp":
+                _, _, used, pending = await self.get_employee_leave_usage(employee.id, req_date.year, req_date.month)
+                if used.casual + pending.casual < CASUAL_DAYS_PER_MONTH:
+                    raise AppException("Leave Without Pay is available once the month's Casual Leave balance is exhausted.", 400)
+            if leave_key == "sick":
+                available = await medical_available_days(
+                    self, employee.id, one_year_eligibility_date(employee.date_of_joining), req_date,
+                )
+                if amt > available:
+                    raise AppException(f"Insufficient Medical Leave balance ({available:g} day(s) available).", 400)
+            if leave_key not in {"casual", "lwp", "sick"}:
                 yearly_pol = await self.get_yearly_leave_policy(req_date.year)
                 monthly_pol = await self.get_monthly_leave_policy(req_date.year, req_date.month)
                 y_used, y_pend, m_used, m_pend = await self.get_employee_leave_usage(
@@ -1887,9 +1927,9 @@ class AttendanceService:
             slot=req.slot,
             slot_display=self._slot_display(req.slot),
             leave_key=req.leave_key,
-            detail_label=self._leave_label(req.leave_key) if req.leave_key == "priv" else req.detail_label,
+            detail_label=self._leave_label(req.leave_key) if req.leave_key in {"priv", "sick"} else req.detail_label,
             reason=req.reason,
-            detail_summary=req.detail_summary.replace("Privilege leave", "Earned Leave", 1) if req.leave_key == "priv" else req.detail_summary,
+            detail_summary=req.detail_summary,
             location_name=record.location_name if record is not None else None,
             check_in_note=record.check_in_note if record is not None else None,
             check_out_note=record.check_out_note if record is not None else None,
@@ -2285,16 +2325,16 @@ class AttendanceService:
                     if outcome.awaiting_document or not start_date <= day <= end_date:
                         continue
                     slots = sick_adjustments.setdefault(day, {})
-                    for slot in outcome.casual_slots:
-                        slots[slot] = AttendanceSlotResponse(status="leave", label="Casual leave", pending=False)
                     for slot in outcome.loss_slots:
-                        slots[slot] = AttendanceSlotResponse(status="absent", label="Loss of pay · missing sick leave document", pending=False)
+                        slots[slot] = AttendanceSlotResponse(status="absent", label="Leave Without Pay · missing Medical Leave proof", pending=False)
         unpaid_slots: dict[date, set[str]] = {}
+        sandwich_days: set[date] = set()
         for year in range(start_date.year, end_date.year + 1):
             for outcome in await unpaid_leave_outcomes(self, employee.id, year):
-                day = outcome.request.request_date
-                if start_date <= day <= end_date:
-                    unpaid_slots.setdefault(day, set()).update(outcome.slots)
+                if start_date <= outcome.day <= end_date:
+                    unpaid_slots.setdefault(outcome.day, set()).update(outcome.slots)
+                    if outcome.spans_holidays:
+                        sandwich_days.add(outcome.day)
         today_rec = record_map.get(today)
         shift = (
             office_shift_map.get(today_rec.location_id, default_shift)
@@ -2518,7 +2558,8 @@ class AttendanceService:
                     continue
                 replacement = sick_slots.get(name)
                 if is_unpaid_leave:
-                    replacement = AttendanceSlotResponse(status="absent", label="Leave Without Pay", pending=False)
+                    label = "Leave Without Pay · leave on both sides of holidays" if d in sandwich_days else "Leave Without Pay"
+                    replacement = AttendanceSlotResponse(status="absent", label=label, pending=False)
                 if replacement is None:
                     continue
                 if name == "morning":
@@ -2553,7 +2594,8 @@ class AttendanceService:
                     and not is_live
                     and (now_min >= day_shift.auto_absent_minutes or sl.status == "present")
                 )
-                if counted and not sl.pending and sl.status in {"present", "absent", "duty"}:
+                unpaid_holiday = d in sandwich_days and (is_weekend or is_holiday)
+                if counted and not sl.pending and sl.status in {"present", "absent", "duty"} and not unpaid_holiday:
                     total_expected += slot_credit_m
 
             total_worked += worked_min

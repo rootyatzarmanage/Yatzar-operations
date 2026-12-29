@@ -51,8 +51,9 @@ from yo.schemas.responses.attendance import (
 )
 from yo.repositories.employee import EmployeeRepository
 from yo.services.attendance import AttendanceService, resolve_client_ip
-from yo.core.leave_types import LeaveType, eligible_leave_types
+from yo.core.leave_types import LeaveType, eligible_leave_types, one_year_eligibility_date
 from yo.services.attendance_documents import AttendanceDocumentsService
+from yo.services.sick_leave import medical_available_days, sick_document_due_date
 from yo.schemas.requests.attendance_mail import AttendanceSmtpSettings, AttendanceSmtpUpdate
 from yo.services.attendance_mail import get_attendance_mail_row, send_attendance_mail
 from yo.services.role import RoleService
@@ -221,9 +222,17 @@ async def get_employee_leave_policy(
     employee = await _require_active_employee(session, current_user)
 
     service = AttendanceService(session)
+    eligible = eligible_leave_types(employee.gender, employee.date_of_joining, service.now_local().date())
+    medical_balance = 0.0
+    if "sick" in eligible:
+        medical_balance = await medical_available_days(
+            service, employee.id, one_year_eligibility_date(employee.date_of_joining),
+            sick_document_due_date(date(year, month, 1)),
+        )
     y_used, y_pend, m_used, m_pend = await service.get_employee_leave_usage(employee.id, year, month)
     data = EmployeeLeavePolicyResponse(
-        eligible_leave_types=eligible_leave_types(employee.gender),
+        eligible_leave_types=eligible,
+        medical_available_days=medical_balance,
         yearly=await service.get_yearly_leave_policy(year),
         monthly=await service.get_monthly_leave_policy(year, month),
         holidays=await service.list_year_holidays(year),
@@ -676,7 +685,9 @@ async def list_employee_leave_documents(
     data = await AttendanceDocumentsService(session).list_documents(
         employee.id, leave_type, month, page, per_page,
     )
-    data.eligible_leave_types = eligible_leave_types(employee.gender)
+    data.eligible_leave_types = eligible_leave_types(
+        employee.gender, employee.date_of_joining, AttendanceService.now_local().date(),
+    )
     return SuccessResponse(data=data)
 
 

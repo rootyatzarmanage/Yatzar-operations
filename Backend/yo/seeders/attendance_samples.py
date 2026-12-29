@@ -210,7 +210,7 @@ async def seed_attendance_samples(session: AsyncSession) -> dict[str, int]:
         rec.morning_status, rec.morning_label, rec.morning_pending = m_fix
         rec.afternoon_status, rec.afternoon_label, rec.afternoon_pending = a_fix
 
-    # 1. Aarav Mehta (EMP-2026-0001): Full days, Late check-in, Approved Sick leave, Split On Duty + Present, Approved On Duty, Pending Casual leave
+    # 1. Aarav Mehta (EMP-2026-0001): Full days, Late check-in, Approved Medical Leave, Split On Duty + Present, Approved On Duty, Pending Casual leave
     await _upsert_record(
         session, aarav.id, date(2026, 12, 8), actor_id,
         location_id=office.id if office else None,
@@ -234,14 +234,14 @@ async def seed_attendance_samples(session: AsyncSession) -> dict[str, int]:
     rec_aarav_sick = await _upsert_record(
         session, aarav.id, date(2026, 12, 10), actor_id,
         morning_status="leave",
-        morning_label="Sick leave",
+        morning_label="Medical Leave",
         afternoon_status="leave",
-        afternoon_label="Sick leave",
+        afternoon_label="Medical Leave",
     )
     await _ensure_request(
         session, aarav.id, "leave", date(2026, 12, 10), "full", "approved", actor_id,
-        leave_key="sick", detail_label="Sick leave", reason="Fever & rest",
-        detail_summary="Sick leave · Full day · Fever & rest",
+        leave_key="sick", detail_label="Medical Leave", reason="Fever & rest",
+        detail_summary="Medical Leave · Full day · Fever & rest",
         attendance_record_id=rec_aarav_sick.id,
         reviewed_by=actor_id, reviewed_at=datetime.now(timezone.utc),
     )
@@ -390,7 +390,7 @@ async def seed_attendance_samples(session: AsyncSession) -> dict[str, int]:
         reviewed_by=actor_id, reviewed_at=datetime.now(timezone.utc),
     )
 
-    # 3. Kabir Shah (EMP-2026-0003): Keeps his real Dec 14-16 records (now with Dec 15 11AM-5PM fixed to Afternoon Present!), plus Flagged punch on Dec 11, Approved Sick leave Dec 17, Pending Casual leave Dec 18
+    # 3. Kabir Shah (EMP-2026-0003): Keeps his real Dec 14-16 records (now with Dec 15 11AM-5PM fixed to Afternoon Present!), plus Flagged punch on Dec 11, Approved Medical Leave Dec 17, Pending Casual leave Dec 18
     rec_kabir_flag = await _upsert_record(
         session, kabir.id, date(2026, 12, 11), actor_id,
         location_id=office.id if office else None,
@@ -418,13 +418,13 @@ async def seed_attendance_samples(session: AsyncSession) -> dict[str, int]:
     rec_kabir_sick = await _upsert_record(
         session, kabir.id, date(2026, 12, 17), actor_id,
         morning_status="leave",
-        morning_label="Sick leave",
+        morning_label="Medical Leave",
         afternoon_status="none",
     )
     await _ensure_request(
         session, kabir.id, "leave", date(2026, 12, 17), "morning", "approved", actor_id,
-        leave_key="sick", detail_label="Sick leave", reason="Dental appointment",
-        detail_summary="Sick leave · Morning · Dental appointment",
+        leave_key="sick", detail_label="Medical Leave", reason="Dental appointment",
+        detail_summary="Medical Leave · Morning · Dental appointment",
         attendance_record_id=rec_kabir_sick.id,
         reviewed_by=actor_id, reviewed_at=datetime.now(timezone.utc),
     )

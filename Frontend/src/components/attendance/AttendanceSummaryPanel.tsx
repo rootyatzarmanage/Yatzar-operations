@@ -1150,6 +1150,7 @@ export default function AttendanceSummaryPanel({
       {requestModal && activeSummary && (
         <NewRequestModal
           initialDate={requestModal.date}
+          today={activeSummary.today}
           initialType={requestModal.type}
           shift={activeSummary.shift}
           locations={locations}

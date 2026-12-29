@@ -202,6 +202,7 @@ export type LeaveUsageBucket = {
 
 export type EmployeeLeavePolicy = {
   eligible_leave_types: AttendanceLeaveType[];
+  medical_available_days: number;
   yearly: YearlyLeavePolicy;
   monthly: MonthlyLeavePolicy;
   holidays: AttendanceHoliday[];

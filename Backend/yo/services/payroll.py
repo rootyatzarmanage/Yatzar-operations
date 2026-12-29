@@ -566,13 +566,13 @@ class PayrollService:
         if publishing and any(outcome.awaiting_document for outcome in outcomes):
             raise HTTPException(
                 status_code=409,
-                detail="Sick Leave proof is outstanding. Wait until the upload deadline or until proof is uploaded before publishing.",
+                detail="Medical Leave proof is outstanding. Wait until the upload deadline or until proof is uploaded before publishing.",
             )
         sick_loss = sum(len(outcome.loss_slots) for outcome in outcomes) / 2
         unpaid_loss = sum(
             len(outcome.slots)
             for outcome in await unpaid_leave_outcomes(attendance, employee_id, month.year)
-            if outcome.request.request_date.month == month.month
+            if outcome.day.month == month.month
         ) / 2
         required_loss = sick_loss + unpaid_loss
         unpaid_leave = details.get("unpaid_leave_days", 0)
