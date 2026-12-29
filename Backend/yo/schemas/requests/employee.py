@@ -108,6 +108,8 @@ class EmployeeCreateRequest(EmployeeRequestBase):
     uan_number: str | None = Field(default=None, max_length=12)
 
     bank_name: str | None = Field(default=None, max_length=150)
+    bank_branch: str | None = Field(default=None, max_length=150)
+    esi_number: str | None = Field(default=None, max_length=30)
     account_number: str | None = Field(default=None, max_length=50)
     ifsc_code: str | None = Field(default=None, max_length=11)
 
@@ -174,6 +176,8 @@ class EmployeeDraftRequest(EmployeeRequestBase):
     uan_number: str | None = Field(default=None, max_length=12)
 
     bank_name: str | None = Field(default=None, max_length=150)
+    bank_branch: str | None = Field(default=None, max_length=150)
+    esi_number: str | None = Field(default=None, max_length=30)
     account_number: str | None = Field(default=None, max_length=50)
     ifsc_code: str | None = Field(default=None, max_length=11)
 
@@ -234,6 +238,8 @@ class EmployeeUpdateRequest(EmployeeRequestBase):
     uan_number: str | None = Field(default=None, max_length=12)
 
     bank_name: str | None = Field(default=None, max_length=150)
+    bank_branch: str | None = Field(default=None, max_length=150)
+    esi_number: str | None = Field(default=None, max_length=30)
     account_number: str | None = Field(default=None, max_length=50)
     ifsc_code: str | None = Field(default=None, max_length=11)
 

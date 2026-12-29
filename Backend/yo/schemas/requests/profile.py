@@ -65,6 +65,8 @@ class EmployeeProfileUpdateRequest(BaseModel):
     pan_number: str | None = Field(default=None, max_length=10)
     uan_number: str | None = Field(default=None, max_length=12)
     bank_name: str | None = Field(default=None, max_length=150)
+    bank_branch: str | None = Field(default=None, max_length=150)
+    esi_number: str | None = Field(default=None, max_length=30)
     account_number: str | None = Field(default=None, max_length=50)
     ifsc_code: str | None = Field(default=None, max_length=11)
 
@@ -87,7 +89,7 @@ class EmployeeProfileUpdateRequest(BaseModel):
         "address_line2", "country", "state", "district", "pincode",
         "permanent_address_line1", "permanent_address_line2", "permanent_country",
         "permanent_state", "permanent_district", "permanent_pincode",
-        "aadhar_number", "pan_number", "uan_number", "bank_name", "account_number",
+        "aadhar_number", "pan_number", "uan_number", "esi_number", "bank_name", "bank_branch", "account_number",
         "ifsc_code", "experience", "skills", "qualifications",
         mode="before",
     )

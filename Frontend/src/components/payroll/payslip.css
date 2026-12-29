@@ -1,0 +1,260 @@
+.salary-slip-preview {
+  max-width: 8.5in;
+  margin-inline: auto;
+}
+
+.salary-slip-scroll {
+  overflow-x: auto;
+  border: 1px solid #d1d5db;
+}
+
+.payslip-print-sheet {
+  --slip-rule: #b8b8b8;
+  --slip-row: 16.4pt;
+  min-width: calc(8.5in - 2px);
+  padding: 40pt 48pt 18pt;
+  background: #fff;
+  color: #080808;
+  color-scheme: light;
+  font: 9pt/1.25 "Century Gothic", "Avenir Next", Inter, sans-serif;
+}
+
+.salary-slip-heading,
+.salary-slip-period,
+.salary-slip-signoff {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10pt;
+}
+
+body .payslip-print-sheet * {
+  font-family: inherit;
+}
+
+.salary-slip-heading {
+  min-height: 61pt;
+  padding: 0 3pt 9pt 0;
+  border-bottom: 0.6pt solid var(--slip-rule);
+  text-align: right;
+}
+
+.salary-slip-logo {
+  width: 54pt;
+  height: 54pt;
+  margin-left: -4pt;
+  flex: none;
+  object-fit: contain;
+}
+
+.payslip-print-sheet .salary-slip-heading h2 {
+  font-size: 18pt;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.salary-slip-heading p {
+  margin-top: 2pt;
+}
+
+.salary-slip-period {
+  min-height: 50pt;
+  padding: 0 3pt;
+  border-bottom: 0.6pt solid var(--slip-rule);
+}
+
+.payslip-print-sheet .salary-slip-period h3 {
+  font-size: 12pt;
+  font-weight: 700;
+}
+
+.salary-slip-period div {
+  min-width: 82pt;
+  text-align: right;
+}
+
+.salary-slip-period strong {
+  display: block;
+  border-bottom: 0.6pt solid var(--slip-rule);
+  font-size: 10.5pt;
+}
+
+.salary-slip-columns {
+  display: grid;
+  grid-template-columns: 1fr 0.985fr;
+  align-items: start;
+  gap: 6pt;
+}
+
+.salary-slip-information {
+  margin-top: 16pt;
+  align-items: stretch;
+}
+
+.payslip-print-sheet table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.payslip-print-sheet th,
+.payslip-print-sheet td {
+  height: var(--slip-row);
+  padding: 1pt 2pt;
+  border: 0.6pt solid var(--slip-rule);
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+
+.payslip-print-sheet :is(h2, h3, h2 + p, th, td) {
+  color: inherit;
+}
+
+.payslip-print-sheet :is(thead th, tbody td) {
+  background: transparent;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.payslip-print-sheet thead th {
+  font-weight: 700;
+}
+
+.salary-slip-details th {
+  width: 33%;
+  text-align: left;
+}
+
+.salary-slip-pay {
+  margin-top: 32pt;
+}
+
+.payslip-print-sheet .salary-slip-deductions {
+  width: 67%;
+  justify-self: end;
+}
+
+.salary-slip-earnings col:first-child {
+  width: 32%;
+}
+
+.salary-slip-earnings col:nth-child(2) {
+  width: 33%;
+}
+
+.salary-slip-line-items tbody th {
+  font-weight: 400;
+  text-align: left;
+}
+
+.salary-slip-line-items td {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.salary-slip-line-items .salary-slip-total th,
+.salary-slip-net th {
+  font-weight: 700;
+  text-align: right;
+}
+
+.salary-slip-net {
+  margin-top: 32pt;
+}
+
+.salary-slip-net th {
+  width: 32%;
+}
+
+.salary-slip-authorization {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 194pt;
+  margin-top: 32pt;
+  padding: 10pt 3pt 17pt;
+  border-top: 1pt solid var(--slip-rule);
+}
+
+.salary-slip-seal {
+  position: absolute;
+  top: 48pt;
+  left: 58%;
+  width: 74pt;
+  transform: translateX(-50%);
+}
+
+.salary-slip-signoff {
+  align-items: flex-end;
+}
+
+.salary-slip-signoff div:last-child {
+  text-align: right;
+}
+
+.salary-slip-signoff p {
+  margin-bottom: 5pt;
+  font-size: 8pt;
+}
+
+.salary-slip-signature {
+  width: auto;
+  max-width: 110pt;
+  max-height: 30pt;
+  margin: 0 0 5pt 24pt;
+  object-fit: contain;
+}
+
+.salary-slip-footer {
+  padding-top: 1pt;
+  border-top: 0.6pt solid var(--slip-rule);
+  text-align: center;
+  font-size: 7pt;
+  line-height: 1.35;
+}
+
+.dark main .payslip-print-sheet :is(h2, h3, h2 + p, th, td) {
+  color: inherit;
+}
+
+.dark main .payslip-print-sheet :is(table, th, td) {
+  background: #fff;
+  border-color: var(--slip-rule);
+}
+
+@media print {
+  body:has(.payslip-print-sheet) :has(.payslip-print-sheet) {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    border: 0 !important;
+    background: white !important;
+    box-shadow: none !important;
+  }
+
+  body:has(.payslip-print-sheet) :has(.payslip-print-sheet)
+    > :not(.payslip-print-sheet, :has(.payslip-print-sheet)) {
+    display: none !important;
+  }
+
+  .payslip-print-sheet {
+    width: auto;
+    min-width: 0;
+    print-color-adjust: exact;
+  }
+
+  .payslip-print-sheet tr,
+  .payslip-print-sheet .salary-slip-authorization,
+  .payslip-print-sheet .salary-slip-footer {
+    break-inside: avoid;
+  }
+}

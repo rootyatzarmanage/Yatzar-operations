@@ -246,7 +246,9 @@ export const employeeFieldGroups: FieldGroup[] = [
         inputMode: "numeric",
         inputFormat: "digits",
       },
+      { name: "esi_number", label: "ESI number", maxLength: 30 },
       { name: "bank_name", label: "Bank name" },
+      { name: "bank_branch", label: "Bank branch", maxLength: 150 },
       {
         name: "account_number",
         label: "Account number",

@@ -601,6 +601,8 @@ class PayrollService:
             department=employee.department,
             work_location=getattr(employee, "work_location", None),
             bank_name=employee.bank_name,
+            bank_branch=employee.bank_branch,
+            esi_number=employee.esi_number,
             account_number=employee.account_number,
             ifsc_code=employee.ifsc_code,
             pan_number=employee.pan_number,

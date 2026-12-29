@@ -701,44 +701,4 @@ button.bg-blue-light-500 {
     margin: 0 !important;
     padding: 0 !important;
   }
-
-  .payslip-print-sheet,
-  .payslip-print-sheet * {
-    color-scheme: light !important;
-    color: #111827 !important;
-    border-color: #dddddd !important;
-  }
-
-  .payslip-print-sheet {
-    border: 0 !important;
-    padding: 0 !important;
-    box-shadow: none !important;
-    background: #ffffff !important;
-  }
-
-  .payslip-print-sheet .payslip-meta-card {
-    background: #ffffff !important;
-  }
-
-  .payslip-print-sheet .payslip-stats-box {
-    background: #f0f9ff !important;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
-
-  .payslip-print-sheet .payslip-muted {
-    color: #444444 !important;
-  }
-
-  .payslip-print-sheet thead tr,
-  .payslip-print-sheet .payslip-total-row {
-    background: #f9fafb !important;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
-
-  .payslip-print-sheet tr,
-  .payslip-print-sheet .payslip-print-avoid-break {
-    break-inside: avoid;
-  }
 }

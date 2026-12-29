@@ -18,6 +18,8 @@ export type PayrollEmployee = {
   department: string | null;
   work_location?: string | null;
   bank_name: string | null;
+  bank_branch?: string | null;
+  esi_number?: string | null;
   account_number: string | null;
   ifsc_code: string | null;
   pan_number: string | null;

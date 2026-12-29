@@ -45,6 +45,8 @@ class PayrollEmployeeResponse(BaseModel):
     department: str | None = None
     work_location: str | None = None
     bank_name: str | None = None
+    bank_branch: str | None = None
+    esi_number: str | None = None
     account_number: str | None = None
     ifsc_code: str | None = None
     pan_number: str | None = None

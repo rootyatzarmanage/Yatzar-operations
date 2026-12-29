@@ -277,7 +277,9 @@ const fieldGroups: {
         name: "uan_number",
         label: "UAN number",
       },
+      { name: "esi_number", label: "ESI number" },
       { name: "bank_name", label: "Bank name" },
+      { name: "bank_branch", label: "Bank branch" },
       {
         name: "account_number",
         label: "Account number",

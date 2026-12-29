@@ -4,7 +4,10 @@ import type { EmployeeRecord } from "@/api/employees";
 export type EmployeeProfile = Pick<
   EmployeeRecord,
   "id" | "employee_code" | "employee_name"
-> & Record<string, unknown> & { experiences: EmployeeExperience[] };
+> & Record<string, unknown> & {
+  bank_branch?: string | null;
+  experiences: EmployeeExperience[];
+};
 
 export type EmployeeExperience = {
   id: string;

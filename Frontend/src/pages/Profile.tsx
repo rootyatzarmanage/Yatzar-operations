@@ -65,7 +65,6 @@ const HIDDEN_DOCUMENT_FIELDS = new Set([
   "offer_letter_file",
   "remarks",
 ]);
-const FRONTEND_ONLY_PROFILE_FIELDS = new Set(["bank_branch"]);
 const PROFILE_FILE_FIELDS = new Set(["photo", "id_proof_file"]);
 const PERMANENT_ADDRESS_FIELDS = [
   "permanent_address_line1",
@@ -138,18 +137,6 @@ const profileFieldGroups: FieldGroup[] = employeeFieldGroups
         ),
       };
     }
-    if (group.label === "Statutory / Compliance") {
-      const bankNameIndex = group.fields.findIndex(
-        (field) => field.name === "bank_name",
-      );
-      const nextFields = [...group.fields];
-      nextFields.splice(
-        bankNameIndex >= 0 ? bankNameIndex + 1 : nextFields.length,
-        0,
-        { name: "bank_branch", label: "Bank branch" },
-      );
-      return { ...group, fields: nextFields };
-    }
     return group;
   });
 
@@ -164,17 +151,6 @@ function loadStoredBankBranch(userId?: string) {
     return window.localStorage.getItem(key) ?? "";
   } catch {
     return "";
-  }
-}
-
-function saveStoredBankBranch(userId: string | undefined, value: string) {
-  const key = getBankBranchStorageKey(userId);
-  if (!key) return;
-  try {
-    if (value.trim()) window.localStorage.setItem(key, value.trim());
-    else window.localStorage.removeItem(key);
-  } catch {
-    // Ignore storage quota or private browsing errors.
   }
 }
 
@@ -476,7 +452,7 @@ export default function Profile() {
           setFormValues({
             ...employeeValues,
             bank_branch:
-              employeeValues.bank_branch || loadStoredBankBranch(user?.id),
+              matchedEmployee.bank_branch ?? loadStoredBankBranch(user?.id),
             employee_code: matchedEmployee.employee_code || "",
             employee_name:
               matchedEmployee.employee_name || profile?.name || name,
@@ -500,7 +476,6 @@ export default function Profile() {
         } else {
           setFormValues((current) => ({
             ...current,
-            bank_branch: loadStoredBankBranch(user?.id),
             employee_code: "",
             employee_name: profile?.name || name,
             email: profile?.email || "",
@@ -800,9 +775,6 @@ export default function Profile() {
     });
 
     try {
-      if (sectionFieldNames.has("bank_branch")) {
-        saveStoredBankBranch(user?.id, formValues.bank_branch ?? "");
-      }
       if (!employeeRecord) {
         throw new Error("An active employee profile is required.");
       }
@@ -811,8 +783,7 @@ export default function Profile() {
       for (const fieldName of sectionFieldNames) {
         if (
           PROFILE_FILE_FIELDS.has(fieldName) ||
-          selectedFiles[fieldName] ||
-          FRONTEND_ONLY_PROFILE_FIELDS.has(fieldName)
+          selectedFiles[fieldName]
         ) {
           continue;
         }
@@ -861,12 +832,16 @@ export default function Profile() {
 
       const refreshed = await getEmployeeProfile();
       setEmployeeRecord(refreshed);
+      if (sectionFieldNames.has("bank_branch")) {
+        try {
+          window.localStorage.removeItem(getBankBranchStorageKey(user?.id));
+        } catch {
+          // The updated branch is already saved to the employee record.
+        }
+      }
       setFormValues({
         ...employeeRecordToProfileValues(refreshed),
-        bank_branch:
-          String(refreshed.bank_branch ?? "") ||
-          formValues.bank_branch ||
-          loadStoredBankBranch(user?.id),
+        bank_branch: refreshed.bank_branch ?? loadStoredBankBranch(user?.id),
       });
       setIsDifferentAddress(Boolean(refreshed.permanent_address_line1));
       clearSectionFiles(sectionFieldNames);
