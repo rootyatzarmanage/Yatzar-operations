@@ -254,7 +254,7 @@ export default function MyPayrolls() {
                     <tr>
                       <th className="px-4 py-3 text-left font-medium">Month</th>
                       <th className="px-4 py-3 text-left font-medium">
-                        Version
+                        Designation
                       </th>
                       <th className="px-4 py-3 text-left font-medium">
                         Payable Days
@@ -297,7 +297,7 @@ export default function MyPayrolls() {
                             {formatMonthLabel(m)}
                           </td>
                           <td className="px-4 py-3.5 text-gray-600 dark:text-gray-300">
-                            v{run.version}
+                            {item.employee.designation?.trim() || "—"}
                           </td>
                           <td className="px-4 py-3.5 text-gray-600 dark:text-gray-300">
                             {summary.payableDays} /{" "}
