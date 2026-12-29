@@ -1,16 +1,14 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Calendar, ChevronLeft, ChevronRight, Plus, Save, Trash2 } from "lucide-react";
+import { Calendar, ChevronLeft, ChevronRight, Save } from "lucide-react";
 import {
-  createAttendanceHoliday,
-  deleteAttendanceHoliday,
   getMonthlyLeavePolicy,
   getYearlyLeavePolicy,
   saveMonthlyLeavePolicy,
   saveYearlyLeavePolicy,
-  type AttendanceHoliday,
   type MonthlyLeavePolicyPayload,
   type YearlyLeavePolicyPayload,
 } from "@/api/attendance";
+import { leaveLabels, paidLeaveAllowances } from "@/components/attendance/leaveTypes";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 
 type PolicyPeriodMode = "year" | "month";
@@ -30,21 +28,8 @@ const MONTHS = [
   "Dec",
 ];
 
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
 const inputClass =
   "h-10 w-full min-w-0 rounded-lg border border-gray-200 bg-transparent px-3 text-sm text-gray-800 outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-500/15 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90";
-
-function pad2(n: number): string {
-  return String(n).padStart(2, "0");
-}
-
-function formatHolidayDate(isoDate: string): string {
-  const parts = isoDate.split("-").map(Number);
-  if (parts.length !== 3) return isoDate;
-  const d = new Date(parts[0], parts[1] - 1, parts[2]);
-  return `${DAYS[d.getDay()]} ${parts[2]} ${MONTHS[parts[1] - 1]} ${parts[0]}`;
-}
 
 export default function LeaveAndHolidayPolicyTab() {
   const now = new Date();
@@ -53,32 +38,26 @@ export default function LeaveAndHolidayPolicyTab() {
   const [month, setMonth] = useState<number>(now.getMonth() + 1); // 1-12
 
   const [yearlyForm, setYearlyForm] = useState<Record<keyof YearlyLeavePolicyPayload, string>>({
-    paid_holidays: "12",
     on_duty_days: "20",
     casual_leave_days: "12",
     sick_leave_days: "8",
     privilege_leave_days: "15",
-    carry_forward_days: "5",
-    planned_leave_notice_days: "3",
+    paternity_leave_days: "0",
+    maternity_leave_days: "0",
+    sabbatical_leave_days: "0",
   });
-  const [listedHolidayCount, setListedHolidayCount] = useState(0);
 
   const [monthlyForm, setMonthlyForm] = useState<Record<keyof MonthlyLeavePolicyPayload, string>>({
     max_on_duty_days: "4",
     max_casual_leave_days: "2",
     max_sick_leave_days: "2",
     max_privilege_leave_days: "3",
+    max_paternity_leave_days: "31",
+    max_maternity_leave_days: "31",
+    max_sabbatical_leave_days: "31",
   });
-  const [holidays, setHolidays] = useState<AttendanceHoliday[]>([]);
-  const [holidayDate, setHolidayDate] = useState(
-    `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-01`,
-  );
-  const [holidayName, setHolidayName] = useState("");
-
   const [loading, setLoading] = useState(true);
   const [savingPolicy, setSavingPolicy] = useState(false);
-  const [addingHoliday, setAddingHoliday] = useState(false);
-  const [removingHolidayId, setRemovingHolidayId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -92,15 +71,14 @@ export default function LeaveAndHolidayPolicyTab() {
           const data = await getYearlyLeavePolicy(year);
           if (!active) return;
           setYearlyForm({
-            paid_holidays: String(data.paid_holidays),
             on_duty_days: String(data.on_duty_days),
             casual_leave_days: String(data.casual_leave_days),
             sick_leave_days: String(data.sick_leave_days),
             privilege_leave_days: String(data.privilege_leave_days),
-            carry_forward_days: String(data.carry_forward_days),
-            planned_leave_notice_days: String(data.planned_leave_notice_days),
+            paternity_leave_days: String(data.paternity_leave_days),
+            maternity_leave_days: String(data.maternity_leave_days),
+            sabbatical_leave_days: String(data.sabbatical_leave_days),
           });
-          setListedHolidayCount(data.listed_holiday_count);
         } else {
           const data = await getMonthlyLeavePolicy(year, month);
           if (!active) return;
@@ -109,8 +87,10 @@ export default function LeaveAndHolidayPolicyTab() {
             max_casual_leave_days: String(data.max_casual_leave_days),
             max_sick_leave_days: String(data.max_sick_leave_days),
             max_privilege_leave_days: String(data.max_privilege_leave_days),
+            max_paternity_leave_days: String(data.max_paternity_leave_days),
+            max_maternity_leave_days: String(data.max_maternity_leave_days),
+            max_sabbatical_leave_days: String(data.max_sabbatical_leave_days),
           });
-          setHolidays(data.holidays);
         }
         setError("");
       } catch (reason) {
@@ -128,36 +108,13 @@ export default function LeaveAndHolidayPolicyTab() {
     };
   }, [mode, year, month]);
 
-  const monthKey = `${year}-${pad2(month)}`;
-  const lastDayOfMonth = new Date(year, month, 0).getDate();
-  const monthMinDate = `${monthKey}-01`;
-  const monthMaxDate = `${monthKey}-${pad2(lastDayOfMonth)}`;
-
-  const syncHolidayDateToPeriod = (nextYear: number, nextMonth: number) => {
-    setHolidayDate(`${nextYear}-${pad2(nextMonth)}-01`);
-  };
-
   const stepPeriod = (delta: number) => {
+    const next = new Date(year + (mode === "year" ? delta : 0), month - 1 + (mode === "month" ? delta : 0), 1);
+    if (next.getFullYear() < 2000 || next.getFullYear() > 2100) return;
     setLoading(true);
     setError("");
-    if (mode === "year") {
-      const nextYear = Math.min(2100, Math.max(2000, year + delta));
-      setYear(nextYear);
-      syncHolidayDateToPeriod(nextYear, month);
-      return;
-    }
-    let nextMonth = month + delta;
-    let nextYear = year;
-    if (nextMonth < 1) {
-      nextMonth = 12;
-      nextYear = Math.max(2000, year - 1);
-    } else if (nextMonth > 12) {
-      nextMonth = 1;
-      nextYear = Math.min(2100, year + 1);
-    }
-    setYear(nextYear);
-    setMonth(nextMonth);
-    syncHolidayDateToPeriod(nextYear, nextMonth);
+    setYear(next.getFullYear());
+    setMonth(next.getMonth() + 1);
   };
 
   const switchMode = (nextMode: PolicyPeriodMode) => {
@@ -165,24 +122,13 @@ export default function LeaveAndHolidayPolicyTab() {
     setLoading(true);
     setError("");
     setMode(nextMode);
-    if (nextMode === "month") {
-      syncHolidayDateToPeriod(year, month);
-    }
   };
 
   const handleSaveYearly = async (event: FormEvent) => {
     event.preventDefault();
     setError("");
     setSuccess("");
-    const keys: Array<keyof YearlyLeavePolicyPayload> = [
-      "paid_holidays",
-      "on_duty_days",
-      "casual_leave_days",
-      "sick_leave_days",
-      "privilege_leave_days",
-      "carry_forward_days",
-      "planned_leave_notice_days",
-    ];
+    const keys = paidLeaveAllowances.map((field) => field.annualKey);
     const payload = {} as YearlyLeavePolicyPayload;
     for (const key of keys) {
       const val = Number(yearlyForm[key]);
@@ -195,8 +141,7 @@ export default function LeaveAndHolidayPolicyTab() {
 
     setSavingPolicy(true);
     try {
-      const saved = await saveYearlyLeavePolicy(year, payload);
-      setListedHolidayCount(saved.listed_holiday_count);
+      await saveYearlyLeavePolicy(year, payload);
       setSuccess(`Yearly policy saved for ${year}. Employees see the updated allowance now.`);
     } catch (reason) {
       setError(
@@ -211,12 +156,7 @@ export default function LeaveAndHolidayPolicyTab() {
     event.preventDefault();
     setError("");
     setSuccess("");
-    const keys: Array<keyof MonthlyLeavePolicyPayload> = [
-      "max_on_duty_days",
-      "max_casual_leave_days",
-      "max_sick_leave_days",
-      "max_privilege_leave_days",
-    ];
+    const keys = paidLeaveAllowances.map((field) => field.monthlyKey);
     const payload = {} as MonthlyLeavePolicyPayload;
     for (const key of keys) {
       const val = Number(monthlyForm[key]);
@@ -240,75 +180,22 @@ export default function LeaveAndHolidayPolicyTab() {
     }
   };
 
-  const handleAddHoliday = async () => {
-    setError("");
-    setSuccess("");
-    const trimmedName = holidayName.trim();
-    if (!holidayDate || !trimmedName) {
-      setError("Enter a holiday date and name.");
-      return;
-    }
-    setAddingHoliday(true);
-    try {
-      const created = await createAttendanceHoliday({
-        holiday_date: holidayDate,
-        name: trimmedName,
-      });
-      setHolidayName("");
-      if (created.holiday_date.startsWith(monthKey)) {
-        setHolidays((prev) =>
-          [...prev, created].sort((a, b) =>
-            a.holiday_date.localeCompare(b.holiday_date),
-          ),
-        );
-      }
-      setSuccess(`Holiday added: ${created.name}`);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Unable to add holiday.");
-    } finally {
-      setAddingHoliday(false);
-    }
-  };
-
-  const handleRemoveHoliday = async (holiday: AttendanceHoliday) => {
-    setError("");
-    setSuccess("");
-    setRemovingHolidayId(holiday.id);
-    try {
-      await deleteAttendanceHoliday(holiday.id);
-      setHolidays((prev) => prev.filter((item) => item.id !== holiday.id));
-      setSuccess(`Holiday removed: ${holiday.name}`);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Unable to remove holiday.");
-    } finally {
-      setRemovingHolidayId(null);
-    }
-  };
-
   const periodTitle = mode === "year" ? String(year) : `${MONTHS[month - 1]} ${year}`;
 
-  const yearlyFields: Array<{
-    key: keyof YearlyLeavePolicyPayload;
-    label: string;
-  }> = [
-    { key: "paid_holidays", label: "Paid holidays (days per year)" },
-    { key: "on_duty_days", label: "On Duty days (per year)" },
-    { key: "casual_leave_days", label: "Casual leave (per year)" },
-    { key: "sick_leave_days", label: "Sick leave (per year)" },
-    { key: "privilege_leave_days", label: "Privilege leave (per year)" },
-    { key: "carry_forward_days", label: "Carry-forward limit (days)" },
-    { key: "planned_leave_notice_days", label: "Notice for planned leave (days)" },
-  ];
-
-  const monthlyFields: Array<{
-    key: keyof MonthlyLeavePolicyPayload;
-    label: string;
-  }> = [
-    { key: "max_on_duty_days", label: "Max On Duty days" },
-    { key: "max_casual_leave_days", label: "Max casual leave" },
-    { key: "max_sick_leave_days", label: "Max sick leave" },
-    { key: "max_privilege_leave_days", label: "Max privilege leave" },
-  ];
+  const yearlyFields = paidLeaveAllowances.map((field) => ({
+    key: field.annualKey,
+    label: `${leaveLabels[field.key]} (days per year)`,
+  }));
+  const monthlyFields = paidLeaveAllowances.map((field) => ({
+    key: field.monthlyKey,
+    label: `${leaveLabels[field.key]} (days per month)`,
+  }));
+  const unpaidLeave = (
+    <div className="rounded-xl border border-gray-200 p-3.5 dark:border-gray-800">
+      <h4 className="text-xs font-medium text-gray-700 dark:text-gray-300">Leave Without Pay</h4>
+      <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Approved unpaid days reduce payroll. Casual Leave beyond the available balance counts as unpaid.</p>
+    </div>
+  );
 
   return (
     <div className="space-y-5">
@@ -317,12 +204,12 @@ export default function LeaveAndHolidayPolicyTab() {
         <div>
           <h3 className="flex items-center gap-2 text-base font-semibold text-gray-800 dark:text-white/90">
             <Calendar size={18} className="text-brand-500" />
-            Leave &amp; holiday policy
+            Leave policy
           </h3>
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
             {mode === "year"
-              ? "Yearly totals for every employee. Change them any time and the new totals apply straight away."
-              : "Monthly limits and paid holiday dates. The limits cap how much anyone can take in this month."}
+              ? "Yearly allowances by leave type."
+              : "Monthly limits by leave type."}
           </p>
         </div>
 
@@ -431,18 +318,8 @@ export default function LeaveAndHolidayPolicyTab() {
                 />
               </div>
             ))}
+            {unpaidLeave}
           </div>
-
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            {listedHolidayCount} paid holiday dates are listed for {year}.{" "}
-            <button
-              type="button"
-              onClick={() => switchMode("month")}
-              className="font-medium text-brand-600 hover:underline dark:text-brand-300"
-            >
-              Add or remove dates in the Monthly view.
-            </button>
-          </p>
 
           <div className="flex justify-end">
             <button
@@ -484,6 +361,7 @@ export default function LeaveAndHolidayPolicyTab() {
                   />
                 </div>
               ))}
+              {unpaidLeave}
             </div>
 
             <div className="flex justify-end">
@@ -498,102 +376,6 @@ export default function LeaveAndHolidayPolicyTab() {
             </div>
           </form>
 
-          {/* Paid holidays in selected month */}
-          <section className="rounded-xl border border-gray-200 p-5 dark:border-gray-800">
-            <div className="mb-3 flex items-center gap-2">
-              <h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">
-                Paid holidays in {periodTitle}
-              </h4>
-              <span className="rounded-full bg-success-50 px-2.5 py-0.5 text-xs font-semibold text-success-700 dark:bg-success-500/15 dark:text-success-300">
-                {holidays.length}
-              </span>
-            </div>
-
-            {holidays.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-gray-300 p-5 text-center text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">
-                No paid holidays in this month yet.
-              </div>
-            ) : (
-              <div className="divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
-                {holidays.map((holiday) => (
-                  <div
-                    key={holiday.id}
-                    className="flex items-center justify-between gap-3 px-4 py-3"
-                  >
-                    <div>
-                      <div className="text-sm font-semibold text-gray-800 dark:text-white/90">
-                        {holiday.name}
-                      </div>
-                      <div className="text-xs text-gray-500 dark:text-gray-400">
-                        {formatHolidayDate(holiday.holiday_date)}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={removingHolidayId === holiday.id}
-                      onClick={() => void handleRemoveHoliday(holiday)}
-                      aria-label={`Remove ${holiday.name}`}
-                      title="Remove"
-                      className="grid size-8 place-items-center rounded-lg border border-gray-200 text-gray-600 hover:bg-error-50 hover:text-error-600 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-error-500/10"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className="mt-4 grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)_auto] sm:items-end">
-              <div>
-                <label
-                  htmlFor="holiday-date"
-                  className="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300"
-                >
-                  Date
-                </label>
-                <input
-                  id="holiday-date"
-                  type="date"
-                  min={monthMinDate}
-                  max={monthMaxDate}
-                  value={holidayDate}
-                  onChange={(event) => setHolidayDate(event.target.value)}
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="holiday-name"
-                  className="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300"
-                >
-                  Holiday name
-                </label>
-                <input
-                  id="holiday-name"
-                  type="text"
-                  value={holidayName}
-                  onChange={(event) => setHolidayName(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      void handleAddHoliday();
-                    }
-                  }}
-                  placeholder="e.g. Pongal"
-                  className={inputClass}
-                />
-              </div>
-              <button
-                type="button"
-                disabled={addingHoliday}
-                onClick={() => void handleAddHoliday()}
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/5"
-              >
-                <Plus size={15} />
-                {addingHoliday ? "Adding…" : "Add holiday"}
-              </button>
-            </div>
-          </section>
         </div>
       )}
     </div>

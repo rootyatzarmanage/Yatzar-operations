@@ -15,7 +15,7 @@ type AttendanceTab = "summary" | "shift" | "leave" | "approvals" | "documents" |
 const TABS: ReadonlyArray<{ id: AttendanceTab; label: string }> = [
   { id: "summary", label: "Attendance Summary" },
   { id: "shift", label: "Shift & locations" },
-  { id: "leave", label: "Leave & holiday policy" },
+  { id: "leave", label: "Leave policy" },
   { id: "approvals", label: "Approvals" },
   { id: "documents", label: "Documents" },
   { id: "smtp", label: "SMTP" },

@@ -10,12 +10,8 @@ import {
   type AttendanceLeaveType,
 } from "@/api/attendance";
 
-const leaveLabels: Record<AttendanceLeaveType, string> = {
-  duty: "On Duty",
-  sick: "Sick Leave",
-  casual: "Casual Leave",
-  priv: "Privilege Leave",
-};
+import { leaveLabels } from "@/components/attendance/leaveTypes";
+
 const pageSize = 10;
 const controlClass = "h-9 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 dark:border-gray-800 dark:bg-gray-dark dark:text-gray-200";
 const iconClass = "inline-grid size-8 shrink-0 place-items-center rounded-lg border border-gray-200 text-gray-600 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-600 disabled:opacity-40 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/10";
@@ -215,7 +211,7 @@ export default function LeaveDocumentsTab({ admin = false }: { admin?: boolean }
   const [leaveType, setLeaveType] = useState<AttendanceLeaveType | "">("");
   const [month, setMonth] = useState("");
   const [page, setPage] = useState(1);
-  const [result, setResult] = useState<{ key: string; items: AttendanceLeaveDocument[]; total: number }>();
+  const [result, setResult] = useState<{ key: string; items: AttendanceLeaveDocument[]; total: number; eligible_leave_types?: AttendanceLeaveType[] | null }>();
   const [problem, setProblem] = useState<{ key: string; message: string }>();
   const [retry, setRetry] = useState(0);
   const [notice, setNotice] = useState("");
@@ -294,7 +290,9 @@ export default function LeaveDocumentsTab({ admin = false }: { admin?: boolean }
             onChange={(event) => { setLeaveType(event.target.value as AttendanceLeaveType | ""); resetPage(); }}
           >
             <option value="">All leave types</option>
-            {Object.entries(leaveLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            {(Object.keys(leaveLabels) as AttendanceLeaveType[])
+              .filter((key) => admin || (result?.eligible_leave_types?.includes(key) ?? (key !== "paternity" && key !== "maternity")))
+              .map((key) => <option key={key} value={key}>{leaveLabels[key]}</option>)}
           </select>
         </label>
         <label className="flex flex-col gap-1 text-xs font-medium text-gray-600 dark:text-gray-300">

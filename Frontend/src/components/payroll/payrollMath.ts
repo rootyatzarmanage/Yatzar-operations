@@ -268,7 +268,7 @@ export function buildInitialRunDetails(
   profile: PayrollProfile,
   attendance: PayrollAttendance,
   run: PayrollRun | null,
-  refreshSickLeave = run?.status !== "published",
+  refreshAttendanceLeave = run?.status !== "published",
 ): Required<
   Pick<
     PayrollRunDetails,
@@ -279,6 +279,8 @@ export function buildInitialRunDetails(
     | "paid_leave_days"
     | "unpaid_leave_days"
     | "sick_document_loss_days"
+    | "leave_without_pay_days"
+    | "attendance_absence_days"
     | "unpaid_absence_days"
     | "note"
     | "attendance_verified"
@@ -288,8 +290,23 @@ export function buildInitialRunDetails(
   const details = run?.details ?? {};
   const savedSickLoss = details.sick_document_loss_days ?? 0;
   const attendanceSickLoss = attendance.sick_document_loss_days ?? 0;
-  const sickLoss = refreshSickLeave ? attendanceSickLoss : savedSickLoss;
-  const sickLossChange = sickLoss - savedSickLoss;
+  const sickLoss = refreshAttendanceLeave ? attendanceSickLoss : savedSickLoss;
+  const savedUnpaidLoss = details.leave_without_pay_days ?? 0;
+  const attendanceUnpaidLoss = attendance.leave_without_pay_days ?? 0;
+  const unpaidLoss = refreshAttendanceLeave ? attendanceUnpaidLoss : savedUnpaidLoss;
+  const savedAutoLoss = savedSickLoss + savedUnpaidLoss;
+  const attendanceAutoLoss = attendanceSickLoss + attendanceUnpaidLoss;
+  const autoLoss = sickLoss + unpaidLoss;
+  const autoLossChange = autoLoss - savedAutoLoss;
+  const derivedAbsence = Math.max(0, attendance.absent_days - attendanceAutoLoss);
+  const absenceBaseline = details.attendance_absence_days;
+  const savedAbsence = details.unpaid_absence_days;
+  // Record the attendance baseline separately so a day reclassified as unpaid
+  // leave is removed from ordinary absence while keeping manual adjustments.
+  const unpaidAbsence = savedAbsence === undefined ? derivedAbsence
+    : !refreshAttendanceLeave ? savedAbsence
+    : absenceBaseline !== undefined ? Math.max(0, savedAbsence + derivedAbsence - absenceBaseline)
+    : autoLossChange > 0 ? Math.min(savedAbsence, derivedAbsence) : savedAbsence;
   const earnings =
     Array.isArray(details.earnings) && details.earnings.length > 0
       ? details.earnings.map((row) => ({
@@ -313,14 +330,13 @@ export function buildInitialRunDetails(
     adjustment: round2(Number(details.adjustment ?? 0)),
     paid_leave_days:
       typeof details.paid_leave_days === "number"
-        ? Math.max(0, details.paid_leave_days - sickLossChange)
-        : attendance.leave_days + (refreshSickLeave ? 0 : attendanceSickLoss - savedSickLoss),
-    unpaid_leave_days: Math.max(0, (details.unpaid_leave_days ?? 0) - savedSickLoss) + sickLoss,
+        ? Math.max(0, details.paid_leave_days - autoLossChange)
+        : attendance.leave_days + (refreshAttendanceLeave ? 0 : attendanceAutoLoss - savedAutoLoss),
+    unpaid_leave_days: Math.max(0, (details.unpaid_leave_days ?? 0) - savedAutoLoss) + autoLoss,
     sick_document_loss_days: sickLoss,
-    unpaid_absence_days:
-      typeof details.unpaid_absence_days === "number"
-        ? details.unpaid_absence_days
-        : Math.max(0, attendance.absent_days - attendanceSickLoss),
+    leave_without_pay_days: unpaidLoss,
+    attendance_absence_days: refreshAttendanceLeave ? derivedAbsence : (absenceBaseline ?? derivedAbsence),
+    unpaid_absence_days: unpaidAbsence,
     note: typeof details.note === "string" ? details.note : "",
     attendance_verified: Boolean(details.attendance_verified),
     pay_verified: Boolean(details.pay_verified),
@@ -337,13 +353,15 @@ export function computePaySummary(
     0,
     Number(details.paid_leave_days ?? attendance.leave_days),
   );
+  const automaticUnpaidDays = (details.sick_document_loss_days ?? attendance.sick_document_loss_days ?? 0)
+    + (details.leave_without_pay_days ?? attendance.leave_without_pay_days ?? 0);
   const unpaidLeaveDays = Math.max(
-    details.sick_document_loss_days ?? 0,
+    automaticUnpaidDays,
     Number(details.unpaid_leave_days ?? 0),
   );
   const unpaidAbsenceDays = Math.max(
     0,
-    Number(details.unpaid_absence_days ?? attendance.absent_days),
+    Number(details.unpaid_absence_days ?? attendance.absent_days - automaticUnpaidDays),
   );
   const lossDays = round2(unpaidLeaveDays + unpaidAbsenceDays);
   const payableDays = Math.max(0, round2(eligibleDays - lossDays));

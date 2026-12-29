@@ -51,7 +51,8 @@ from yo.schemas.responses.attendance import (
 )
 from yo.repositories.employee import EmployeeRepository
 from yo.services.attendance import AttendanceService, resolve_client_ip
-from yo.services.attendance_documents import AttendanceDocumentsService, LeaveType
+from yo.core.leave_types import LeaveType, eligible_leave_types
+from yo.services.attendance_documents import AttendanceDocumentsService
 from yo.schemas.requests.attendance_mail import AttendanceSmtpSettings, AttendanceSmtpUpdate
 from yo.services.attendance_mail import get_attendance_mail_row, send_attendance_mail
 from yo.services.role import RoleService
@@ -222,6 +223,7 @@ async def get_employee_leave_policy(
     service = AttendanceService(session)
     y_used, y_pend, m_used, m_pend = await service.get_employee_leave_usage(employee.id, year, month)
     data = EmployeeLeavePolicyResponse(
+        eligible_leave_types=eligible_leave_types(employee.gender),
         yearly=await service.get_yearly_leave_policy(year),
         monthly=await service.get_monthly_leave_policy(year, month),
         holidays=await service.list_year_holidays(year),
@@ -674,6 +676,7 @@ async def list_employee_leave_documents(
     data = await AttendanceDocumentsService(session).list_documents(
         employee.id, leave_type, month, page, per_page,
     )
+    data.eligible_leave_types = eligible_leave_types(employee.gender)
     return SuccessResponse(data=data)
 
 

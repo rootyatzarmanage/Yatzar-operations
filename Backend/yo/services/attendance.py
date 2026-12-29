@@ -18,8 +18,7 @@ from starlette.concurrency import run_in_threadpool
 
 from yo.core.config import settings
 from yo.core.exceptions import AppException, ConflictException, NotFoundException
-from yo.services.attendance_selfie import verify_team_photo
-from yo.services.sick_leave import sick_leave_outcomes
+from yo.core.leave_types import LEAVE_LABELS, eligible_leave_types
 from yo.models.attendance import (
     AttendanceHoliday,
     AttendanceLocation,
@@ -65,6 +64,9 @@ from yo.schemas.responses.attendance import (
     ShiftAndLocationsResponse,
     YearlyLeavePolicyResponse,
 )
+from yo.services.attendance_selfie import verify_team_photo
+from yo.services.sick_leave import sick_leave_outcomes
+from yo.services.unpaid_leave import unpaid_leave_outcomes
 
 DEFAULT_START_MINUTES = 540
 DEFAULT_END_MINUTES = 1080
@@ -730,6 +732,9 @@ class AttendanceService:
             casual_leave_days=row.casual_leave_days if row else 12.0,
             sick_leave_days=row.sick_leave_days if row else 8.0,
             privilege_leave_days=row.privilege_leave_days if row else 15.0,
+            paternity_leave_days=row.paternity_leave_days if row else 0.0,
+            maternity_leave_days=row.maternity_leave_days if row else 0.0,
+            sabbatical_leave_days=row.sabbatical_leave_days if row else 0.0,
             carry_forward_days=row.carry_forward_days if row else 5.0,
             planned_leave_notice_days=row.planned_leave_notice_days if row else 3.0,
             listed_holiday_count=listed_count,
@@ -758,11 +763,11 @@ class AttendanceService:
                 year=year,
                 created_by=actor_id,
                 updated_by=actor_id,
-                **payload.model_dump(),
+                **payload.model_dump(exclude_none=True),
             )
             self.session.add(row)
         else:
-            for field, value in payload.model_dump().items():
+            for field, value in payload.model_dump(exclude_none=True).items():
                 setattr(row, field, value)
             row.updated_by = actor_id
         await self.session.flush()
@@ -774,6 +779,9 @@ class AttendanceService:
             casual_leave_days=row.casual_leave_days,
             sick_leave_days=row.sick_leave_days,
             privilege_leave_days=row.privilege_leave_days,
+            paternity_leave_days=row.paternity_leave_days,
+            maternity_leave_days=row.maternity_leave_days,
+            sabbatical_leave_days=row.sabbatical_leave_days,
             carry_forward_days=row.carry_forward_days,
             planned_leave_notice_days=row.planned_leave_notice_days,
             listed_holiday_count=listed_count,
@@ -801,6 +809,9 @@ class AttendanceService:
             max_casual_leave_days=row.max_casual_leave_days if row else 2.0,
             max_sick_leave_days=row.max_sick_leave_days if row else 2.0,
             max_privilege_leave_days=row.max_privilege_leave_days if row else 3.0,
+            max_paternity_leave_days=row.max_paternity_leave_days if row else 31.0,
+            max_maternity_leave_days=row.max_maternity_leave_days if row else 31.0,
+            max_sabbatical_leave_days=row.max_sabbatical_leave_days if row else 31.0,
             holidays=holidays,
             is_saved=row is not None,
             updated_at=row.updated_at if row else None,
@@ -832,11 +843,11 @@ class AttendanceService:
                 month=month,
                 created_by=actor_id,
                 updated_by=actor_id,
-                **payload.model_dump(),
+                **payload.model_dump(exclude_none=True),
             )
             self.session.add(row)
         else:
-            for field, value in payload.model_dump().items():
+            for field, value in payload.model_dump(exclude_none=True).items():
                 setattr(row, field, value)
             row.updated_by = actor_id
         await self.session.flush()
@@ -848,6 +859,9 @@ class AttendanceService:
             max_casual_leave_days=row.max_casual_leave_days,
             max_sick_leave_days=row.max_sick_leave_days,
             max_privilege_leave_days=row.max_privilege_leave_days,
+            max_paternity_leave_days=row.max_paternity_leave_days,
+            max_maternity_leave_days=row.max_maternity_leave_days,
+            max_sabbatical_leave_days=row.max_sabbatical_leave_days,
             holidays=holidays,
             is_saved=True,
             updated_at=row.updated_at,
@@ -926,12 +940,7 @@ class AttendanceService:
 
     @staticmethod
     def _leave_label(key: str) -> str:
-        return {
-            "duty": "On Duty",
-            "casual": "Casual leave",
-            "sick": "Sick leave",
-            "priv": "Privilege leave",
-        }.get(key, key)
+        return LEAVE_LABELS.get(key, key)
 
     @staticmethod
     def _build_shift_scale(
@@ -1635,10 +1644,10 @@ class AttendanceService:
                 )
             )
         )
-        y_used = {"duty": 0.0, "casual": 0.0, "sick": 0.0, "priv": 0.0}
-        y_pend = {"duty": 0.0, "casual": 0.0, "sick": 0.0, "priv": 0.0}
-        m_used = {"duty": 0.0, "casual": 0.0, "sick": 0.0, "priv": 0.0}
-        m_pend = {"duty": 0.0, "casual": 0.0, "sick": 0.0, "priv": 0.0}
+        y_used = dict.fromkeys(LEAVE_LABELS, 0.0)
+        y_pend = y_used.copy()
+        m_used = y_used.copy()
+        m_pend = y_used.copy()
 
         for req in rows:
             key = req.leave_key
@@ -1654,6 +1663,17 @@ class AttendanceService:
                 if req.request_date.month == month:
                     m_pend[key] += amt
 
+        for outcome in await unpaid_leave_outcomes(self, employee_id, year, include_pending=True):
+            if outcome.request.leave_key != "casual":
+                continue
+            amount = len(outcome.slots) / 2
+            annual, monthly = (y_used, m_used) if outcome.request.status == "approved" else (y_pend, m_pend)
+            annual["casual"] -= amount
+            annual["lwp"] += amount
+            if outcome.request.request_date.month == month:
+                monthly["casual"] -= amount
+                monthly["lwp"] += amount
+
         for outcome in await sick_leave_outcomes(self, employee_id, year):
             if outcome.awaiting_document:
                 continue
@@ -1661,9 +1681,11 @@ class AttendanceService:
             casual_days = len(outcome.casual_slots) / 2
             y_used["sick"] -= sick_days
             y_used["casual"] += casual_days
+            y_used["lwp"] += len(outcome.loss_slots) / 2
             if outcome.request.request_date.month == month:
                 m_used["sick"] -= sick_days
                 m_used["casual"] += casual_days
+                m_used["lwp"] += len(outcome.loss_slots) / 2
 
         return (
             LeaveUsageBucketResponse(**y_used),
@@ -1708,50 +1730,33 @@ class AttendanceService:
             assert leave_key is not None
             amt = 1.0 if payload.slot == "full" else 0.5
 
-            yearly_pol = await self.get_yearly_leave_policy(req_date.year)
-            monthly_pol = await self.get_monthly_leave_policy(req_date.year, req_date.month)
-
-            if leave_key == "priv" and yearly_pol.planned_leave_notice_days > 0:
-                days_ahead = (req_date - today).days
-                if days_ahead < yearly_pol.planned_leave_notice_days:
+            if leave_key not in eligible_leave_types(employee.gender):
+                raise AppException("This leave type is unavailable for your employee profile.", 400)
+            label_title = self._leave_label(leave_key)
+            if leave_key not in {"casual", "lwp"}:
+                yearly_pol = await self.get_yearly_leave_policy(req_date.year)
+                monthly_pol = await self.get_monthly_leave_policy(req_date.year, req_date.month)
+                y_used, y_pend, m_used, m_pend = await self.get_employee_leave_usage(
+                    employee.id, req_date.year, req_date.month,
+                )
+                policy_key = {"duty": "on_duty_days", "priv": "privilege_leave_days"}.get(
+                    leave_key, f"{leave_key}_leave_days",
+                )
+                y_cap = getattr(yearly_pol, policy_key)
+                m_cap = getattr(monthly_pol, f"max_{policy_key}")
+                y_taken = getattr(y_used, leave_key) + getattr(y_pend, leave_key)
+                m_taken = getattr(m_used, leave_key) + getattr(m_pend, leave_key)
+                if y_taken + amt > y_cap:
+                    remaining = max(0.0, y_cap - y_taken)
                     raise AppException(
-                        f"Privilege leave requires at least {int(yearly_pol.planned_leave_notice_days)} day(s) notice.",
+                        f"Insufficient {label_title} balance for {req_date.year} ({remaining:g} day(s) left).",
                         400,
                     )
-
-            y_used, y_pend, m_used, m_pend = await self.get_employee_leave_usage(
-                employee.id, req_date.year, req_date.month
-            )
-            yearly_cap_map = {
-                "duty": yearly_pol.on_duty_days,
-                "casual": yearly_pol.casual_leave_days,
-                "sick": yearly_pol.sick_leave_days,
-                "priv": yearly_pol.privilege_leave_days,
-            }
-            monthly_cap_map = {
-                "duty": monthly_pol.max_on_duty_days,
-                "casual": monthly_pol.max_casual_leave_days,
-                "sick": monthly_pol.max_sick_leave_days,
-                "priv": monthly_pol.max_privilege_leave_days,
-            }
-
-            y_taken = getattr(y_used, leave_key) + getattr(y_pend, leave_key)
-            m_taken = getattr(m_used, leave_key) + getattr(m_pend, leave_key)
-            y_cap = yearly_cap_map[leave_key]
-            m_cap = monthly_cap_map[leave_key]
-            label_title = self._leave_label(leave_key)
-
-            if y_taken + amt > y_cap:
-                remaining = max(0.0, y_cap - y_taken)
-                raise AppException(
-                    f"Insufficient {label_title} balance for {req_date.year} ({remaining:g} day(s) left).",
-                    400,
-                )
-            if m_taken + amt > m_cap:
-                raise AppException(
-                    f"{label_title} is limited to {m_cap:g} day(s) in {req_date.strftime('%b %Y')} (already used/pending: {m_taken:g}).",
-                    400,
-                )
+                if m_taken + amt > m_cap:
+                    raise AppException(
+                        f"{label_title} is limited to {m_cap:g} day(s) in {req_date.strftime('%b %Y')}.",
+                        400,
+                    )
 
             existing_reqs = list(
                 await self.session.scalars(
@@ -1882,9 +1887,9 @@ class AttendanceService:
             slot=req.slot,
             slot_display=self._slot_display(req.slot),
             leave_key=req.leave_key,
-            detail_label=req.detail_label,
+            detail_label=self._leave_label(req.leave_key) if req.leave_key == "priv" else req.detail_label,
             reason=req.reason,
-            detail_summary=req.detail_summary,
+            detail_summary=req.detail_summary.replace("Privilege leave", "Earned Leave", 1) if req.leave_key == "priv" else req.detail_summary,
             location_name=record.location_name if record is not None else None,
             check_in_note=record.check_in_note if record is not None else None,
             check_out_note=record.check_out_note if record is not None else None,
@@ -2284,6 +2289,12 @@ class AttendanceService:
                         slots[slot] = AttendanceSlotResponse(status="leave", label="Casual leave", pending=False)
                     for slot in outcome.loss_slots:
                         slots[slot] = AttendanceSlotResponse(status="absent", label="Loss of pay · missing sick leave document", pending=False)
+        unpaid_slots: dict[date, set[str]] = {}
+        for year in range(start_date.year, end_date.year + 1):
+            for outcome in await unpaid_leave_outcomes(self, employee.id, year):
+                day = outcome.request.request_date
+                if start_date <= day <= end_date:
+                    unpaid_slots.setdefault(day, set()).update(outcome.slots)
         today_rec = record_map.get(today)
         shift = (
             office_shift_map.get(today_rec.location_id, default_shift)
@@ -2347,7 +2358,7 @@ class AttendanceService:
         live_checkin: AttendanceLiveCheckinResponse | None = None
         alert: AttendanceAlertResponse | None = None
 
-        c_present = c_duty = c_leave = c_hol = c_wk = c_absent = c_pend = c_sick_loss = 0.0
+        c_present = c_duty = c_leave = c_hol = c_wk = c_absent = c_pend = c_sick_loss = c_unpaid_leave = 0.0
         total_worked = total_duty_credit = total_expected = 0
         dow_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -2502,14 +2513,21 @@ class AttendanceService:
             sick_slots = sick_adjustments.get(d, {})
             original_slots = {"morning": m_slot, "afternoon": a_slot}
             for name, original in original_slots.items():
+                is_unpaid_leave = name in unpaid_slots.get(d, ())
+                if not is_unpaid_leave and (original.status != "leave" or original.pending):
+                    continue
                 replacement = sick_slots.get(name)
-                if replacement is None or original.status != "leave" or original.pending:
+                if is_unpaid_leave:
+                    replacement = AttendanceSlotResponse(status="absent", label="Leave Without Pay", pending=False)
+                if replacement is None:
                     continue
                 if name == "morning":
                     m_slot = replacement
                 else:
                     a_slot = replacement
-                if replacement.status == "absent":
+                if is_unpaid_leave:
+                    c_unpaid_leave += 0.5
+                elif replacement.status == "absent":
                     c_sick_loss += 0.5
 
             # Totals accumulation
@@ -2635,6 +2653,7 @@ class AttendanceService:
             weekend_days=round(c_wk, 1),
             absent_days=round(c_absent, 1),
             sick_document_loss_days=c_sick_loss,
+            leave_without_pay_days=c_unpaid_leave,
             pending_days=round(c_pend, 1),
             worked_minutes=total_worked,
             on_duty_credit_minutes=total_duty_credit,

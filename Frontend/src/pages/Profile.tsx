@@ -24,7 +24,6 @@ import {
 import { listCountries, listDistricts, listStates } from "@/api/locations";
 import { createOrGetOption, listOptions } from "@/api/options";
 import { FieldControl } from "@/components/teams/EmployeeFormControls";
-import { EmployeeDocumentDownload } from "@/components/teams/EmployeeDocumentDownload";
 import {
   employeeFieldGroups,
   employeeDocumentTypes,
@@ -1324,6 +1323,16 @@ export default function Profile() {
                               <FieldControl
                                 field={field}
                                 value={formValues[field.name]}
+                                verified={field.name === "account_number" && Boolean(
+                                  formValues.account_number?.trim() &&
+                                  formValues.account_number.trim() === formValues.confirm_account_number?.trim()
+                                )}
+                                maskValue={field.name === "account_number" || field.name === "confirm_account_number"}
+                                currentFilePreviewUrl={
+                                  employeeRecord && employeeDocumentTypes[field.name] && formValues[field.name]
+                                    ? `/profile/documents/${employeeRecord.id}/${employeeDocumentTypes[field.name]}?ext=${encodeURIComponent(formValues[field.name].split(".").pop() ?? "")}`
+                                    : undefined
+                                }
                                 selectedFile={selectedFiles[field.name]}
                                 selectedFilePreviewUrl={
                                   selectedFilePreviewUrls[field.name]
@@ -1380,15 +1389,6 @@ export default function Profile() {
                                       : [],
                                 }}
                               />
-                              {employeeRecord && employeeDocumentTypes[field.name] && formValues[field.name] && (
-                                <div className="mt-2">
-                                  <EmployeeDocumentDownload
-                                    employeeId={employeeRecord.id}
-                                    documentType={employeeDocumentTypes[field.name]}
-                                    storedPath={formValues[field.name]}
-                                  />
-                                </div>
-                              )}
                               {validationErrors[field.name] && (
                                 <span className="mt-1.5 block text-xs text-error-500">
                                   {validationErrors[field.name]}

@@ -315,7 +315,7 @@ async def seed_attendance_samples(session: AsyncSession) -> dict[str, int]:
         attendance_record_id=rec_aarav_cl.id,
     )
 
-    # 2. Meera Nair (EMP-2026-0002): Missed checkout last week, Half-day morning, Live checked-in today, Pending On Duty, Approved Privilege leave
+    # 2. Meera Nair (EMP-2026-0002): Missed checkout last week, Half-day morning, Live checked-in today, Pending On Duty, Approved Earned Leave
     await _upsert_record(
         session, meera.id, date(2026, 12, 11), actor_id,
         location_id=office.id if office else None,
@@ -378,14 +378,14 @@ async def seed_attendance_samples(session: AsyncSession) -> dict[str, int]:
     rec_meera_priv = await _upsert_record(
         session, meera.id, date(2026, 12, 18), actor_id,
         morning_status="leave",
-        morning_label="Privilege leave",
+        morning_label="Earned Leave",
         afternoon_status="leave",
-        afternoon_label="Privilege leave",
+        afternoon_label="Earned Leave",
     )
     await _ensure_request(
         session, meera.id, "leave", date(2026, 12, 18), "full", "approved", actor_id,
-        leave_key="priv", detail_label="Privilege leave", reason="Family travel",
-        detail_summary="Privilege leave · Full day · Family travel",
+        leave_key="priv", detail_label="Earned Leave", reason="Family travel",
+        detail_summary="Earned Leave · Full day · Family travel",
         attendance_record_id=rec_meera_priv.id,
         reviewed_by=actor_id, reviewed_at=datetime.now(timezone.utc),
     )

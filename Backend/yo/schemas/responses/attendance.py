@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from yo.core.leave_types import LeaveType
+
 
 class AttendanceLocationResponse(BaseModel):
     id: UUID
@@ -131,6 +133,9 @@ class YearlyLeavePolicyResponse(BaseModel):
     casual_leave_days: float
     sick_leave_days: float
     privilege_leave_days: float
+    paternity_leave_days: float
+    maternity_leave_days: float
+    sabbatical_leave_days: float
     carry_forward_days: float
     planned_leave_notice_days: float
     listed_holiday_count: int
@@ -145,6 +150,9 @@ class MonthlyLeavePolicyResponse(BaseModel):
     max_casual_leave_days: float
     max_sick_leave_days: float
     max_privilege_leave_days: float
+    max_paternity_leave_days: float
+    max_maternity_leave_days: float
+    max_sabbatical_leave_days: float
     holidays: list[AttendanceHolidayResponse] = Field(default_factory=list)
     is_saved: bool
     updated_at: datetime | None = None
@@ -155,9 +163,14 @@ class LeaveUsageBucketResponse(BaseModel):
     casual: float = 0.0
     sick: float = 0.0
     priv: float = 0.0
+    lwp: float = 0.0
+    paternity: float = 0.0
+    maternity: float = 0.0
+    sabbatical: float = 0.0
 
 
 class EmployeeLeavePolicyResponse(BaseModel):
+    eligible_leave_types: list[LeaveType]
     yearly: YearlyLeavePolicyResponse
     monthly: MonthlyLeavePolicyResponse
     holidays: list[AttendanceHolidayResponse] = Field(default_factory=list)
@@ -238,6 +251,7 @@ class AttendanceWeekTotalsResponse(BaseModel):
     weekend_days: float
     absent_days: float
     sick_document_loss_days: float = 0
+    leave_without_pay_days: float = 0
     pending_days: float
     worked_minutes: int
     on_duty_credit_minutes: int
@@ -346,7 +360,7 @@ class AttendanceLeaveAttachmentResponse(BaseModel):
 class AttendanceLeaveDocumentResponse(BaseModel):
     id: UUID
     request_date: date
-    leave_type: Literal["duty", "casual", "sick", "priv"]
+    leave_type: LeaveType
     slot_display: str
     can_upload: bool
     request_status: Literal["pending", "approved"]
@@ -359,5 +373,6 @@ class AttendanceLeaveDocumentResponse(BaseModel):
 
 
 class AttendanceLeaveDocumentsResponse(BaseModel):
+    eligible_leave_types: list[LeaveType] | None = None
     items: list[AttendanceLeaveDocumentResponse]
     total: int

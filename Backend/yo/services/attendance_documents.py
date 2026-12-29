@@ -1,6 +1,5 @@
 from calendar import monthrange
 from datetime import date, timedelta
-from typing import Literal
 from uuid import UUID
 
 from fastapi import UploadFile
@@ -10,6 +9,7 @@ from sqlalchemy.orm import undefer
 from sqlalchemy.sql import Select
 
 from yo.core.exceptions import AppException, NotFoundException
+from yo.core.leave_types import LEAVE_LABELS, LeaveType
 from yo.core.storage import MAX_FILE_SIZE
 from yo.models.attendance import AttendanceLeaveAttachment, AttendanceRequest
 from yo.schemas.responses.attendance import (
@@ -19,10 +19,9 @@ from yo.schemas.responses.attendance import (
 )
 from yo.services.attendance import AttendanceService
 from yo.services.sick_leave import SickLeaveOutcome, sick_document_due_date, sick_leave_outcomes
+from yo.services.unpaid_leave import unpaid_leave_outcomes
 
 
-LeaveType = Literal["duty", "casual", "sick", "priv"]
-LEAVE_TYPES = ("duty", "casual", "sick", "priv")
 DOCUMENT_LEAVE_TYPES = {"duty", "sick"}
 MAX_ATTACHMENTS = 10
 FILE_SIGNATURES = {
@@ -53,7 +52,7 @@ class AttendanceDocumentsService:
                 & (AttendanceRequest.request_date <= AttendanceService.now_local().date()),
             ),
             AttendanceRequest.request_type.in_(("duty", "leave")),
-            LEAVE_TYPE.in_(LEAVE_TYPES),
+            LEAVE_TYPE.in_(tuple(LEAVE_LABELS)),
         )
 
     async def list_documents(
@@ -92,9 +91,14 @@ class AttendanceDocumentsService:
             for year in closed_years
             for outcome in await sick_leave_outcomes(attendance, employee_id, year)
         }
+        unpaid_by_request = {
+            outcome.request.id: len(outcome.slots) / 2
+            for year in {row.request_date.year for row, key in rows if key in {"casual", "lwp"}}
+            for outcome in await unpaid_leave_outcomes(attendance, employee_id, year)
+        }
         return AttendanceLeaveDocumentsResponse(
             items=[
-                self._serialize(row, key, attachments.get(row.id, []), outcomes.get(row.id))
+                self._serialize(row, key, attachments.get(row.id, []), outcomes.get(row.id), unpaid_by_request.get(row.id, 0))
                 for row, key in rows
             ],
             total=total or 0,
@@ -129,6 +133,7 @@ class AttendanceDocumentsService:
         leave_type: LeaveType,
         attachments: list[AttendanceLeaveAttachment],
         outcome: SickLeaveOutcome | None = None,
+        unpaid_days: float = 0,
     ) -> AttendanceLeaveDocumentResponse:
         due = sick_document_due_date(request.request_date) if request.sick_document_required else None
         cutoff = AttendanceService.local_date_minutes_to_utc(due + timedelta(days=1), 0) if due else None
@@ -142,7 +147,7 @@ class AttendanceDocumentsService:
             document_due_date=due,
             proof_received_by_deadline=cutoff is not None and any(file.created_at < cutoff for file in attachments),
             casual_days_charged=len(outcome.casual_slots) / 2 if outcome else 0,
-            loss_of_pay_days=len(outcome.loss_slots) / 2 if outcome else 0,
+            loss_of_pay_days=unpaid_days + (len(outcome.loss_slots) / 2 if outcome else 0),
             note=request.document_note,
             attachments=[
                 AttendanceLeaveAttachmentResponse(id=row.id, name=row.name, content_type=row.content_type)

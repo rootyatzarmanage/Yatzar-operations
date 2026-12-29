@@ -75,10 +75,16 @@ async def sick_leave_outcomes(
         return outcomes
 
     yearly = await attendance.get_yearly_leave_policy(year)
-    annual_available = max(0, int(yearly.casual_leave_days * 2) - sum(casual_used.values()))
+    months = casual_used.keys() | undocumented.keys()
+    monthly_caps = {
+        month: int((await attendance.get_monthly_leave_policy(year, month)).max_casual_leave_days * 2)
+        for month in months
+    }
+    annual_available = max(0, int(yearly.casual_leave_days * 2) - sum(
+        min(used, monthly_caps[month]) for month, used in casual_used.items()
+    ))
     for month, requests in sorted(undocumented.items()):
-        monthly = await attendance.get_monthly_leave_policy(year, month)
-        monthly_available = max(0, int(monthly.max_casual_leave_days * 2) - casual_used[month])
+        monthly_available = max(0, monthly_caps[month] - casual_used[month])
         for request in requests:
             slots = ("morning", "afternoon") if request.slot == "full" else (request.slot,)
             paid = min(annual_available, monthly_available, len(slots))

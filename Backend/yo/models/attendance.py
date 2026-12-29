@@ -156,6 +156,9 @@ class OfficeShiftPolicy(Base, TimestampMixin, SoftDeleteMixin):
 class YearlyLeavePolicy(Base, TimestampMixin, SoftDeleteMixin):
     __tablename__ = "yearly_leave_policies"
     __table_args__ = (
+        CheckConstraint("paternity_leave_days BETWEEN 0 AND 366", name="ck_yearly_leave_policies_paternity_leave_days"),
+        CheckConstraint("maternity_leave_days BETWEEN 0 AND 366", name="ck_yearly_leave_policies_maternity_leave_days"),
+        CheckConstraint("sabbatical_leave_days BETWEEN 0 AND 366", name="ck_yearly_leave_policies_sabbatical_leave_days"),
         CheckConstraint("year BETWEEN 2000 AND 2100", name="ck_yearly_leave_year"),
         CheckConstraint(
             "paid_holidays >= 0 AND paid_holidays <= 366 "
@@ -182,6 +185,9 @@ class YearlyLeavePolicy(Base, TimestampMixin, SoftDeleteMixin):
     casual_leave_days: Mapped[float] = mapped_column(Float, nullable=False, default=12.0, server_default="12")
     sick_leave_days: Mapped[float] = mapped_column(Float, nullable=False, default=8.0, server_default="8")
     privilege_leave_days: Mapped[float] = mapped_column(Float, nullable=False, default=15.0, server_default="15")
+    paternity_leave_days: Mapped[float] = mapped_column(Float, nullable=False, default=0.0, server_default="0")
+    maternity_leave_days: Mapped[float] = mapped_column(Float, nullable=False, default=0.0, server_default="0")
+    sabbatical_leave_days: Mapped[float] = mapped_column(Float, nullable=False, default=0.0, server_default="0")
     carry_forward_days: Mapped[float] = mapped_column(Float, nullable=False, default=5.0, server_default="5")
     planned_leave_notice_days: Mapped[float] = mapped_column(Float, nullable=False, default=3.0, server_default="3")
 
@@ -189,6 +195,9 @@ class YearlyLeavePolicy(Base, TimestampMixin, SoftDeleteMixin):
 class MonthlyLeavePolicy(Base, TimestampMixin, SoftDeleteMixin):
     __tablename__ = "monthly_leave_policies"
     __table_args__ = (
+        CheckConstraint("max_paternity_leave_days BETWEEN 0 AND 31", name="ck_monthly_leave_policies_max_paternity_leave_days"),
+        CheckConstraint("max_maternity_leave_days BETWEEN 0 AND 31", name="ck_monthly_leave_policies_max_maternity_leave_days"),
+        CheckConstraint("max_sabbatical_leave_days BETWEEN 0 AND 31", name="ck_monthly_leave_policies_max_sabbatical_leave_days"),
         CheckConstraint("year BETWEEN 2000 AND 2100", name="ck_monthly_leave_year"),
         CheckConstraint("month BETWEEN 1 AND 12", name="ck_monthly_leave_month"),
         CheckConstraint(
@@ -214,6 +223,9 @@ class MonthlyLeavePolicy(Base, TimestampMixin, SoftDeleteMixin):
     max_casual_leave_days: Mapped[float] = mapped_column(Float, nullable=False, default=2.0, server_default="2")
     max_sick_leave_days: Mapped[float] = mapped_column(Float, nullable=False, default=2.0, server_default="2")
     max_privilege_leave_days: Mapped[float] = mapped_column(Float, nullable=False, default=3.0, server_default="3")
+    max_paternity_leave_days: Mapped[float] = mapped_column(Float, nullable=False, default=31.0, server_default="31")
+    max_maternity_leave_days: Mapped[float] = mapped_column(Float, nullable=False, default=31.0, server_default="31")
+    max_sabbatical_leave_days: Mapped[float] = mapped_column(Float, nullable=False, default=31.0, server_default="31")
 
 
 class AttendanceHoliday(Base, TimestampMixin, SoftDeleteMixin):
@@ -312,7 +324,7 @@ class AttendanceRequest(Base, TimestampMixin, SoftDeleteMixin):
             name="ck_attendance_requests_status",
         ),
         CheckConstraint(
-            "leave_key IS NULL OR leave_key IN ('duty', 'casual', 'sick', 'priv')",
+            "leave_key IS NULL OR leave_key IN ('duty', 'casual', 'sick', 'priv', 'lwp', 'paternity', 'maternity', 'sabbatical')",
             name="ck_attendance_requests_leave_key",
         ),
     )

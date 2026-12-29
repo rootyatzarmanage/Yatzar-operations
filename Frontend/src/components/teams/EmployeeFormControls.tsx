@@ -542,6 +542,8 @@ export function FieldControl({
   workspaceOptions = [],
   readOnlyFields = ["employee_code"],
   verified = false,
+  maskValue = false,
+  currentFilePreviewUrl,
 }: {
   field: Field;
   value?: string;
@@ -561,6 +563,8 @@ export function FieldControl({
   workspaceOptions?: WorkspaceOption[];
   readOnlyFields?: string[];
   verified?: boolean;
+  maskValue?: boolean;
+  currentFilePreviewUrl?: string;
 }) {
   const [isDragging, setIsDragging] = useState(false);
   const [isWorkspaceMenuOpen, setIsWorkspaceMenuOpen] = useState(false);
@@ -825,7 +829,13 @@ export function FieldControl({
         )}
         {!selectedFile && value && (
           <p className="mt-4 max-w-full truncate text-xs text-gray-500 dark:text-gray-400">
-            Current file: {value.split("/").pop()}
+            Current file:{" "}
+            {currentFilePreviewUrl ? (
+              <a href={currentFilePreviewUrl} target="_blank" rel="noopener noreferrer"
+                className="font-medium text-brand-600 underline dark:text-brand-400">
+                {value.split("/").pop()}
+              </a>
+            ) : value.split("/").pop()}
           </p>
         )}
         {selectedFile?.type.startsWith("image/") && photoPreviewError && (
@@ -979,7 +989,8 @@ export function FieldControl({
   ) : (
     <div className="relative">
       <input
-        type={field.type || "text"}
+        type={maskValue && !showPassword ? "password" : field.type || "text"}
+        autoComplete={maskValue ? "off" : undefined}
         readOnly={isReadOnly}
         value={value}
         minLength={field.minLength}
@@ -992,10 +1003,18 @@ export function FieldControl({
           if (!isReadOnly) onValueChange(normalizeInput(event.target.value));
         }}
         placeholder={field.placeholder ?? (field.name === "employee_code" ? "Generated employee ID" : `Enter ${field.label.toLowerCase()}`)}
-        className={`${teamInputClass} ${fieldClass} ${verified ? "pe-10" : ""} ${isReadOnly ? "cursor-not-allowed bg-gray-50 text-gray-500 dark:bg-white/5 dark:text-gray-400" : ""}`}
+        className={`${teamInputClass} ${fieldClass} ${verified && maskValue ? "pe-20" : verified || maskValue ? "pe-10" : ""} ${isReadOnly ? "cursor-not-allowed bg-gray-50 text-gray-500 dark:bg-white/5 dark:text-gray-400" : ""}`}
       />
+      {maskValue && (
+        <button type="button" onClick={() => setShowPassword((visible) => !visible)}
+          aria-label={`${showPassword ? "Hide" : "Show"} ${field.label.toLowerCase()}`}
+          aria-pressed={showPassword}
+          className="absolute inset-y-0 end-0 flex items-center px-3 text-gray-500 hover:text-brand-600">
+          {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+        </button>
+      )}
       {verified && (
-        <span role="status" className="pointer-events-none absolute inset-y-0 end-0 flex items-center pe-3 text-green-600 dark:text-green-400">
+        <span role="status" className={`pointer-events-none absolute inset-y-0 ${maskValue ? "end-10" : "end-0"} flex items-center pe-3 text-green-600 dark:text-green-400`}>
           <Check size={18} aria-hidden="true" />
           <span className="sr-only">Account numbers match</span>
         </span>

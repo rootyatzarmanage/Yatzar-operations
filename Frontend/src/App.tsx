@@ -16,6 +16,7 @@ import Workspace from "./pages/Workspace";
 import WorkspaceTeam from "./pages/WorkspaceTeam";
 import Login from "./pages/Login";
 import Profile from "./pages/Profile";
+import EmployeeDocumentPreview from "./pages/EmployeeDocumentPreview";
 import Task from "./pages/Task";
 import Meetings from "./pages/Meetings";
 import Calls from "./pages/Calls";
@@ -254,6 +255,7 @@ const router = createBrowserRouter(createRoutesFromElements(
       <Route path="/event-webinar" element={<LegacyWorkspaceRedirect section="event-webinar" />} />
       <Route path="/tags" element={<LegacyWorkspaceRedirect section="tags" />} />
       <Route path="/profile" element={<Profile />} />
+      <Route path="/profile/documents/:employeeId/:documentType" element={<EmployeeDocumentPreview />} />
 
       {/* Workspace menu */}
       <Route path="/workspace/:workspaceId" element={<WorkspaceScopeRoute />}>

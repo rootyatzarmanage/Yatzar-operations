@@ -59,6 +59,7 @@ export type PayrollAttendance = {
   leave_days: number;
   loss_of_pay_days: number;
   sick_document_loss_days?: number;
+  leave_without_pay_days?: number;
   present_days: number;
   duty_days: number;
   holiday_days: number;
@@ -75,7 +76,9 @@ export type PayrollRunDetails = {
   paid_leave_days?: number;
   unpaid_leave_days?: number;
   sick_document_loss_days?: number;
+  leave_without_pay_days?: number;
   unpaid_absence_days?: number;
+  attendance_absence_days?: number;
   note?: string;
   attendance_verified?: boolean;
   pay_verified?: boolean;

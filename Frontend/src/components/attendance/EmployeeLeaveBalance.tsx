@@ -5,6 +5,8 @@ import {
   type EmployeeLeavePolicy,
 } from "@/api/attendance";
 
+import { leaveLabels, paidLeaveAllowances } from "@/components/attendance/leaveTypes";
+
 type PolicyTab = "yearly" | "monthly";
 
 const MONTHS = [
@@ -22,44 +24,6 @@ const MONTHS = [
   "Dec",
 ];
 
-const YEARLY_BALANCE_CARDS = [
-  {
-    key: "duty",
-    title: "On Duty",
-    annualKey: "on_duty_days",
-    monthlyKey: "max_on_duty_days",
-    verb: "Used",
-  },
-  {
-    key: "casual",
-    title: "Casual leave",
-    annualKey: "casual_leave_days",
-    monthlyKey: "max_casual_leave_days",
-    verb: "Taken",
-  },
-  {
-    key: "sick",
-    title: "Sick leave",
-    annualKey: "sick_leave_days",
-    monthlyKey: "max_sick_leave_days",
-    verb: "Taken",
-  },
-  {
-    key: "priv",
-    title: "Privilege leave",
-    annualKey: "privilege_leave_days",
-    monthlyKey: "max_privilege_leave_days",
-    verb: "Taken",
-  },
-] as const;
-
-const MONTHLY_CARDS = [
-  { key: "duty", title: "Max On Duty days", monthlyKey: "max_on_duty_days" },
-  { key: "casual", title: "Max casual leave", monthlyKey: "max_casual_leave_days" },
-  { key: "sick", title: "Max sick leave", monthlyKey: "max_sick_leave_days" },
-  { key: "priv", title: "Max privilege leave", monthlyKey: "max_privilege_leave_days" },
-] as const;
-
 function formatDays(value: number) {
   return Number.isInteger(value) ? `${value}` : value.toFixed(1);
 }
@@ -67,13 +31,6 @@ function formatDays(value: number) {
 function progressPercent(used: number, total: number) {
   if (total <= 0) return 0;
   return Math.max(0, Math.min(100, (used / total) * 100));
-}
-
-function formatHolidayDate(value: string) {
-  const [year, month, day] = value.split("-").map(Number);
-  const date = new Date(year, month - 1, day);
-  const weekday = date.toLocaleDateString(undefined, { weekday: "short" });
-  return `${weekday} ${day} ${MONTHS[month - 1]} ${year}`;
 }
 
 export default function EmployeeLeaveBalance() {
@@ -131,11 +88,19 @@ export default function EmployeeLeaveBalance() {
   const monthlyPolicy = policy?.monthly;
 
   const periodTitle = tab === "yearly" ? String(year) : `${MONTHS[month - 1]} ${year}`;
-  const today = new Date();
-  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-  const passedHolidayCount = Math.min(
-    policy?.holidays.filter((holiday) => holiday.holiday_date < todayKey).length ?? 0,
-    yearlyPolicy?.paid_holidays ?? 0,
+  const balanceCards = paidLeaveAllowances.filter((card) => policy?.eligible_leave_types.includes(card.key));
+  const unpaidUsed = (tab === "yearly" ? policy?.yearly_used.lwp : policy?.monthly_used.lwp) ?? 0;
+  const unpaidPending = (tab === "yearly" ? policy?.yearly_pending.lwp : policy?.monthly_pending.lwp) ?? 0;
+  const unpaidCard = (
+    <article className="rounded-xl border border-gray-200 p-5 dark:border-gray-800">
+      <h4 className="text-xs font-medium text-gray-700 dark:text-gray-300">{leaveLabels.lwp}</h4>
+      <p className="mt-2 text-sm font-semibold text-gray-900 dark:text-white">
+        {formatDays(unpaidUsed)} unpaid day(s)
+      </p>
+      <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+        Approved days reduce payroll{unpaidPending > 0 ? ` · ${formatDays(unpaidPending)} pending` : ""}.
+      </p>
+    </article>
   );
 
   return (
@@ -149,7 +114,7 @@ export default function EmployeeLeaveBalance() {
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
             {tab === "yearly"
               ? `Yearly allowances and monthly limits for ${MONTHS[month - 1]} ${year}. Pending requests are shown separately until approved.`
-              : "Monthly limits and paid holiday dates configured by your Super Admin."}
+              : "Monthly limits and leave used in this period."}
           </p>
         </div>
 
@@ -229,44 +194,8 @@ export default function EmployeeLeaveBalance() {
           </p>
         ) : tab === "yearly" && yearlyPolicy ? (
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            <article className="rounded-2xl border border-gray-200 p-5 dark:border-gray-800">
-              <h4 className="text-xs font-medium text-gray-700 dark:text-gray-300">
-                Paid holidays
-              </h4>
-              <p className="mt-2 text-sm font-semibold text-gray-900 dark:text-white">
-                {formatDays(Math.max(0, yearlyPolicy.paid_holidays - passedHolidayCount))}
-                <span className="ml-1.5 text-xs font-normal text-gray-500 dark:text-gray-400">
-                  left
-                </span>
-              </p>
-              <div
-                className="mt-4 h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
-                role="progressbar"
-                aria-label="Paid holidays passed"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={progressPercent(
-                  passedHolidayCount,
-                  yearlyPolicy.paid_holidays,
-                )}
-                aria-valuetext={`${formatDays(passedHolidayCount)} of ${formatDays(yearlyPolicy.paid_holidays)} passed`}
-              >
-                <div
-                  className="h-full rounded-full bg-brand-500 transition-all"
-                  style={{
-                    width: `${progressPercent(
-                      passedHolidayCount,
-                      yearlyPolicy.paid_holidays,
-                    )}%`,
-                  }}
-                />
-              </div>
-              <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-                Passed {formatDays(passedHolidayCount)} of{" "}
-                {formatDays(yearlyPolicy.paid_holidays)} days this year
-              </p>
-            </article>
-            {YEARLY_BALANCE_CARDS.map((card) => {
+            {unpaidCard}
+            {balanceCards.map((card) => {
               const total = yearlyPolicy[card.annualKey];
               const used = policy?.yearly_used[card.key] ?? 0;
               const pending = policy?.yearly_pending[card.key] ?? 0;
@@ -278,7 +207,7 @@ export default function EmployeeLeaveBalance() {
                   className="rounded-2xl border border-gray-200 p-5 dark:border-gray-800"
                 >
                   <h4 className="text-xs font-medium text-gray-700 dark:text-gray-300">
-                    {card.title}
+                    {leaveLabels[card.key]}
                   </h4>
                   <p className="mt-2 text-sm font-semibold text-gray-900 dark:text-white">
                     {formatDays(remaining)}
@@ -289,7 +218,7 @@ export default function EmployeeLeaveBalance() {
                   <div
                     className="mt-4 h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
                     role="progressbar"
-                    aria-label={`${card.title} used`}
+                    aria-label={`${leaveLabels[card.key]} used`}
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-valuenow={percentage}
@@ -301,7 +230,7 @@ export default function EmployeeLeaveBalance() {
                     />
                   </div>
                   <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-                    {card.verb} {formatDays(used)} of {formatDays(total)} days this year
+                    Used {formatDays(used)} of {formatDays(total)} days this year
                     {pending > 0 ? ` · ${formatDays(pending)} pending` : ""}
                   </p>
                 </article>
@@ -311,7 +240,8 @@ export default function EmployeeLeaveBalance() {
         ) : tab === "monthly" && monthlyPolicy ? (
           <div className="space-y-6">
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {MONTHLY_CARDS.map((card) => {
+              {unpaidCard}
+              {balanceCards.map((card) => {
                 const limit = monthlyPolicy[card.monthlyKey];
                 const used = policy?.monthly_used[card.key] ?? 0;
                 const pending = policy?.monthly_pending[card.key] ?? 0;
@@ -322,7 +252,7 @@ export default function EmployeeLeaveBalance() {
                     className="rounded-xl border border-gray-200 p-3.5 dark:border-gray-800"
                   >
                     <h4 className="text-xs font-medium text-gray-700 dark:text-gray-300">
-                      {card.title}
+                      {leaveLabels[card.key]}
                     </h4>
                     <p className="mt-2 text-sm font-semibold text-gray-900 dark:text-white">
                       {formatDays(limit)}
@@ -333,7 +263,7 @@ export default function EmployeeLeaveBalance() {
                     <div
                       className="mt-3 h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
                       role="progressbar"
-                      aria-label={`${card.title} used this month`}
+                      aria-label={`${leaveLabels[card.key]} used this month`}
                       aria-valuemin={0}
                       aria-valuemax={100}
                       aria-valuenow={percentage}
@@ -353,39 +283,6 @@ export default function EmployeeLeaveBalance() {
               })}
             </div>
 
-            <section className="rounded-xl border border-gray-200 p-5 dark:border-gray-800">
-              <div className="mb-3 flex items-center gap-2">
-                <h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">
-                  Paid holidays in {periodTitle}
-                </h4>
-                <span className="rounded-full bg-success-50 px-2.5 py-0.5 text-xs font-semibold text-success-700 dark:bg-success-500/15 dark:text-success-300">
-                  {monthlyPolicy.holidays.length}
-                </span>
-              </div>
-              {monthlyPolicy.holidays.length ? (
-                <div className="divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
-                  {monthlyPolicy.holidays.map((holiday) => (
-                    <div
-                      key={holiday.id}
-                      className="flex items-center justify-between gap-3 px-4 py-3"
-                    >
-                      <div>
-                        <div className="text-sm font-semibold text-gray-800 dark:text-white/90">
-                          {holiday.name}
-                        </div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400">
-                          {formatHolidayDate(holiday.holiday_date)}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="rounded-xl border border-dashed border-gray-300 p-5 text-center text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">
-                  No paid holidays in this month yet.
-                </div>
-              )}
-            </section>
           </div>
         ) : null}
       </div>
