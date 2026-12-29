@@ -17,6 +17,7 @@ type PayslipPreviewSheetProps = {
   summary: ComputedPaySummary;
   run?: PayrollRun | null;
   statusOverride?: string;
+  showStatus?: boolean;
   adminNote?: string;
 };
 
@@ -65,6 +66,7 @@ export function PayslipPreviewSheet({
   summary,
   run,
   statusOverride,
+  showStatus = true,
   adminNote,
 }: PayslipPreviewSheetProps) {
   const status = statusOverride ?? run?.status ?? "draft";
@@ -219,10 +221,12 @@ export function PayslipPreviewSheet({
           </footer>
         </article>
       </div>
-      <div className="no-print mt-3 text-xs text-gray-500 dark:text-gray-400">
-        {RUN_STATUS_META[status]?.label ?? status} · v{run?.version ?? 1}
-        {run?.is_paid ? " · Payment Recorded" : ""}
-      </div>
+      {showStatus && (
+        <div className="no-print mt-3 text-xs text-gray-500 dark:text-gray-400">
+          {RUN_STATUS_META[status]?.label ?? status} · v{run?.version ?? 1}
+          {run?.is_paid ? " · Payment Recorded" : ""}
+        </div>
+      )}
       {adminNote && (
         <div className="no-print mt-3 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200">
           Admin note: {adminNote}

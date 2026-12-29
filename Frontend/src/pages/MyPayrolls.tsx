@@ -118,8 +118,7 @@ export default function MyPayrolls() {
               </h1>
               <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
                 {selected.employee.employee_name} ·{" "}
-                {selected.employee.employee_code} · v
-                {selected.run?.version ?? 1}
+                {selected.employee.employee_code}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -154,7 +153,7 @@ export default function MyPayrolls() {
                     selected.run,
                   ),
                 )}
-                run={selected.run}
+                showStatus={false}
               />
             </div>
           </div>
