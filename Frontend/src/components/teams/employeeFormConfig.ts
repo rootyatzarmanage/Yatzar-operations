@@ -89,7 +89,7 @@ export const statutoryFields: Field[] = [
   },
   { name: "esi_number", label: "ESI number", maxLength: 30 },
   { name: "bank_name", label: "Bank name", required: true, maxLength: 150 },
-  { name: "bank_branch", label: "Bank branch", maxLength: 150 },
+  { name: "bank_branch", label: "Bank branch", required: true, maxLength: 150 },
   {
     name: "account_number",
     label: "Account number",

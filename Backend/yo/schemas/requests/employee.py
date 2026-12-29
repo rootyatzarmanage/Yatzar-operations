@@ -108,7 +108,7 @@ class EmployeeCreateRequest(EmployeeRequestBase):
     uan_number: str | None = Field(default=None, max_length=12)
 
     bank_name: str | None = Field(default=None, max_length=150)
-    bank_branch: str | None = Field(default=None, max_length=150)
+    bank_branch: str = Field(min_length=1, max_length=150)
     esi_number: str | None = Field(default=None, max_length=30)
     account_number: str | None = Field(default=None, max_length=50)
     confirm_account_number: str | None = Field(default=None, max_length=50)
@@ -131,6 +131,11 @@ class EmployeeCreateRequest(EmployeeRequestBase):
     is_active: bool = True
 
     status: Literal[1] = 1
+
+    @field_validator("bank_branch", mode="before")
+    @classmethod
+    def strip_bank_branch(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
 
 class EmployeeDraftRequest(EmployeeRequestBase):

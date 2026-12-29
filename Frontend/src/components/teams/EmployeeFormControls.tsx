@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Check, Eye, EyeOff, Image as ImageIcon, Plus, Trash2, X } from "lucide-react";
 
 import { useClickOutside } from "@/hooks/useClickOutside";
+import { EmployeeDocumentInlinePreview } from "@/components/teams/EmployeeDocumentInlinePreview";
 import { EmployeeDateInput } from "@/components/teams/EmployeeDateInput";
 import { ChevronDownIcon, UploadIcon } from "@/icons";
 import {
@@ -544,6 +545,7 @@ export function FieldControl({
   verified = false,
   maskValue = false,
   currentFilePreviewUrl,
+  savedDocumentPath,
 }: {
   field: Field;
   value?: string;
@@ -565,6 +567,7 @@ export function FieldControl({
   verified?: boolean;
   maskValue?: boolean;
   currentFilePreviewUrl?: string;
+  savedDocumentPath?: string;
 }) {
   const [isDragging, setIsDragging] = useState(false);
   const [isWorkspaceMenuOpen, setIsWorkspaceMenuOpen] = useState(false);
@@ -608,6 +611,9 @@ export function FieldControl({
     : field.name === "photo" && value
         ? getEmployeeFileUrl(value)
         : "";
+  const inlineDocument = savedDocumentPath !== undefined
+    ? selectedFile ?? (value ? savedDocumentPath : undefined)
+    : undefined;
   const readProfilePhoto = (file: File | undefined) => {
     if (!file) return;
     setPhotoPreviewError(false);
@@ -787,7 +793,9 @@ export function FieldControl({
           readProfilePhoto(event.dataTransfer.files?.[0]);
         }}
       >
-        {selectedFile?.type.startsWith("image/") && photoPreviewUrl && !photoPreviewError ? (
+        {inlineDocument ? (
+          <EmployeeDocumentInlinePreview source={inlineDocument} label={field.label} />
+        ) : selectedFile?.type.startsWith("image/") && photoPreviewUrl && !photoPreviewError ? (
           <ImageUploadPreview
             src={photoPreviewUrl}
             fileName={selectedFile.name}
@@ -807,10 +815,10 @@ export function FieldControl({
             </p>
           </>
         )}
-        {selectedFile && !selectedFile.type.startsWith("image/") && (
+        {selectedFile && (inlineDocument || !selectedFile.type.startsWith("image/")) && (
           <p className="mt-4 max-w-full truncate text-xs text-gray-500 dark:text-gray-400">
             Selected:{" "}
-            {selectedFilePreviewUrl &&
+            {!inlineDocument && selectedFilePreviewUrl &&
             (selectedFile.type === "application/pdf" ||
               selectedFile.name.toLowerCase().endsWith(".pdf")) ? (
               <a
@@ -849,7 +857,7 @@ export function FieldControl({
             aria-invalid={hasError}
             className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-600"
           >
-            {selectedFile ? "Change file" : "Browse file"}
+            {selectedFile || value ? "Change file" : "Browse file"}
           </button>
           <input
             ref={fileInputRef}
