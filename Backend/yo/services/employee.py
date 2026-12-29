@@ -146,7 +146,7 @@ class EmployeeService:
 
     @staticmethod
     def validate_completed_record(employee: Employee, values: dict) -> None:
-        required = ("aadhar_number", "pan_number", "bank_name", "account_number", "ifsc_code")
+        required = ("aadhar_number", "pan_number", "bank_name", "bank_branch", "account_number", "ifsc_code")
         missing = [name for name in required if not (values.get(name, getattr(employee, name)) or "").strip()]
         missing.extend(
             EMPLOYEE_DOCUMENT_FIELDS[document_type]

@@ -99,6 +99,13 @@ class EmployeeProfileUpdateRequest(BaseModel):
     def strip_profile_values(cls, value: str | None) -> str | None:
         return value.strip() if isinstance(value, str) else value
 
+    @field_validator("bank_branch")
+    @classmethod
+    def validate_bank_branch(cls, value: str | None) -> str:
+        if not value:
+            raise ValueError("Bank branch is required.")
+        return value
+
     @model_validator(mode="after")
     def validate_required_values(self):
         required_fields = {

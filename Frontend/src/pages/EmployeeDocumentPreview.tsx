@@ -1,19 +1,7 @@
-import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { requestBlob } from "@/api/client";
+import { employeeDocumentFilePath, useEmployeeDocumentPreview } from "@/hooks/useEmployeeDocumentPreview";
 import { employeeDocumentTypes, employeeDocumentsFields } from "@/components/teams/employeeFormConfig";
 import PageMeta from "@/components/common/PageMeta";
-
-async function previewContentType(file: Blob) {
-  const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
-  const text = String.fromCharCode(...header);
-  if (text.startsWith("%PDF-")) return "application/pdf";
-  if (header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff) return "image/jpeg";
-  if (text.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
-  if (text.startsWith("GIF87a") || text.startsWith("GIF89a")) return "image/gif";
-  if (text.startsWith("RIFF") && text.slice(8) === "WEBP") return "image/webp";
-  return undefined;
-}
 
 export default function EmployeeDocumentPreview() {
   const { employeeId, documentType } = useParams();
@@ -21,32 +9,9 @@ export default function EmployeeDocumentPreview() {
   const extension = (search.get("ext") ?? "").toLowerCase().match(/^[a-z0-9]{1,14}$/)?.[0] ?? "";
   const field = employeeDocumentsFields.find((item) => employeeDocumentTypes[item.name] === documentType);
   const title = field?.label ?? "Employee document";
-  const requestKey = `${employeeId}/${documentType}/${extension}`;
-  const [document, setDocument] = useState<{ key: string; url?: string; mimeType?: string; error?: string }>();
-
-  useEffect(() => {
-    if (!employeeId || !documentType || !field) return;
-    const controller = new AbortController();
-    let url: string | undefined;
-    requestBlob(`/employees/${encodeURIComponent(employeeId)}/files/${encodeURIComponent(documentType)}`, controller.signal)
-      .then(async (blob) => {
-        const mimeType = await previewContentType(blob);
-        if (controller.signal.aborted) return;
-        url = URL.createObjectURL(mimeType ? blob.slice(0, blob.size, mimeType) : blob);
-        setDocument({ key: requestKey, url, mimeType });
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setDocument({ key: requestKey, error: error instanceof Error ? error.message : "Unable to open document." });
-        }
-      });
-    return () => {
-      controller.abort();
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [employeeId, documentType, field, requestKey]);
-
-  const current = document?.key === requestKey ? document : undefined;
+  const current = useEmployeeDocumentPreview(
+    employeeId && documentType && field ? employeeDocumentFilePath(employeeId, documentType) : undefined,
+  );
   const downloadName = `${documentType ?? "document"}${extension ? `.${extension}` : ""}`;
 
   return (

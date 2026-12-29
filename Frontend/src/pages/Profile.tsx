@@ -23,6 +23,7 @@ import {
 } from "@/api/profile";
 import { listCountries, listDistricts, listStates } from "@/api/locations";
 import { createOrGetOption, listOptions } from "@/api/options";
+import { employeeDocumentFilePath } from "@/hooks/useEmployeeDocumentPreview";
 import { FieldControl } from "@/components/teams/EmployeeFormControls";
 import {
   employeeFieldGroups,
@@ -1328,6 +1329,11 @@ export default function Profile() {
                                   formValues.account_number.trim() === formValues.confirm_account_number?.trim()
                                 )}
                                 maskValue={field.name === "account_number" || field.name === "confirm_account_number"}
+                                savedDocumentPath={
+                                  employeeRecord && employeeDocumentTypes[field.name]
+                                    ? employeeDocumentFilePath(employeeRecord.id, employeeDocumentTypes[field.name])
+                                    : undefined
+                                }
                                 currentFilePreviewUrl={
                                   employeeRecord && employeeDocumentTypes[field.name] && formValues[field.name]
                                     ? `/profile/documents/${employeeRecord.id}/${employeeDocumentTypes[field.name]}?ext=${encodeURIComponent(formValues[field.name].split(".").pop() ?? "")}`
