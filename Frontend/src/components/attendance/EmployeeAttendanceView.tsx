@@ -106,16 +106,6 @@ function GeneralShiftCard({
               ? `Break/gap: ${policy.break_allowance_display}`
               : "Matches slot total",
         },
-        {
-          label: "Late check-in grace",
-          value: `${policy.late_grace_minutes} minutes`,
-          meta: `Late after ${policy.late_after_display}`,
-        },
-        {
-          label: "Auto-absent cut-off",
-          value: policy.auto_absent_display,
-          meta: policy.cutoff_after_end_display,
-        },
       ]
     : [];
 

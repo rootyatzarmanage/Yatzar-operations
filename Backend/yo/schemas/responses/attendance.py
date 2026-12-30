@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from yo.core.attendance_windows import PunchWindows
 from yo.core.leave_types import LeaveType
 
 
@@ -64,6 +65,7 @@ class OfficeShiftPolicyResponse(BaseModel):
     auto_absent_time: str
     auto_absent_display: str
     cutoff_after_end_minutes: int
+    punch_windows: PunchWindows | None = None
     cutoff_after_end_display: str
     updated_at: datetime
 
@@ -110,6 +112,10 @@ class AttendanceVerifyResponse(BaseModel):
     ip_matched: bool | None = None
     is_valid: bool
     message: str
+    morning_checkin_window: str | None = None
+    afternoon_checkin_window: str | None = None
+    late_reason_required: bool = False
+    checkin_blocked_reason: str | None = None
 
 
 class ClientIpResponse(BaseModel):
@@ -172,6 +178,7 @@ class LeaveUsageBucketResponse(BaseModel):
 class EmployeeLeavePolicyResponse(BaseModel):
     eligible_leave_types: list[LeaveType]
     medical_available_days: float = 0
+    earned_leave_credit_days: float = 0
     yearly: YearlyLeavePolicyResponse
     monthly: MonthlyLeavePolicyResponse
     holidays: list[AttendanceHolidayResponse] = Field(default_factory=list)
@@ -210,6 +217,7 @@ class AttendanceDaySummaryResponse(BaseModel):
     in_display: str | None = None
     in_status_text: str | None = None
     is_late: bool = False
+    checkin_rejected: bool = False
     out_minutes: int | None = None
     out_display: str | None = None
     out_status_text: str | None = None
@@ -237,6 +245,10 @@ class AttendanceLiveCheckinResponse(BaseModel):
     place_name: str
     is_flagged: bool
     note: str | None = None
+    checkout_opens_display: str | None = None
+    checkout_opens_at: datetime | None = None
+    checkout_closes_at: datetime | None = None
+    auto_checkout_at: datetime | None = None
 
 
 class AttendanceAlertResponse(BaseModel):
@@ -276,6 +288,7 @@ class AttendanceShiftScaleResponse(BaseModel):
     full_day_minutes: int
     late_grace_minutes: int
     auto_absent_minutes: int
+    punch_windows: PunchWindows | None = None
 
 
 class AttendanceWeeklySummaryResponse(BaseModel):
@@ -286,6 +299,8 @@ class AttendanceWeeklySummaryResponse(BaseModel):
     date_of_joining: date | None = None
     today: date
     now_minutes: int
+    checkin_closes_at: datetime | None = None
+    next_checkin_status_at: datetime | None = None
     week_start: date
     week_end: date
     shift: AttendanceShiftScaleResponse
@@ -304,6 +319,8 @@ class AttendanceMonthlySummaryResponse(BaseModel):
     date_of_joining: date | None = None
     today: date
     now_minutes: int
+    checkin_closes_at: datetime | None = None
+    next_checkin_status_at: datetime | None = None
     month: str
     month_start: date
     month_end: date

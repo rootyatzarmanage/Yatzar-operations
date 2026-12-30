@@ -16,6 +16,7 @@ from sqlalchemy import extract, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
+from yo.core.attendance_windows import PunchSlot, PunchWindows
 from yo.core.config import settings
 from yo.core.exceptions import AppException, ConflictException, NotFoundException
 from yo.core.leave_types import (
@@ -33,6 +34,7 @@ from yo.models.attendance import (
 )
 from yo.models.employee import Employee
 from yo.schemas.requests.attendance import (
+    AdminAttendanceRequest,
     AttendanceHolidayRequest,
     AttendanceLocationRequest,
     AttendanceVerifyRequest,
@@ -72,13 +74,13 @@ from yo.services.sick_leave import medical_available_days, sick_leave_outcomes
 from yo.services.unpaid_leave import unpaid_leave_outcomes
 
 DEFAULT_START_MINUTES = 540
-DEFAULT_END_MINUTES = 1080
+DEFAULT_END_MINUTES = 1020
 DEFAULT_MORNING_START_MINUTES = 540
-DEFAULT_MORNING_END_MINUTES = 810
-DEFAULT_AFTERNOON_START_MINUTES = 810
-DEFAULT_AFTERNOON_END_MINUTES = 1080
-DEFAULT_HALF_DAY_MINUTES = 270
-DEFAULT_FULL_DAY_MINUTES = 540
+DEFAULT_MORNING_END_MINUTES = 780
+DEFAULT_AFTERNOON_START_MINUTES = 780
+DEFAULT_AFTERNOON_END_MINUTES = 1020
+DEFAULT_HALF_DAY_MINUTES = 240
+DEFAULT_FULL_DAY_MINUTES = 480
 DEFAULT_LATE_GRACE_MINUTES = 15
 DEFAULT_AUTO_ABSENT_MINUTES = 1110
 
@@ -174,6 +176,7 @@ def build_shift_response(
         auto_absent_display=format_clock(policy.auto_absent_minutes),
         cutoff_after_end_minutes=cutoff_delta_m,
         cutoff_after_end_display=cutoff_display,
+        punch_windows=policy.punch_windows,
         updated_at=policy.updated_at,
     )
 
@@ -334,6 +337,7 @@ class AttendanceService:
             full_day_minutes=DEFAULT_FULL_DAY_MINUTES,
             late_grace_minutes=DEFAULT_LATE_GRACE_MINUTES,
             auto_absent_minutes=DEFAULT_AUTO_ABSENT_MINUTES,
+            punch_windows=PunchWindows().model_dump(),
             created_by=actor_id,
             updated_by=actor_id,
         )
@@ -579,8 +583,19 @@ class AttendanceService:
         policy.afternoon_end_minutes = ae_m
         policy.half_day_minutes = half_day_m
         policy.full_day_minutes = full_day_m
-        policy.late_grace_minutes = payload.late_grace_minutes
-        policy.auto_absent_minutes = parse_hhmm(payload.auto_absent_time)
+        if payload.late_grace_minutes is not None:
+            policy.late_grace_minutes = payload.late_grace_minutes
+        if payload.auto_absent_time is not None:
+            policy.auto_absent_minutes = parse_hhmm(payload.auto_absent_time)
+        if "punch_windows" in payload.model_fields_set:
+            policy.punch_windows = payload.punch_windows.model_dump() if payload.punch_windows else None
+        elif policy.punch_windows:
+            try:
+                PunchWindows.model_validate(policy.punch_windows).validate_schedule(
+                    policy.start_minutes, policy.end_minutes, me_m, as_m, half_day_m, full_day_m,
+                )
+            except ValueError as exc:
+                raise AppException(str(exc), 400) from exc
         policy.updated_by = actor_id
         await self.session.flush()
 
@@ -975,6 +990,7 @@ class AttendanceService:
             full_day_minutes=full_m,
             late_grace_minutes=grace_m,
             auto_absent_minutes=cutoff_m,
+            punch_windows=policy.punch_windows if policy else None,
         )
 
     async def set_employee_default_location(
@@ -1399,8 +1415,83 @@ class AttendanceService:
             await self.session.flush()
         return record
 
+    @staticmethod
+    def validate_checkin_before_shift_end(shift: AttendanceShiftScaleResponse, now: datetime) -> None:
+        minute = now.hour * 60 + now.minute
+        if shift.start_minutes < shift.end_minutes <= minute:
+            raise AppException(f"Check-in closes at {format_clock(shift.end_minutes)}.", 400)
+
+    @staticmethod
+    def check_punch_window(
+        windows: PunchWindows, record: AttendanceRecord | None, now: datetime,
+    ) -> tuple[PunchSlot, bool]:
+        minute = now.hour * 60 + now.minute
+        if minute >= windows.auto_checkout:
+            raise AppException(f"Check-in is closed for today after {format_clock(windows.auto_checkout)}.", 400)
+        morning_leave = bool(record and record.morning_status == "leave" and not record.morning_pending)
+        afternoon_leave = bool(record and record.afternoon_status == "leave" and not record.afternoon_pending)
+        if morning_leave and afternoon_leave:
+            raise AppException("A full day of leave is already approved for today.", 400)
+
+        slot: PunchSlot
+        if afternoon_leave:
+            slot = "morning"
+        elif morning_leave or minute >= windows.afternoon_checkin_from:
+            slot = "afternoon"
+        else:
+            slot = "full"
+        first, last = windows.checkin_window(slot)
+        if minute < first:
+            raise AppException(f"Check-in opens at {format_clock(first)}.", 400)
+        return slot, minute > last
+
+    def effective_checkout_opens_at(
+        self, record: AttendanceRecord, shift: AttendanceShiftScaleResponse,
+    ) -> datetime | None:
+        opens_at = record.checkout_opens_at
+        windows = shift.punch_windows
+        if (
+            opens_at and windows and record.punch_slot == "afternoon" and record.check_in_at
+            and self.dt_to_local_minutes(record.check_in_at) > windows.afternoon_checkin_until
+            and shift.end_minutes + 60 < windows.auto_checkout
+        ):
+            late_opens_at = self.local_date_minutes_to_utc(record.attendance_date, shift.end_minutes + 60)
+            return max(record.check_in_at, min(opens_at, late_opens_at))
+        return opens_at
+
+    @staticmethod
+    def set_window_slot_statuses(record: AttendanceRecord, status: str, pending: bool = False) -> None:
+        for half in ("morning", "afternoon"):
+            if getattr(record, f"{half}_status") in {"leave", "duty"}:
+                continue
+            worked_slot = record.punch_slot in {"full", half}
+            setattr(record, f"{half}_status", status if worked_slot else "absent")
+            setattr(record, f"{half}_label", None)
+            setattr(record, f"{half}_pending", pending and worked_slot)
+
+    async def window_flag_statuses(self, record: AttendanceRecord) -> list[str]:
+        return list(await self.session.scalars(select(AttendanceRequest.status).where(
+            AttendanceRequest.attendance_record_id == record.id,
+            AttendanceRequest.request_type == "flag",
+            AttendanceRequest.deleted_at.is_(None),
+        )))
+
+    def update_window_attendance(self, record: AttendanceRecord, flags: list[str]) -> None:
+        late_pending = "pending" in flags
+        late_rejected = "rejected" in flags
+        if late_rejected and record.check_out_at is None:
+            record.checkout_opens_at = record.checkout_closes_at = record.auto_checkout_at = None
+        auto_closed = record.auto_checkout_at is not None and record.check_out_at == record.auto_checkout_at
+        record.is_flagged = late_pending
+        if late_pending or late_rejected or (auto_closed and not record.reg_pending):
+            status = "absent"
+        else:
+            status = "present" if record.check_out_at else "none"
+        self.set_window_slot_statuses(record, status, pending=late_pending or record.reg_pending)
+
     async def verify_employee_checkin(
         self,
+        employee: Employee,
         payload: EmployeeCheckInVerifyRequest,
         client_ip: str | None,
     ) -> AttendanceVerifyResponse:
@@ -1410,11 +1501,29 @@ class AttendanceService:
                 "Client visits do not support direct geofence check-in; submit an On Duty request.",
                 400,
             )
-        return await self.verify_location_punch(
+        now = self.now_local()
+        shift = await self._resolve_shift_for_location(location.id, employee)
+        result = await self.verify_location_punch(
             location.id,
             AttendanceVerifyRequest(latitude=payload.latitude, longitude=payload.longitude),
             client_ip=client_ip,
         )
+        windows = shift.punch_windows
+        if windows:
+            result.morning_checkin_window = f"{format_clock(windows.morning_checkin_from)} – {format_clock(windows.morning_checkin_until)}"
+            result.afternoon_checkin_window = f"{format_clock(windows.afternoon_checkin_from)} – {format_clock(windows.afternoon_checkin_until)}"
+            record = await self.session.scalar(select(AttendanceRecord).where(
+                AttendanceRecord.employee_id == employee.id,
+                AttendanceRecord.attendance_date == now.date(),
+                AttendanceRecord.deleted_at.is_(None),
+            ))
+        try:
+            self.validate_checkin_before_shift_end(shift, now)
+            if windows:
+                _, result.late_reason_required = self.check_punch_window(windows, record, now)
+        except AppException as exc:
+            result.checkin_blocked_reason = exc.message
+        return result
 
     async def check_in(
         self,
@@ -1436,6 +1545,7 @@ class AttendanceService:
                 400,
             )
         shift = await self._resolve_shift_for_location(location.id, employee)
+        self.validate_checkin_before_shift_end(shift, now)
         verify_res = await self.verify_location_punch(
             location.id,
             AttendanceVerifyRequest(latitude=payload.latitude, longitude=payload.longitude),
@@ -1457,13 +1567,59 @@ class AttendanceService:
         await run_in_threadpool(
             verify_team_photo, profile_photo or employee.photo, employee.id, actor_id, selfie,
         )
+        await self.session.scalar(select(Employee.id).where(Employee.id == employee.id).with_for_update())
         record = await self._get_or_create_record(employee.id, today, actor_id, for_update=True)
-        if record.check_in_at is not None and record.check_out_at is None:
-            raise ConflictException("You are already checked in for today.")
-        if record.check_in_at is not None and record.check_out_at is not None:
-            raise ConflictException(
-                "Attendance for today is already completed. Submit a Regularization request if you need changes."
+        windows = shift.punch_windows
+        if record.check_in_at is not None:
+            if (
+                windows and record.check_out_at is None and not record.reg_pending
+                and record.punch_slot in {"full", "morning", "afternoon"}
+                and "rejected" in await self.window_flag_statuses(record)
+            ):
+                self.check_punch_window(windows, record, now)
+                previous = record
+                previous.deleted_at = now.astimezone(timezone.utc)
+                previous.deleted_by = actor_id
+                await self.session.flush()
+                record = await self._get_or_create_record(employee.id, today, actor_id, for_update=True)
+                for half in ("morning", "afternoon"):
+                    if getattr(previous, f"{half}_status") in {"duty", "leave"}:
+                        for field in ("status", "label", "pending"):
+                            setattr(record, f"{half}_{field}", getattr(previous, f"{half}_{field}"))
+            elif record.check_out_at is None:
+                raise ConflictException("You are already checked in for today.")
+            else:
+                raise ConflictException(
+                    "Attendance for today is already completed. Submit a Regularization request if you need changes."
+                )
+
+        late = False
+        if windows:
+            slot, late = self.check_punch_window(windows, record, now)
+            if late and not payload.late_reason:
+                raise AppException("Enter a reason for checking in after the allowed hours.", 400)
+            opens, closes = windows.checkout_window(
+                slot, now_min, shift.start_minutes, shift.end_minutes, shift.morning_end_minutes,
+                shift.afternoon_start_minutes, shift.half_day_minutes, shift.full_day_minutes,
             )
+            record.punch_slot = slot
+            record.checkout_opens_at = self.local_date_minutes_to_utc(today, opens)
+            # Preserve the exact check-in time for the promised worked duration.
+            if (slot == "full" and now_min >= shift.start_minutes and opens == now_min + shift.full_day_minutes
+                or slot == "afternoon" and now_min >= shift.afternoon_start_minutes):
+                record.checkout_opens_at += timedelta(seconds=now.second, microseconds=now.microsecond)
+            record.checkout_closes_at = self.local_date_minutes_to_utc(today, closes)
+            record.auto_checkout_at = self.local_date_minutes_to_utc(today, windows.auto_checkout)
+            if late and (record.checkout_opens_at >= record.auto_checkout_at or now_min >= closes):
+                # A late arrival without enough time left can record an actual
+                # check-out before the cutoff. The late punch still needs approval.
+                record.checkout_opens_at = now.astimezone(timezone.utc)
+                record.checkout_closes_at = record.auto_checkout_at
+            elif record.checkout_opens_at < now:
+                record.checkout_opens_at = now.astimezone(timezone.utc)
+            record.check_in_at = now.astimezone(timezone.utc)
+            record.checkout_opens_at = self.effective_checkout_opens_at(record, shift)
+            self.set_window_slot_statuses(record, "absent" if late else "none", pending=late)
 
         morning_covered_by_approved = (
             record.morning_status in {"duty", "leave"} and not record.morning_pending
@@ -1471,13 +1627,19 @@ class AttendanceService:
         afternoon_covered_by_approved = (
             record.afternoon_status in {"duty", "leave"} and not record.afternoon_pending
         )
-        detected_flags = self.detect_punch_flags(
+        detected_flags = [] if windows else self.detect_punch_flags(
             in_minutes=now_min,
             out_minutes=None,
             shift=shift,
             morning_protected=morning_covered_by_approved,
             afternoon_protected=afternoon_covered_by_approved,
         )
+        if windows and late:
+            _, last = windows.checkin_window(slot)
+            detected_flags.append((
+                slot, "Late check-in",
+                f"Checked in at {format_clock(now_min)} after the {format_clock(last)} check-in deadline.",
+            ))
         is_flagged = bool(detected_flags)
         flag_reason = " · ".join(reason for _, _, reason in detected_flags) if detected_flags else None
 
@@ -1503,7 +1665,7 @@ class AttendanceService:
                 leave_key=None,
                 location_id=location.id,
                 detail_label=detail_label,
-                reason=payload.note,
+                reason=payload.late_reason if late else payload.note,
                 detail_summary=reason,
                 attendance_record_id=record.id,
                 status="pending",
@@ -1523,6 +1685,8 @@ class AttendanceService:
         employee: Employee,
         payload: EmployeeCheckOutRequest,
         actor_id: UUID,
+        *,
+        selfie: bytes,
     ) -> tuple[AttendanceWeeklySummaryResponse, list[UUID]]:
         now = self.now_local()
         today = now.date()
@@ -1539,9 +1703,31 @@ class AttendanceService:
         )
         if record is None or record.check_in_at is None or record.check_out_at is not None:
             raise AppException("No active check-in found for today.", 400)
-        shift = await self._resolve_shift_for_location(record.location_id, employee)
-
+        if record.punch_slot in {"full", "morning", "afternoon"} and "rejected" in await self.window_flag_statuses(record):
+            raise AppException("The late check-in was rejected. No check-out is required.", 400)
         out_utc = now.astimezone(timezone.utc)
+        shift = await self._resolve_shift_for_location(record.location_id, employee)
+        opens_at = self.effective_checkout_opens_at(record, shift)
+        if opens_at and out_utc < opens_at:
+            raise AppException(f"Check-out opens at {format_clock(self.dt_to_local_minutes(opens_at))}.", 400)
+        if (record.auto_checkout_at and out_utc >= record.auto_checkout_at) or (
+            record.checkout_closes_at and out_utc >= record.checkout_closes_at + timedelta(minutes=1)
+        ):
+            raise AppException("The manual check-out window has closed.", 400)
+
+        profile_photo = employee.user.profile_image if employee.user else None
+        await run_in_threadpool(
+            verify_team_photo, profile_photo or employee.photo, employee.id, actor_id, selfie,
+        )
+        if record.punch_slot:
+            record.check_out_at = out_utc
+            record.check_out_note = payload.note
+            record.worked_minutes = round((out_utc - record.check_in_at).total_seconds() / 60)
+            record.updated_by = actor_id
+            self.update_window_attendance(record, await self.window_flag_statuses(record))
+            await self.session.flush()
+            return await self.get_weekly_summary(employee, today), []
+
         worked_minutes = max(0, round((out_utc - record.check_in_at).total_seconds() / 60))
         in_minutes = self.dt_to_local_minutes(record.check_in_at)
         out_minutes = self.dt_to_local_minutes(out_utc)
@@ -1624,17 +1810,113 @@ class AttendanceService:
 
         return await self.get_weekly_summary(employee, today), [flag.id for flag in new_flags]
 
+    async def close_expired_punches(self) -> list[UUID]:
+        records = await self.session.scalars(
+            select(AttendanceRecord).where(
+                AttendanceRecord.check_in_at.is_not(None),
+                AttendanceRecord.check_out_at.is_(None),
+                AttendanceRecord.auto_checkout_at <= _utcnow(),
+                AttendanceRecord.deleted_at.is_(None),
+                ~select(AttendanceRequest.id).where(
+                    AttendanceRequest.attendance_record_id == AttendanceRecord.id,
+                    AttendanceRequest.request_type == "flag",
+                    AttendanceRequest.detail_label == "Late check-in",
+                    AttendanceRequest.status == "rejected",
+                    AttendanceRequest.deleted_at.is_(None),
+                ).exists(),
+            ).order_by(AttendanceRecord.auto_checkout_at, AttendanceRecord.id)
+            .limit(100).with_for_update(skip_locked=True)
+        )
+        created = []
+        for record in records:
+            record.check_out_at = record.auto_checkout_at
+            record.check_out_note = "Automatically checked out"
+            record.reg_pending = True
+            self.update_window_attendance(record, await self.window_flag_statuses(record))
+            pending_request = await self.session.scalar(select(AttendanceRequest.id).where(
+                AttendanceRequest.attendance_record_id == record.id,
+                AttendanceRequest.request_type == "reg",
+                AttendanceRequest.status == "pending",
+                AttendanceRequest.deleted_at.is_(None),
+            ).limit(1))
+            if pending_request:
+                continue
+            request = AttendanceRequest(
+                employee_id=record.employee_id, request_type="reg",
+                request_date=record.attendance_date, slot=record.punch_slot or "full",
+                location_id=record.location_id, attendance_record_id=record.id,
+                detail_label="Missed manual check-out",
+                detail_summary=(
+                    f"Automatically checked out at {format_clock(self.dt_to_local_minutes(record.check_out_at))}."
+                    " Review the suggested punch times."
+                ),
+                requested_in_minutes=self.dt_to_local_minutes(record.check_in_at),
+                requested_out_minutes=self.dt_to_local_minutes(min(
+                    max(record.checkout_opens_at, record.check_in_at + timedelta(minutes=1)),
+                    record.check_out_at,
+                )),
+                status="pending",
+            )
+            self.session.add(request)
+            created.append(request)
+        await self.session.flush()
+        return [request.id for request in created]
+
+    async def record_admin_attendance(self, payload: AdminAttendanceRequest, actor_id: UUID) -> None:
+        employee = await self.get_employee_or_404(payload.employee_id)
+        if payload.attendance_date > self.now_local().date():
+            raise AppException("Attendance can only be recorded for today or a past date.", 400)
+        if employee.date_of_joining and payload.attendance_date < employee.date_of_joining:
+            raise AppException("Attendance cannot be recorded before the joining date.", 400)
+        await self.session.scalar(select(Employee.id).where(Employee.id == employee.id).with_for_update())
+        record = await self._get_or_create_record(employee.id, payload.attendance_date, actor_id, for_update=True)
+        pending = await self.session.scalars(select(AttendanceRequest).where(
+            AttendanceRequest.employee_id == employee.id,
+            AttendanceRequest.request_date == payload.attendance_date,
+            AttendanceRequest.request_type.in_(("reg", "flag")),
+            AttendanceRequest.status == "pending",
+            AttendanceRequest.deleted_at.is_(None),
+        ).order_by(AttendanceRequest.id).with_for_update())
+        shift = await self._resolve_shift_for_location(record.location_id, employee)
+        in_m, out_m = parse_hhmm(payload.check_in_time), parse_hhmm(payload.check_out_time)
+        record.check_in_at = self.local_date_minutes_to_utc(payload.attendance_date, in_m)
+        record.check_out_at = self.local_date_minutes_to_utc(payload.attendance_date, out_m)
+        record.check_out_note = payload.note
+        record.worked_minutes = out_m - in_m
+        record.reg_pending = False
+        record.is_flagged = False
+        record.flag_reason = None
+        record.punch_slot = "manual"
+        record.checkout_opens_at = record.checkout_closes_at = record.auto_checkout_at = None
+        record.updated_by = actor_id
+        morning, afternoon = self.classify_punch_slots(
+            in_minutes=in_m, out_minutes=out_m, worked_minutes=record.worked_minutes, shift=shift,
+            current_morning=(record.morning_status, record.morning_label, record.morning_pending),
+            current_afternoon=(record.afternoon_status, record.afternoon_label, record.afternoon_pending),
+        )
+        record.morning_status, record.morning_label, record.morning_pending = morning
+        record.afternoon_status, record.afternoon_label, record.afternoon_pending = afternoon
+        for request in pending:
+            request.status = "rejected"
+            request.reviewed_by = request.updated_by = actor_id
+            request.reviewed_at = _utcnow()
+            request.review_note = "Superseded by attendance recorded by Super Admin."
+        await self.session.flush()
+
     async def get_employee_leave_usage(
         self,
         employee_id: UUID,
         year: int,
         month: int,
+        *,
+        through_month: int = 12,
     ) -> tuple[
         LeaveUsageBucketResponse,
         LeaveUsageBucketResponse,
         LeaveUsageBucketResponse,
         LeaveUsageBucketResponse,
     ]:
+        year_end = date(year, 12, 31) if through_month == 12 else date(year, through_month + 1, 1) - timedelta(days=1)
         rows = list(
             await self.session.scalars(
                 select(AttendanceRequest).where(
@@ -1642,7 +1924,7 @@ class AttendanceService:
                     AttendanceRequest.request_type.in_(["duty", "leave"]),
                     AttendanceRequest.status.in_(["approved", "pending"]),
                     AttendanceRequest.request_date >= date(year, 1, 1),
-                    AttendanceRequest.request_date <= date(year, 12, 31),
+                    AttendanceRequest.request_date <= year_end,
                     AttendanceRequest.deleted_at.is_(None),
                 )
             )
@@ -1667,6 +1949,8 @@ class AttendanceService:
                     m_pend[key] += amt
 
         for outcome in await unpaid_leave_outcomes(self, employee_id, year, include_pending=True):
+            if outcome.day > year_end:
+                continue
             amount = len(outcome.slots) / 2
             request = outcome.request
             if request is None:
@@ -1682,7 +1966,7 @@ class AttendanceService:
                     monthly["lwp"] += amount
 
         for outcome in await sick_leave_outcomes(self, employee_id, year):
-            if outcome.awaiting_document:
+            if outcome.awaiting_document or outcome.request.request_date > year_end:
                 continue
             days = len(outcome.loss_slots) / 2
             y_used["sick"] -= days
@@ -1697,6 +1981,22 @@ class AttendanceService:
             LeaveUsageBucketResponse(**m_used),
             LeaveUsageBucketResponse(**m_pend),
         )
+
+    async def get_earned_leave_credit(self, employee: Employee, year: int) -> float:
+        previous_year = year - 1
+        joined = employee.date_of_joining
+        if joined is None or joined.year > previous_year:
+            return 0
+        today = self.now_local().date()
+        completed_months = 12 if previous_year < today.year else today.month - 1 if previous_year == today.year else 0
+        first_month = joined.month if joined.year == previous_year else 1
+        if completed_months < first_month:
+            return 0
+        used, pending, _, _ = await self.get_employee_leave_usage(
+            employee.id, previous_year, completed_months, through_month=completed_months,
+        )
+        allowance = (completed_months - first_month + 1) * CASUAL_DAYS_PER_MONTH
+        return max(0, allowance - used.casual - pending.casual)
 
     async def create_employee_requests(
         self,
@@ -1823,6 +2123,8 @@ class AttendanceService:
                     leave_key, f"{leave_key}_leave_days",
                 )
                 y_cap = getattr(yearly_pol, policy_key)
+                if leave_key == "priv":
+                    y_cap = min(y_cap, await self.get_earned_leave_credit(employee, req_date.year))
                 m_cap = getattr(monthly_pol, f"max_{policy_key}")
                 y_taken = getattr(y_used, leave_key) + getattr(y_pend, leave_key)
                 m_taken = getattr(m_used, leave_key) + getattr(m_pend, leave_key)
@@ -2088,15 +2390,14 @@ class AttendanceService:
         decision: str,
         review_note: str | None,
         actor_id: UUID,
+        *,
+        punch_times: tuple[int, int] | None = None,
     ) -> AttendanceRequestItemResponse:
-        req = await self.session.scalar(
-            select(AttendanceRequest)
-            .where(
-                AttendanceRequest.id == request_id,
-                AttendanceRequest.deleted_at.is_(None),
-            )
-            .with_for_update()
+        request_query = select(AttendanceRequest).where(
+            AttendanceRequest.id == request_id,
+            AttendanceRequest.deleted_at.is_(None),
         )
+        req = await self.session.scalar(request_query)
         if req is None:
             raise NotFoundException("Attendance request", str(request_id))
         if req.status != "pending":
@@ -2109,6 +2410,18 @@ class AttendanceService:
         approved = decision == "approved"
 
         record = await self._get_or_create_record(employee.id, req.request_date, actor_id, for_update=True)
+        # Lock the attendance record before locking its request. Manual edits
+        # and automatic check-outs use the same order.
+        req = await self.session.scalar(request_query.with_for_update().execution_options(populate_existing=True))
+        if req is None:
+            raise NotFoundException("Attendance request", str(request_id))
+        if req.status != "pending":
+            raise ConflictException(f"Request has already been {req.status}.")
+        if punch_times and (req.request_type != "reg" or not approved):
+            raise AppException("Punch times can only be corrected when approving regularization.", 400)
+        times_changed = bool(punch_times and punch_times != (req.requested_in_minutes, req.requested_out_minutes))
+        if punch_times:
+            req.requested_in_minutes, req.requested_out_minutes = punch_times
         shift = await self._resolve_shift_for_location(record.location_id, employee)
 
         if req.request_type in {"duty", "leave"}:
@@ -2124,7 +2437,13 @@ class AttendanceService:
                     record.afternoon_pending = False
             else:
                 has_punch = record.check_in_at is not None and record.check_out_at is not None
-                if has_punch:
+                if has_punch and record.punch_slot in {"full", "morning", "afternoon"}:
+                    for half in covered:
+                        setattr(record, f"{half}_status", "none")
+                        setattr(record, f"{half}_label", None)
+                        setattr(record, f"{half}_pending", False)
+                    self.update_window_attendance(record, await self.window_flag_statuses(record))
+                elif has_punch:
                     in_m = self.dt_to_local_minutes(record.check_in_at)  # type: ignore[arg-type]
                     out_m = self.dt_to_local_minutes(record.check_out_at)  # type: ignore[arg-type]
                     m_restored, a_restored = self.classify_punch_slots(
@@ -2155,10 +2474,11 @@ class AttendanceService:
 
         elif req.request_type == "reg":
             record.reg_pending = False
+            was_auto_checkout = record.auto_checkout_at is not None and record.check_out_at == record.auto_checkout_at
             if approved and req.requested_in_minutes is not None and req.requested_out_minutes is not None:
                 in_m = req.requested_in_minutes
                 out_m = req.requested_out_minutes
-                worked_m = out_m - in_m
+                worked_m = max(0, out_m - in_m)
                 record.check_in_at = self.local_date_minutes_to_utc(req.request_date, in_m)
                 record.check_out_at = self.local_date_minutes_to_utc(req.request_date, out_m)
                 record.worked_minutes = worked_m
@@ -2174,51 +2494,63 @@ class AttendanceService:
                 )
                 record.morning_status, record.morning_label, record.morning_pending = m_new
                 record.afternoon_status, record.afternoon_label, record.afternoon_pending = a_new
+                record.checkout_opens_at = record.checkout_closes_at = record.auto_checkout_at = None
+                window_punch = record.punch_slot in {"full", "morning", "afternoon"}
+                flags = await self.window_flag_statuses(record) if window_punch else []
+                if window_punch and (flags or (was_auto_checkout and not times_changed)):
+                    self.update_window_attendance(record, flags)
+                else:
+                    record.punch_slot = "manual" if times_changed else None
+            elif was_auto_checkout:
+                self.update_window_attendance(record, await self.window_flag_statuses(record))
 
         elif req.request_type == "flag":
             req.status = decision
             await self.session.flush()
-            all_flags = list(
-                await self.session.scalars(
-                    select(AttendanceRequest).where(
-                        AttendanceRequest.attendance_record_id == record.id,
-                        AttendanceRequest.request_type == "flag",
-                        AttendanceRequest.deleted_at.is_(None),
+            if record.punch_slot in {"full", "morning", "afternoon"}:
+                self.update_window_attendance(record, await self.window_flag_statuses(record))
+            else:
+                all_flags = list(
+                    await self.session.scalars(
+                        select(AttendanceRequest).where(
+                            AttendanceRequest.attendance_record_id == record.id,
+                            AttendanceRequest.request_type == "flag",
+                            AttendanceRequest.deleted_at.is_(None),
+                        )
                     )
                 )
-            )
-            if all(fl.id != req.id for fl in all_flags):
-                all_flags.append(req)
-            morning_flags = [fl.status for fl in all_flags if fl.slot in {"morning", "full"}]
-            afternoon_flags = [fl.status for fl in all_flags if fl.slot in {"afternoon", "full"}]
-            record.is_flagged = any(fl.status == "pending" for fl in all_flags)
-            now_min_local = self.now_local().hour * 60 + self.now_local().minute
-            is_past = req.request_date < today
-            pre_cutoff = req.request_date == today and now_min_local < shift.auto_absent_minutes
+                if all(fl.id != req.id for fl in all_flags):
+                    all_flags.append(req)
+                morning_flags = [fl.status for fl in all_flags if fl.slot in {"morning", "full"}]
+                afternoon_flags = [fl.status for fl in all_flags if fl.slot in {"afternoon", "full"}]
+                record.is_flagged = any(fl.status == "pending" for fl in all_flags)
+                now_min_local = self.now_local().hour * 60 + self.now_local().minute
+                is_past = req.request_date < today
+                pre_cutoff = req.request_date == today and now_min_local < shift.auto_absent_minutes
 
-            if record.check_in_at is not None:
-                in_m = self.dt_to_local_minutes(record.check_in_at)
-                out_m = self.dt_to_local_minutes(record.check_out_at) if record.check_out_at is not None else None
-                m_new, a_new = self.evaluate_slots_with_flags(
-                    in_minutes=in_m,
-                    out_minutes=out_m,
-                    worked_minutes=record.worked_minutes,
-                    shift=shift,
-                    current_morning=(record.morning_status, record.morning_label, record.morning_pending),
-                    current_afternoon=(record.afternoon_status, record.afternoon_label, record.afternoon_pending),
-                    morning_flags=morning_flags,
-                    afternoon_flags=afternoon_flags,
-                    pre_cutoff=pre_cutoff,
-                    is_past_day=is_past,
-                    legacy_is_flagged=record.is_flagged,
-                )
-                record.morning_status, record.morning_label, record.morning_pending = m_new
-                record.afternoon_status, record.afternoon_label, record.afternoon_pending = a_new
-            else:
-                if "rejected" in morning_flags and not (record.morning_status in {"duty", "leave"} and not record.morning_pending):
-                    record.morning_status, record.morning_label, record.morning_pending = "absent", None, False
-                if "rejected" in afternoon_flags and not (record.afternoon_status in {"duty", "leave"} and not record.afternoon_pending):
-                    record.afternoon_status, record.afternoon_label, record.afternoon_pending = "absent", None, False
+                if record.check_in_at is not None:
+                    in_m = self.dt_to_local_minutes(record.check_in_at)
+                    out_m = self.dt_to_local_minutes(record.check_out_at) if record.check_out_at is not None else None
+                    m_new, a_new = self.evaluate_slots_with_flags(
+                        in_minutes=in_m,
+                        out_minutes=out_m,
+                        worked_minutes=record.worked_minutes,
+                        shift=shift,
+                        current_morning=(record.morning_status, record.morning_label, record.morning_pending),
+                        current_afternoon=(record.afternoon_status, record.afternoon_label, record.afternoon_pending),
+                        morning_flags=morning_flags,
+                        afternoon_flags=afternoon_flags,
+                        pre_cutoff=pre_cutoff,
+                        is_past_day=is_past,
+                        legacy_is_flagged=record.is_flagged,
+                    )
+                    record.morning_status, record.morning_label, record.morning_pending = m_new
+                    record.afternoon_status, record.afternoon_label, record.afternoon_pending = a_new
+                else:
+                    if "rejected" in morning_flags and not (record.morning_status in {"duty", "leave"} and not record.morning_pending):
+                        record.morning_status, record.morning_label, record.morning_pending = "absent", None, False
+                    if "rejected" in afternoon_flags and not (record.afternoon_status in {"duty", "leave"} and not record.afternoon_pending):
+                        record.afternoon_status, record.afternoon_label, record.afternoon_pending = "absent", None, False
 
         record.updated_by = actor_id
         req.status = decision
@@ -2404,6 +2736,7 @@ class AttendanceService:
                 day_reqs["afternoon"] = (pr.request_type, lbl)
 
         flag_status_map: dict[UUID, dict[str, list[str]]] = {}
+        rejected_checkin_ids: set[UUID] = set()
         if record_ids:
             flag_rows = await self.session.scalars(
                 select(AttendanceRequest).where(
@@ -2415,6 +2748,8 @@ class AttendanceService:
             for fl in flag_rows:
                 if fl.attendance_record_id is None:
                     continue
+                if fl.detail_label == "Late check-in" and fl.status == "rejected":
+                    rejected_checkin_ids.add(fl.attendance_record_id)
                 bucket = flag_status_map.setdefault(fl.attendance_record_id, {"morning": [], "afternoon": []})
                 if fl.slot in {"morning", "full"}:
                     bucket["morning"].append(fl.status)
@@ -2437,6 +2772,7 @@ class AttendanceService:
         days: list[AttendanceDaySummaryResponse] = []
         live_checkin: AttendanceLiveCheckinResponse | None = None
         alert: AttendanceAlertResponse | None = None
+        next_checkin_status_at: datetime | None = None
 
         c_present = c_duty = c_leave = c_hol = c_wk = c_absent = c_pend = c_sick_loss = c_unpaid_leave = 0.0
         total_worked = total_duty_credit = total_expected = 0
@@ -2457,6 +2793,9 @@ class AttendanceService:
                 else shift
             )
             slot_credit_m = day_shift.full_day_minutes // 2
+            windows = day_shift.punch_windows
+            morning_cutoff = windows.morning_checkin_until + 1 if windows else day_shift.auto_absent_minutes
+            afternoon_cutoff = windows.afternoon_checkin_until + 1 if windows else day_shift.auto_absent_minutes
 
             in_min: int | None = None
             out_min: int | None = None
@@ -2470,11 +2809,18 @@ class AttendanceService:
             is_flagged = rec.is_flagged if rec else False
             flag_reason = rec.flag_reason if rec else None
             location_name = rec.location_name if rec else None
+            checkin_rejected = bool(
+                rec and rec.punch_slot in {"full", "morning", "afternoon"}
+                and rec.id in rejected_checkin_ids
+            )
 
             if rec and rec.check_in_at is not None:
                 in_min = self.dt_to_local_minutes(rec.check_in_at)
-                late_diff = in_min - day_shift.start_minutes
-                if late_diff > day_shift.late_grace_minutes:
+                late_diff = 0 if rec.punch_slot else in_min - day_shift.start_minutes
+                if checkin_rejected:
+                    is_late = True
+                    in_status_text = "Late check-in rejected"
+                elif late_diff > day_shift.late_grace_minutes:
                     is_late = True
                     in_status_text = f"Late by {format_duration(late_diff)}"
                 else:
@@ -2483,12 +2829,16 @@ class AttendanceService:
                 if rec.check_out_at is not None:
                     out_min = self.dt_to_local_minutes(rec.check_out_at)
                     worked_min = rec.worked_minutes
-                    early_diff = day_shift.end_minutes - out_min
-                    if early_diff > 0:
+                    early_diff = 0 if rec.punch_slot else day_shift.end_minutes - out_min
+                    if rec.auto_checkout_at == rec.check_out_at:
+                        out_status_text = "Automatically checked out"
+                    elif early_diff > 0:
                         is_early = True
                         out_status_text = f"Early by {format_duration(early_diff)}"
                     else:
                         out_status_text = "Left on time"
+                elif checkin_rejected:
+                    out_status_text = "No check-out required"
                 elif is_today:
                     is_live = True
                     worked_min = (
@@ -2497,6 +2847,7 @@ class AttendanceService:
                         else max(0, int((now.astimezone(timezone.utc) - rec.check_in_at).total_seconds() // 60))
                     )
                     out_status_text = "Checked in"
+                    checkout_opens_at = self.effective_checkout_opens_at(rec, day_shift)
                     live_checkin = AttendanceLiveCheckinResponse(
                         record_id=rec.id,
                         check_in_at=rec.check_in_at,
@@ -2505,6 +2856,12 @@ class AttendanceService:
                         place_name=rec.location_name or day_shift.office_name,
                         is_flagged=rec.is_flagged,
                         note=rec.check_in_note,
+                        checkout_opens_display=(
+                            format_clock(self.dt_to_local_minutes(checkout_opens_at)) if checkout_opens_at else None
+                        ),
+                        checkout_opens_at=checkout_opens_at,
+                        checkout_closes_at=rec.checkout_closes_at,
+                        auto_checkout_at=rec.auto_checkout_at,
                     )
                 else:
                     # Missed check-out on a past day
@@ -2525,7 +2882,7 @@ class AttendanceService:
                 a_st, a_lb, a_pd = rec.afternoon_status, rec.afternoon_label or "", rec.afternoon_pending
 
                 # Past day missed check-out: morning present (if none), afternoon absent (if none)
-                if d < today and rec.check_in_at is not None and rec.check_out_at is None:
+                if d < today and rec.check_in_at is not None and rec.check_out_at is None and not checkin_rejected:
                     if m_st == "none":
                         m_st, m_pd = "present", rec.is_flagged
                     if a_st == "none":
@@ -2535,7 +2892,7 @@ class AttendanceService:
                         m_st = "absent"
                     if a_st == "none":
                         a_st = "absent"
-                elif is_today:
+                elif is_today and not rec.punch_slot:
                     rec_flags = flag_status_map.get(rec.id, {"morning": [], "afternoon": []})
                     if rec.check_in_at is not None:
                         (m_st, m_lb_opt, m_pd), (a_st, a_lb_opt, a_pd) = self.evaluate_slots_with_flags(
@@ -2556,16 +2913,16 @@ class AttendanceService:
                     else:
                         if "rejected" in rec_flags["morning"] and not (m_st in {"duty", "leave"} and not m_pd):
                             m_st, m_lb, m_pd = "absent", "", False
-                        elif now_min >= day_shift.auto_absent_minutes and m_st == "none":
+                        elif now_min >= morning_cutoff and m_st == "none":
                             m_st = "absent"
-                        elif now_min < day_shift.auto_absent_minutes and m_st == "absent":
+                        elif now_min < morning_cutoff and m_st == "absent":
                             m_st = "none"
 
                         if "rejected" in rec_flags["afternoon"] and not (a_st in {"duty", "leave"} and not a_pd):
                             a_st, a_lb, a_pd = "absent", "", False
-                        elif now_min >= day_shift.auto_absent_minutes and a_st == "none":
+                        elif now_min >= afternoon_cutoff and a_st == "none":
                             a_st = "absent"
-                        elif now_min < day_shift.auto_absent_minutes and a_st == "absent":
+                        elif now_min < afternoon_cutoff and a_st == "absent":
                             a_st = "none"
 
                 day_pend = pending_slot_map.get(d, {})
@@ -2580,15 +2937,26 @@ class AttendanceService:
                 a_slot = AttendanceSlotResponse(status=a_st, label=a_lb, pending=a_pd)
             else:
                 day_pend = pending_slot_map.get(d, {})
-                default_st = "absent" if (d < today or (is_today and now_min >= day_shift.auto_absent_minutes)) else "none"
                 if "morning" in day_pend:
                     m_slot = AttendanceSlotResponse(status=day_pend["morning"][0], label=day_pend["morning"][1], pending=True)
                 else:
-                    m_slot = AttendanceSlotResponse(status=default_st, label="", pending=False)
+                    m_slot = AttendanceSlotResponse(
+                        status="absent" if d < today or (is_today and now_min >= morning_cutoff) else "none",
+                        label="", pending=False,
+                    )
                 if "afternoon" in day_pend:
                     a_slot = AttendanceSlotResponse(status=day_pend["afternoon"][0], label=day_pend["afternoon"][1], pending=True)
                 else:
-                    a_slot = AttendanceSlotResponse(status=default_st, label="", pending=False)
+                    a_slot = AttendanceSlotResponse(
+                        status="absent" if d < today or (is_today and now_min >= afternoon_cutoff) else "none",
+                        label="", pending=False,
+                    )
+
+            if windows and is_today and in_min is None and not (before_joining or is_weekend or is_holiday):
+                for slot, cutoff in ((m_slot, morning_cutoff), (a_slot, afternoon_cutoff)):
+                    if slot.status == "none" and now_min < cutoff < 1440:
+                        next_checkin_status_at = self.local_date_minutes_to_utc(today, cutoff)
+                        break
 
             sick_slots = sick_adjustments.get(d, {})
             original_slots = {"morning": m_slot, "afternoon": a_slot}
@@ -2613,7 +2981,7 @@ class AttendanceService:
 
             payable_slots = 0
             # Totals accumulation
-            for sl in (m_slot, a_slot):
+            for sl, cutoff in ((m_slot, morning_cutoff), (a_slot, afternoon_cutoff)):
                 if sl.pending:
                     c_pend += 0.5
                 elif sl.status == "present":
@@ -2636,7 +3004,7 @@ class AttendanceService:
                 counted = (d < today) or (
                     is_today
                     and not is_live
-                    and (now_min >= day_shift.auto_absent_minutes or sl.status == "present")
+                    and (now_min >= cutoff or sl.status == "present")
                 )
                 unpaid_holiday = d in sandwich_days and (is_weekend or is_holiday)
                 if counted and not sl.pending and sl.status in {"present", "absent", "duty"} and not unpaid_holiday:
@@ -2711,6 +3079,7 @@ class AttendanceService:
                     in_display=format_clock(in_min) if in_min is not None else None,
                     in_status_text=in_status_text,
                     is_late=is_late,
+                    checkin_rejected=checkin_rejected,
                     out_minutes=out_min,
                     out_display=format_clock(out_min) if out_min is not None else None,
                     out_status_text=out_status_text,
@@ -2757,6 +3126,10 @@ class AttendanceService:
             "date_of_joining": employee.date_of_joining,
             "today": today,
             "now_minutes": now_min,
+            "checkin_closes_at": (
+                self.local_date_minutes_to_utc(today, shift.end_minutes) if shift.start_minutes < shift.end_minutes else None
+            ),
+            "next_checkin_status_at": next_checkin_status_at,
             "shift": shift,
             "live_checkin": live_checkin,
             "alert": alert,

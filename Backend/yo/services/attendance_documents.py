@@ -2,7 +2,7 @@ from calendar import monthrange
 from datetime import date, timedelta
 from uuid import UUID
 
-from fastapi import UploadFile
+from starlette.datastructures import UploadFile
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
@@ -22,7 +22,6 @@ from yo.services.sick_leave import SickLeaveOutcome, sick_document_due_date, sic
 from yo.services.unpaid_leave import unpaid_leave_outcomes
 
 
-DOCUMENT_LEAVE_TYPES = {"duty", "sick"}
 MAX_ATTACHMENTS = 10
 FILE_SIGNATURES = {
     "application/pdf": (b"%PDF-",),
@@ -47,7 +46,7 @@ class AttendanceDocumentsService:
             AttendanceRequest.employee_id == employee_id,
             AttendanceRequest.deleted_at.is_(None),
             or_(
-                (LEAVE_TYPE == "sick") & AttendanceRequest.status.in_(("pending", "approved")),
+                (AttendanceRequest.request_type == "leave") & AttendanceRequest.status.in_(("pending", "approved")),
                 (AttendanceRequest.status == "approved")
                 & (AttendanceRequest.request_date <= AttendanceService.now_local().date()),
             ),
@@ -143,7 +142,7 @@ class AttendanceDocumentsService:
             request_date=request.request_date,
             leave_type=leave_type,
             slot_display=AttendanceService._slot_display(request.slot),
-            can_upload=leave_type in DOCUMENT_LEAVE_TYPES,
+            can_upload=True,
             request_status=request.status,
             document_due_date=due,
             proof_received_by_deadline=cutoff is not None and any(file.created_at < cutoff for file in attachments),
@@ -163,8 +162,6 @@ class AttendanceDocumentsService:
         files: list[UploadFile],
     ) -> AttendanceLeaveDocumentResponse:
         request, leave_type = await self._get_request(employee_id, request_id, lock=True)
-        if leave_type not in DOCUMENT_LEAVE_TYPES:
-            raise AppException("Documents and notes are only available for On Duty and Medical Leave.", 400)
         attachments = (await self._attachments([request_id])).get(request_id, [])
         if len(attachments) + len(files) > MAX_ATTACHMENTS:
             raise AppException(f"Each leave entry can have up to {MAX_ATTACHMENTS} documents.", 400)

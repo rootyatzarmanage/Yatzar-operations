@@ -15,7 +15,7 @@ LEAVE_LABELS: dict[LeaveType, str] = {
     "duty": "On Duty",
 }
 LEAVE_GENDERS = {"paternity": "male", "maternity": "female"}
-LEAVE_TYPES_REQUIRING_ONE_YEAR = {"priv", "paternity", "maternity", "sabbatical", "sick"}
+LEAVE_TYPES_REQUIRING_ONE_YEAR = {"paternity", "maternity", "sabbatical", "sick"}
 
 
 CASUAL_DAYS_PER_MONTH = 1

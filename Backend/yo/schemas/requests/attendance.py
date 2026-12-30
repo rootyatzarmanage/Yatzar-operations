@@ -7,6 +7,8 @@ from uuid import UUID
 from geopy.point import Point
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from yo.core.attendance_windows import PunchWindows
+
 TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 
@@ -103,8 +105,9 @@ class OfficeShiftPolicyUpdateRequest(BaseModel):
     morning_end_time: str
     afternoon_start_time: str
     afternoon_end_time: str
-    late_grace_minutes: int = Field(ge=0, le=240)
-    auto_absent_time: str
+    late_grace_minutes: int | None = Field(default=None, ge=0, le=240)
+    auto_absent_time: str | None = None
+    punch_windows: PunchWindows | None = None
 
     model_config = ConfigDict(extra="forbid")
 
@@ -116,7 +119,6 @@ class OfficeShiftPolicyUpdateRequest(BaseModel):
         morning_end_m = parse_hhmm(self.morning_end_time)
         afternoon_start_m = parse_hhmm(self.afternoon_start_time)
         afternoon_end_m = parse_hhmm(self.afternoon_end_time)
-        auto_absent_m = parse_hhmm(self.auto_absent_time)
 
         if start_m == end_m:
             raise ValueError("Shift start time and end time cannot be the same.")
@@ -144,13 +146,33 @@ class OfficeShiftPolicyUpdateRequest(BaseModel):
         if ae - as_ < 30:
             raise ValueError("Afternoon slot must be at least 30 minutes.")
 
-        if self.late_grace_minutes >= total_minutes:
+        if self.late_grace_minutes is not None and self.late_grace_minutes >= total_minutes:
             raise ValueError("Late check-in grace must be shorter than the shift duration.")
 
-        cutoff_delta = (auto_absent_m - end_m) % 1440
-        if cutoff_delta > 360:
-            raise ValueError("Auto-absent cut-off must be at or within 6 hours after shift end time.")
+        if self.auto_absent_time is not None:
+            cutoff_delta = (parse_hhmm(self.auto_absent_time) - end_m) % 1440
+            if cutoff_delta > 360:
+                raise ValueError("Auto-absent cut-off must be at or within 6 hours after shift end time.")
 
+        if self.punch_windows:
+            full_minutes = me - ms + ae - as_
+            self.punch_windows.validate_schedule(
+                start_m, end_m, morning_end_m, afternoon_start_m, full_minutes // 2, full_minutes,
+            )
+        return self
+
+
+class AdminAttendanceRequest(BaseModel):
+    employee_id: UUID
+    attendance_date: date
+    check_in_time: str
+    check_out_time: str
+    note: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def validate_times(self):
+        if parse_hhmm(self.check_out_time) <= parse_hhmm(self.check_in_time):
+            raise ValueError("Check-out must be after check-in.")
         return self
 
 
@@ -222,9 +244,11 @@ class EmployeeCheckInRequest(BaseModel):
     longitude: float | None = None
     note: str | None = Field(default=None, max_length=500)
 
+    late_reason: str | None = Field(default=None, max_length=500)
+
     model_config = ConfigDict(extra="forbid")
 
-    @field_validator("note")
+    @field_validator("note", "late_reason")
     @classmethod
     def clean_note(cls, value: str | None) -> str | None:
         if value is None:
@@ -335,6 +359,19 @@ class EmployeeAttendanceRequestCreate(BaseModel):
 class ApprovalDecisionRequest(BaseModel):
     decision: Literal["approved", "rejected"]
     review_note: str | None = Field(default=None, max_length=500)
+
+    check_in_time: str | None = None
+    check_out_time: str | None = None
+
+    @model_validator(mode="after")
+    def validate_correction(self):
+        if self.check_in_time is None and self.check_out_time is None:
+            return self
+        if self.decision != "approved" or not self.check_in_time or not self.check_out_time:
+            raise ValueError("Both corrected punch times are required to approve a correction.")
+        if parse_hhmm(self.check_out_time) <= parse_hhmm(self.check_in_time):
+            raise ValueError("Check-out must be after check-in.")
+        return self
 
     model_config = ConfigDict(extra="forbid")
 

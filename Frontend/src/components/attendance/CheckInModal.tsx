@@ -11,6 +11,7 @@ type CheckInLocation = {
   location_id: string;
   latitude: number | null;
   longitude: number | null;
+  late_reason?: string;
 };
 
 type Props = {
@@ -22,6 +23,11 @@ type Props = {
   onSetDefaultLocation?: (locationId: string) => Promise<void>;
   onConfirm: (payload: CheckInLocation & { selfie: Blob }) => Promise<void>;
 };
+
+const GPS_SEARCH_TIMEOUT_MS = 12000;
+const GPS_SETTLE_MS = 1500;
+
+type GpsReading = { lat: number; lng: number; accuracy: number };
 
 const LOCATION_LABELS: Record<string, string> = {
   office: "Office",
@@ -62,79 +68,91 @@ export default function CheckInModal({
 
   const [selectedPlace, setSelectedPlace] = useState<string>(defaultPlaceId);
   const [savingDefaultId, setSavingDefaultId] = useState<string | null>(null);
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [coords, setCoords] = useState<GpsReading | null>(null);
+  const [gpsAttempt, setGpsAttempt] = useState(0);
   const [gpsStatus, setGpsStatus] = useState<"fetching" | "ready" | "error">("fetching");
   const [gpsMessage, setGpsMessage] = useState("Reading your GPS location…");
   const [verifying, setVerifying] = useState(false);
   const [verdict, setVerdict] = useState<AttendanceVerifyResult | null>(null);
   const [error, setError] = useState("");
+  const [lateReason, setLateReason] = useState("");
   const [selfieLocation, setSelfieLocation] = useState<CheckInLocation | null>(null);
 
+  const selectedLocation = punchLocations.find((location) => location.id === selectedPlace);
+  const targetAccuracy = Math.max(1, Math.min(50, (selectedLocation?.radius_meters ?? 100) / 2));
+
   const captureGps = () => {
-    if (!navigator.geolocation) {
-      setGpsStatus("error");
-      setGpsMessage("Browser geolocation is unavailable.");
-      return;
-    }
+    setCoords(null);
+    setVerdict(null);
     setGpsStatus("fetching");
     setGpsMessage("Reading your GPS location…");
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setCoords({
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-        });
-        setGpsStatus("ready");
-        setGpsMessage(
-          `GPS captured: ${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`,
-        );
-      },
-      () => {
-        setCoords(null);
-        setGpsStatus("error");
-        setGpsMessage("GPS permission blocked or unavailable.");
-      },
-      { enableHighAccuracy: true, timeout: 8000 },
-    );
+    setGpsAttempt((attempt) => attempt + 1);
   };
 
   useEffect(() => {
-    let active = true;
-    if (!navigator.geolocation) {
-      Promise.resolve().then(() => {
-        if (!active) return;
-        setGpsStatus("error");
-        setGpsMessage("Browser geolocation is unavailable.");
-      });
-    } else {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          if (!active) return;
-          setCoords({
-            lat: Number(pos.coords.latitude.toFixed(6)),
-            lng: Number(pos.coords.longitude.toFixed(6)),
-          });
-          setGpsStatus("ready");
-          setGpsMessage(
-            `GPS captured: ${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`,
-          );
-        },
-        () => {
-          if (!active) return;
-          setCoords(null);
+    if (!selectedPlace || !navigator.geolocation) {
+      if (selectedPlace) {
+        const unavailable = window.setTimeout(() => {
           setGpsStatus("error");
-          setGpsMessage("GPS permission blocked or unavailable.");
-        },
-        { enableHighAccuracy: true, timeout: 8000 },
-      );
+          setGpsMessage("Browser geolocation is unavailable.");
+        }, 0);
+        return () => window.clearTimeout(unavailable);
+      }
+      return;
     }
+
+    const geolocation = navigator.geolocation;
+    let best: GpsReading | null = null;
+    let watchId: number | undefined;
+    let settleTimer: number | undefined;
+    let finished = false;
+
+    function stop() {
+      if (watchId !== undefined) geolocation.clearWatch(watchId);
+      window.clearTimeout(deadline);
+      window.clearTimeout(settleTimer);
+    }
+
+    function finish(error = "GPS location is unavailable.") {
+      if (finished) return;
+      finished = true;
+      stop();
+      if (best) {
+        setCoords(best);
+        setGpsStatus("ready");
+        setGpsMessage(`GPS captured: ${best.lat.toFixed(4)}, ${best.lng.toFixed(4)} · accuracy ±${Math.ceil(best.accuracy)} m`);
+      } else {
+        setCoords(null);
+        setGpsStatus("error");
+        setGpsMessage(error);
+      }
+    }
+
+    const deadline = window.setTimeout(() => finish(), GPS_SEARCH_TIMEOUT_MS);
+    watchId = geolocation.watchPosition(
+      ({ coords: { latitude, longitude, accuracy } }) => {
+        if (finished || !Number.isFinite(accuracy) || accuracy < 0) return;
+        if (!best || accuracy <= best.accuracy) best = { lat: latitude, lng: longitude, accuracy };
+        if (best.accuracy <= targetAccuracy) {
+          settleTimer ??= window.setTimeout(() => finish(), GPS_SETTLE_MS);
+        } else {
+          setGpsMessage(`Improving GPS accuracy · currently ±${Math.ceil(best.accuracy)} m…`);
+        }
+      },
+      (error) => {
+        if (error.code === 1) finish("GPS permission is blocked.");
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: GPS_SEARCH_TIMEOUT_MS },
+    );
+
     return () => {
-      active = false;
+      finished = true;
+      stop();
     };
-  }, []);
+  }, [gpsAttempt, selectedPlace, targetAccuracy]);
 
   useEffect(() => {
-    if (!selectedPlace || gpsStatus === "fetching") return;
+    if (!selectedPlace || gpsStatus === "fetching" || selfieLocation) return;
     let active = true;
     Promise.resolve()
       .then(() => {
@@ -167,13 +185,15 @@ export default function CheckInModal({
     return () => {
       active = false;
     };
-  }, [selectedPlace, coords, gpsStatus]);
+  }, [selectedPlace, coords, gpsStatus, selfieLocation]);
 
   const canCheckIn =
     Boolean(selectedPlace) &&
     gpsStatus !== "fetching" &&
     !verifying &&
-    Boolean(verdict?.is_valid);
+    Boolean(verdict?.is_valid) &&
+    !verdict?.checkin_blocked_reason &&
+    (!verdict?.late_reason_required || Boolean(lateReason.trim()));
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -183,6 +203,7 @@ export default function CheckInModal({
       location_id: selectedPlace,
       latitude: coords?.lat ?? null,
       longitude: coords?.lng ?? null,
+      late_reason: verdict?.late_reason_required ? lateReason.trim() : undefined,
     });
   };
 
@@ -232,6 +253,24 @@ export default function CheckInModal({
             </p>
           )}
 
+          {verdict?.morning_checkin_window && (
+            <dl className="grid gap-2 rounded-lg border border-gray-200 px-3 py-2 text-xs dark:border-gray-800 sm:grid-cols-2">
+              <div>
+                <dt className="text-gray-500 dark:text-gray-400">Morning check-in</dt>
+                <dd className="font-semibold text-gray-800 dark:text-gray-100">{verdict.morning_checkin_window}</dd>
+              </div>
+              <div>
+                <dt className="text-gray-500 dark:text-gray-400">Afternoon check-in</dt>
+                <dd className="font-semibold text-gray-800 dark:text-gray-100">{verdict.afternoon_checkin_window}</dd>
+              </div>
+            </dl>
+          )}
+          {verdict?.checkin_blocked_reason && (
+            <p role="alert" className="rounded-lg border border-error-200 bg-error-50 px-3 py-2 text-sm text-error-700 dark:border-error-500/30 dark:bg-error-500/10 dark:text-error-300">
+              {verdict.checkin_blocked_reason}
+            </p>
+          )}
+
           {punchLocations.length === 0 ? (
             <div className="rounded-xl border border-dashed border-gray-300 p-5 text-center text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">
               No registered office or site locations configured. Ask your Super Admin to add a check-in location.
@@ -254,7 +293,7 @@ export default function CheckInModal({
                       aria-pressed={selected}
                       onClick={() => {
                         setSelectedPlace(loc.id);
-                        setVerdict(null);
+                        captureGps();
                         setError("");
                       }}
                       className="flex min-w-0 flex-1 items-start gap-3 text-left"
@@ -344,15 +383,17 @@ export default function CheckInModal({
               <MapPin size={14} className="shrink-0 text-brand-500" />
               <span>{gpsMessage}</span>
             </div>
-            <div className="flex items-center justify-between gap-2 text-gray-600 dark:text-gray-300">
-              <span className="flex items-center gap-2">
-                <Wifi size={14} className="shrink-0 text-brand-500" />
-                Detected network IP (auto)
-              </span>
-              <span className="font-mono font-semibold text-gray-800 dark:text-white/90">
-                {verifying ? "Checking…" : verdict?.detected_ip || "Unavailable"}
-              </span>
-            </div>
+            {selectedLocation?.verification_mode !== "gps" && (
+              <div className="flex items-center justify-between gap-2 text-gray-600 dark:text-gray-300">
+                <span className="flex items-center gap-2">
+                  <Wifi size={14} className="shrink-0 text-brand-500" />
+                  Detected network IP (auto)
+                </span>
+                <span className="font-mono font-semibold text-gray-800 dark:text-white/90">
+                  {verifying ? "Checking…" : verdict?.detected_ip || "Unavailable"}
+                </span>
+              </div>
+            )}
 
             {verdict && (
               <div
@@ -370,7 +411,7 @@ export default function CheckInModal({
                   )}
                   <span className="font-semibold">
                     {verdict.is_valid
-                      ? "Eligible to check in."
+                      ? "Location verified."
                       : "Check-in blocked: location/IP requirement not met."}
                   </span>
                 </div>
@@ -381,15 +422,22 @@ export default function CheckInModal({
                       ? `${verdict.distance_meters} m (limit ${verdict.radius_meters} m)`
                       : "Unavailable"}
                   </span>
-                  <span className="rounded-full bg-white/75 px-2 py-0.5 font-medium dark:bg-black/25">
-                    IP:{" "}
-                    {verdict.ip_matched === null
-                      ? "Not detected"
-                      : verdict.ip_matched
-                        ? "Matched"
-                        : "Not matched"}
-                  </span>
+                  {verdict.verification_mode !== "gps" && (
+                    <span className="rounded-full bg-white/75 px-2 py-0.5 font-medium dark:bg-black/25">
+                      IP:{" "}
+                      {verdict.ip_matched === null
+                        ? "Not detected"
+                        : verdict.ip_matched
+                          ? "Matched"
+                          : "Not matched"}
+                    </span>
+                  )}
                 </div>
+                {!verdict.is_valid && coords && coords.accuracy > verdict.radius_meters && verdict.verification_mode !== "ip" && (
+                  <p className="mt-2">
+                    GPS uncertainty exceeds the allowed radius. Refresh GPS or try checking in from a GPS-enabled phone.
+                  </p>
+                )}
               </div>
             )}
 
@@ -400,9 +448,23 @@ export default function CheckInModal({
             )}
           </div>
 
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            Check-in is enabled only when the selected office&apos;s GPS/IP policy is satisfied. Late check-ins after the grace period are flagged for Super Admin approval.
-          </p>
+          {verdict?.late_reason_required && !verdict.checkin_blocked_reason && (
+            <div>
+              <label htmlFor="late-check-in-reason" className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">
+                Reason for late check-in
+              </label>
+              <textarea
+                id="late-check-in-reason"
+                value={lateReason}
+                onChange={(event) => setLateReason(event.target.value)}
+                rows={2}
+                maxLength={500}
+                required
+                className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-brand-500 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+              />
+              <p className="text-xs text-gray-500 dark:text-gray-400">Late check-ins are sent to Admin for approval.</p>
+            </div>
+          )}
 
           <div className="flex justify-end gap-2 pt-1">
             <button

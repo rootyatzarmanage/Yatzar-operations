@@ -18,6 +18,17 @@ export type AttendanceLocation = {
   updated_at: string;
 };
 
+export type PunchWindows = {
+  morning_checkin_from: number;
+  morning_checkin_until: number;
+  afternoon_checkin_from: number;
+  afternoon_checkin_until: number;
+  morning_checkout_until: number;
+  afternoon_checkout_until: number;
+  full_checkout_until: number;
+  auto_checkout: number;
+};
+
 export type OfficeShiftPolicy = {
   id: string;
   location_id: string;
@@ -60,6 +71,7 @@ export type OfficeShiftPolicy = {
   cutoff_after_end_minutes: number;
   cutoff_after_end_display: string;
   updated_at: string;
+  punch_windows?: PunchWindows | null;
 };
 
 export type ShiftAndLocationsData = {
@@ -102,8 +114,7 @@ export type OfficeShiftPolicyUpdatePayload = {
   morning_end_time: string;
   afternoon_start_time: string;
   afternoon_end_time: string;
-  late_grace_minutes: number;
-  auto_absent_time: string;
+  punch_windows?: PunchWindows | null;
 };
 
 export type AttendanceVerifyPayload = {
@@ -123,6 +134,10 @@ export type AttendanceVerifyResult = {
   ip_matched: boolean | null;
   is_valid: boolean;
   message: string;
+  morning_checkin_window?: string | null;
+  afternoon_checkin_window?: string | null;
+  late_reason_required?: boolean;
+  checkin_blocked_reason?: string | null;
 };
 
 export type ClientIpInfo = {
@@ -203,6 +218,7 @@ export type LeaveUsageBucket = {
 export type EmployeeLeavePolicy = {
   eligible_leave_types: AttendanceLeaveType[];
   medical_available_days: number;
+  earned_leave_credit_days: number;
   yearly: YearlyLeavePolicy;
   monthly: MonthlyLeavePolicy;
   holidays: AttendanceHoliday[];
@@ -241,6 +257,7 @@ export type AttendanceDaySummary = {
   in_display: string | null;
   in_status_text: string | null;
   is_late: boolean;
+  checkin_rejected?: boolean;
   out_minutes: number | null;
   out_display: string | null;
   out_status_text: string | null;
@@ -268,6 +285,10 @@ export type AttendanceLiveCheckin = {
   place_name: string;
   is_flagged: boolean;
   note: string | null;
+  checkout_opens_display?: string | null;
+  checkout_opens_at?: string | null;
+  checkout_closes_at?: string | null;
+  auto_checkout_at?: string | null;
 };
 
 export type AttendanceAlert = {
@@ -315,6 +336,8 @@ export type AttendanceWeeklySummary = {
   date_of_joining: string | null;
   today: string;
   now_minutes: number;
+  checkin_closes_at?: string | null;
+  next_checkin_status_at?: string | null;
   week_start: string;
   week_end: string;
   shift: AttendanceShiftScale;
@@ -333,6 +356,8 @@ export type AttendanceMonthlySummary = {
   date_of_joining: string | null;
   today: string;
   now_minutes: number;
+  checkin_closes_at?: string | null;
+  next_checkin_status_at?: string | null;
   month: string;
   month_start: string;
   month_end: string;
@@ -508,18 +533,18 @@ export function getEmployeeClientIp() {
   return request<ClientIpInfo>("/attendance/employee/client-ip");
 }
 
-export function getEmployeeAttendanceSummary(weekStart?: string) {
+export function getEmployeeAttendanceSummary(weekStart?: string, signal?: AbortSignal) {
   const sp = new URLSearchParams();
   if (weekStart) sp.set("week_start", weekStart);
   const qs = sp.toString() ? `?${sp.toString()}` : "";
-  return request<AttendanceWeeklySummary>(`/attendance/employee/summary${qs}`);
+  return request<AttendanceWeeklySummary>(`/attendance/employee/summary${qs}`, { signal });
 }
 
-export function getEmployeeAttendanceMonthlySummary(month?: string) {
+export function getEmployeeAttendanceMonthlySummary(month?: string, signal?: AbortSignal) {
   const sp = new URLSearchParams();
   if (month) sp.set("month", month);
   const qs = sp.toString() ? `?${sp.toString()}` : "";
-  return request<AttendanceMonthlySummary>(`/attendance/employee/monthly-summary${qs}`);
+  return request<AttendanceMonthlySummary>(`/attendance/employee/monthly-summary${qs}`, { signal });
 }
 
 export function verifyEmployeeCheckIn(payload: {
@@ -538,6 +563,7 @@ export function employeeCheckIn(payload: {
   latitude: number | null;
   longitude: number | null;
   note: string | null;
+  late_reason?: string;
   selfie: Blob;
 }) {
   const body = new FormData();
@@ -547,6 +573,7 @@ export function employeeCheckIn(payload: {
     body.set("longitude", String(payload.longitude));
   }
   if (payload.note) body.set("note", payload.note);
+  if (payload.late_reason) body.set("late_reason", payload.late_reason);
   body.set("selfie", payload.selfie, "selfie.jpg");
   return request<AttendanceWeeklySummary>("/attendance/employee/check-in", {
     method: "POST",
@@ -554,11 +581,24 @@ export function employeeCheckIn(payload: {
   });
 }
 
-export function employeeCheckOut(payload: { note: string | null }) {
+export function employeeCheckOut(payload: { note: string | null; selfie: Blob }) {
+  const body = new FormData();
+  if (payload.note) body.set("note", payload.note);
+  body.set("selfie", payload.selfie, "selfie.jpg");
   return request<AttendanceWeeklySummary>("/attendance/employee/check-out", {
     method: "POST",
-    body: JSON.stringify(payload),
+    body,
   });
+}
+
+export function recordAdminAttendance(payload: {
+  employee_id: string;
+  attendance_date: string;
+  check_in_time: string;
+  check_out_time: string;
+  note?: string;
+}) {
+  return request<null>("/attendance/records", { method: "POST", body: JSON.stringify(payload) });
 }
 
 export function createEmployeeAttendanceRequest(payload: {
@@ -572,10 +612,17 @@ export function createEmployeeAttendanceRequest(payload: {
   check_in_time?: string | null;
   check_out_time?: string | null;
   reason?: string | null;
-}) {
+}, files: File[] = []) {
+  const details = JSON.stringify(payload);
+  if (files.length) {
+    const body = new FormData();
+    body.set("details", details);
+    files.forEach((file) => body.append("files", file));
+    return request<AttendanceRequestItem>("/attendance/employee/requests", { method: "POST", body });
+  }
   return request<AttendanceRequestItem>("/attendance/employee/requests", {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: details,
   });
 }
 
@@ -586,19 +633,21 @@ export function listAttendanceEmployees() {
 export function getAdminEmployeeSummary(
   employeeId: string,
   weekStart?: string,
+  signal?: AbortSignal,
 ) {
   const params = new URLSearchParams({ employee_id: employeeId });
   if (weekStart) params.set("week_start", weekStart);
-  return request<AttendanceWeeklySummary>(`/attendance/summary?${params.toString()}`);
+  return request<AttendanceWeeklySummary>(`/attendance/summary?${params.toString()}`, { signal });
 }
 
 export function getAdminEmployeeMonthlySummary(
   employeeId: string,
   month?: string,
+  signal?: AbortSignal,
 ) {
   const params = new URLSearchParams({ employee_id: employeeId });
   if (month) params.set("month", month);
-  return request<AttendanceMonthlySummary>(`/attendance/monthly-summary?${params.toString()}`);
+  return request<AttendanceMonthlySummary>(`/attendance/monthly-summary?${params.toString()}`, { signal });
 }
 
 export function listAttendanceApprovals(params: {
@@ -623,7 +672,12 @@ export function listAttendanceApprovals(params: {
 
 export function decideAttendanceApproval(
   requestId: string,
-  payload: { decision: "approved" | "rejected"; review_note?: string | null },
+  payload: {
+    decision: "approved" | "rejected";
+    review_note?: string | null;
+    check_in_time?: string;
+    check_out_time?: string;
+  },
 ) {
   return request<AttendanceRequestItem>(`/attendance/approvals/${requestId}/decide`, {
     method: "POST",

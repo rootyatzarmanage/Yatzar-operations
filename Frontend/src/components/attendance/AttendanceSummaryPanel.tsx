@@ -28,6 +28,8 @@ import {
 } from "@/api/attendance";
 import { AttendanceMonthCalendar } from "@/components/attendance/AttendanceMonthCalendar";
 import SearchableSelect from "@/components/common/SearchableSelect";
+import AttendanceSelfieStep from "@/components/attendance/AttendanceSelfieStep";
+import RecordAttendanceModal from "@/components/attendance/RecordAttendanceModal";
 import CheckInModal from "@/components/attendance/CheckInModal";
 import NewRequestModal from "@/components/attendance/NewRequestModal";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
@@ -186,6 +188,8 @@ export default function AttendanceSummaryPanel({
   const [checkingIn, setCheckingIn] = useState(false);
   const [checkingOut, setCheckingOut] = useState(false);
   const [showCheckInModal, setShowCheckInModal] = useState(false);
+  const [showCheckOutModal, setShowCheckOutModal] = useState(false);
+  const [showRecordModal, setShowRecordModal] = useState(false);
   const [requestModal, setRequestModal] = useState<{
     date: string;
     type: "duty" | "leave" | "reg";
@@ -201,15 +205,18 @@ export default function AttendanceSummaryPanel({
       wk?: string,
       targetView = viewMode,
       targetMonth: string = monthStr,
+      signal?: AbortSignal,
     ) => {
       if (targetView === "calendar") {
         if (mode === "admin") {
           if (!empId) return;
-          const data = await getAdminEmployeeMonthlySummary(empId, targetMonth);
+          const data = await getAdminEmployeeMonthlySummary(empId, targetMonth, signal);
+          if (signal?.aborted) return;
           setMonthlySummary(data);
           onPendingCountChange?.(data.pending_approvals_count);
         } else {
-          const data = await getEmployeeAttendanceMonthlySummary(targetMonth);
+          const data = await getEmployeeAttendanceMonthlySummary(targetMonth, signal);
+          if (signal?.aborted) return;
           setMonthlySummary(data);
         }
         return;
@@ -217,11 +224,13 @@ export default function AttendanceSummaryPanel({
 
       if (mode === "admin") {
         if (!empId) return;
-        const data = await getAdminEmployeeSummary(empId, wk);
+        const data = await getAdminEmployeeSummary(empId, wk, signal);
+        if (signal?.aborted) return;
         setSummary(data);
         onPendingCountChange?.(data.pending_approvals_count);
       } else {
-        const data = await getEmployeeAttendanceSummary(wk);
+        const data = await getEmployeeAttendanceSummary(wk, signal);
+        if (signal?.aborted) return;
         setSummary(data);
       }
     },
@@ -275,6 +284,54 @@ export default function AttendanceSummaryPanel({
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [summary?.live_checkin]);
+
+  const activeSummary = viewMode === "calendar" ? monthlySummary : summary;
+  const nextCheckinStatusAt = activeSummary?.next_checkin_status_at;
+  useEffect(() => {
+    if (!nextCheckinStatusAt || updating) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void fetchSummary(selectedEmpId, weekStart, viewMode, monthStr, controller.signal).catch(() => {});
+    }, Math.max(1000, Date.parse(nextCheckinStatusAt) - Date.now()));
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [fetchSummary, monthStr, nextCheckinStatusAt, selectedEmpId, updating, viewMode, weekStart]);
+
+  const livePunch = summary?.live_checkin;
+  const autoCheckoutAt = livePunch?.auto_checkout_at;
+  const awaitingPunchReview = Boolean(livePunch?.is_flagged);
+  useEffect(() => {
+    if (mode !== "employee" || updating || checkingOut || (!autoCheckoutAt && !awaitingPunchReview)) return;
+    let active = true;
+    let refreshing = false;
+    const refreshPunch = async () => {
+      const reachedCutoff = autoCheckoutAt && Date.now() >= Date.parse(autoCheckoutAt);
+      if (refreshing || (!awaitingPunchReview && !reachedCutoff)) return;
+      refreshing = true;
+      try {
+        const updated = await getEmployeeAttendanceSummary(weekStart);
+        if (!active || (updated.live_checkin && updated.live_checkin.is_flagged === awaitingPunchReview)) return;
+        const month = viewMode === "calendar"
+          ? await getEmployeeAttendanceMonthlySummary(monthStr).catch(() => null)
+          : null;
+        if (!active) return;
+        setSummary(updated);
+        if (!updated.live_checkin) setShowCheckOutModal(false);
+        if (month) setMonthlySummary(month);
+      } catch {
+        // The worker or connection may be catching up. Retry on the next tick.
+      } finally {
+        refreshing = false;
+      }
+    };
+    const interval = window.setInterval(() => void refreshPunch(), 5000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [autoCheckoutAt, awaitingPunchReview, checkingOut, mode, monthStr, updating, viewMode, weekStart]);
 
   const reloadCurrent = async (wk = weekStart) => {
     setError("");
@@ -333,6 +390,7 @@ export default function AttendanceSummaryPanel({
     location_id: string;
     latitude: number | null;
     longitude: number | null;
+    late_reason?: string;
     selfie: Blob;
   }) => {
     setCheckingIn(true);
@@ -342,12 +400,16 @@ export default function AttendanceSummaryPanel({
         note: note.trim() || null,
       });
       setSummary(updated);
+      setNowMs(Date.now());
       setWeekStart(updated.week_start);
+      if (viewMode === "calendar") {
+        void getEmployeeAttendanceMonthlySummary(monthStr).then(setMonthlySummary).catch(() => {});
+      }
       setNote("");
       setShowCheckInModal(false);
       setNotice(
         updated.live_checkin?.is_flagged
-          ? "Late check-in flagged and sent for approval."
+          ? "Late check-in sent for approval."
           : `Checked in at ${updated.live_checkin?.check_in_display ?? ""} · ${updated.live_checkin?.place_name ?? ""}`,
       );
     } finally {
@@ -355,13 +417,18 @@ export default function AttendanceSummaryPanel({
     }
   };
 
-  const handleCheckOut = async () => {
+  const handleCheckOut = async (selfie: Blob) => {
     setCheckingOut(true);
     setError("");
     try {
-      const updated = await employeeCheckOut({ note: note.trim() || null });
+      const updated = await employeeCheckOut({ note: note.trim() || null, selfie });
       setSummary(updated);
+      setWeekStart(updated.week_start);
+      setShowCheckOutModal(false);
       setNote("");
+      if (viewMode === "calendar") {
+        void getEmployeeAttendanceMonthlySummary(monthStr).then(setMonthlySummary).catch(() => {});
+      }
       const todayRow = updated.days.find((d) => d.is_today);
       setNotice(
         todayRow?.is_flagged && todayRow.is_early
@@ -370,12 +437,32 @@ export default function AttendanceSummaryPanel({
             ? "Checked out. Full day recorded."
             : `Checked out after ${todayRow?.worked_display ?? "00:00"} h.`,
       );
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Unable to check out.");
     } finally {
       setCheckingOut(false);
     }
   };
+
+  const checkinClosesAt = summary?.checkin_closes_at;
+  useEffect(() => {
+    if (mode !== "employee" || !checkinClosesAt) return;
+    const timer = window.setTimeout(() => setNowMs(Date.now()), Math.max(0, Date.parse(checkinClosesAt) - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [checkinClosesAt, mode]);
+  const checkinClosed = Boolean(checkinClosesAt && nowMs >= Date.parse(checkinClosesAt));
+  const checkoutOpensAt = livePunch?.checkout_opens_at;
+  const checkoutClosesAt = livePunch?.checkout_closes_at;
+  const checkoutTooEarly = Boolean(checkoutOpensAt && nowMs < Date.parse(checkoutOpensAt));
+  const checkoutClosed = Boolean(
+    (autoCheckoutAt && nowMs >= Date.parse(autoCheckoutAt)) ||
+    (checkoutClosesAt && nowMs >= Date.parse(checkoutClosesAt) + 60000),
+  );
+  const checkoutLabel = checkoutTooEarly
+    ? `Check-out opens at ${livePunch?.checkout_opens_display ?? ""}`
+    : checkoutClosed
+      ? "Check-out window closed"
+      : livePunch
+        ? `Check-out ${formatElapsed(livePunch.check_in_at, nowMs)}`
+        : "Check-out";
 
   const liveElapsedMinutes = summary?.live_checkin
     ? Math.max(
@@ -407,7 +494,6 @@ export default function AttendanceSummaryPanel({
     );
   }
 
-  const activeSummary = viewMode === "calendar" ? monthlySummary : summary;
   const shift = activeSummary?.shift;
   const requestDay = mode === "employee" && canCreateRequest
     ? (date: string) => setRequestModal({ date, type: "duty" })
@@ -495,42 +581,40 @@ export default function AttendanceSummaryPanel({
               [ {summary.shift.start_display} – {summary.shift.end_display} ]
             </span>
           </div>
-          <input
-            type="text"
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            placeholder={
-              summary.live_checkin
-                ? "Add notes for check-out"
-                : "Add notes for check-in"
-            }
-            aria-label="Attendance punch note"
-            className="h-10 w-full min-w-0 rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none focus:border-brand-400 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 sm:flex-1"
-          />
-          <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-            <MapPin size={15} className="shrink-0 text-brand-500" />
-            <span>
-              {summary.live_checkin
-                ? `${summary.live_checkin.place_name}${summary.live_checkin.is_flagged ? " (Flagged for approval)" : ""}`
-                : "Location and office network are verified when you check in"}
-            </span>
-          </div>
-          {summary.live_checkin ? (
+          <label className="flex flex-1 items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+            Note
+            <input
+              type="text"
+              maxLength={500}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              aria-label="Attendance punch note"
+              className="h-10 w-full min-w-0 rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none focus:border-brand-500 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 sm:flex-1"
+            />
+          </label>
+          {livePunch && (
+            <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+              <MapPin size={15} className="shrink-0 text-brand-500" />
+              {livePunch.place_name}{livePunch.is_flagged ? " (Flagged for approval)" : ""}
+            </div>
+          )}
+          {livePunch ? (
             <button
               type="button"
-              disabled={checkingOut || updating}
-              onClick={() => void handleCheckOut()}
+              disabled={checkingOut || updating || checkoutTooEarly || checkoutClosed}
+              onClick={() => setShowCheckOutModal(true)}
               className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gray-900 px-4 text-sm font-semibold text-white hover:bg-gray-800 disabled:opacity-60 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-100 sm:w-auto sm:min-w-[176px]"
             >
               <Clock size={16} />
-              Check-out {formatElapsed(summary.live_checkin.check_in_at, nowMs)}
+              {checkoutLabel}
             </button>
           ) : (
             <button
               type="button"
-              disabled={updating}
+              disabled={updating || checkinClosed}
+              title={checkinClosed ? "Check-in is closed for today" : undefined}
               onClick={() => setShowCheckInModal(true)}
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-500 px-5 text-sm font-semibold text-white hover:bg-brand-600 sm:w-auto sm:min-w-[160px]"
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-500 px-5 text-sm font-semibold text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:min-w-[160px]"
             >
               <Clock size={16} />
               Check-in
@@ -650,6 +734,11 @@ export default function AttendanceSummaryPanel({
                 ))}
               </div>
 
+              {mode === "admin" && (
+                <button type="button" disabled={updating} onClick={() => setShowRecordModal(true)} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white disabled:opacity-50">
+                  <Plus size={16} /> Record attendance
+                </button>
+              )}
               {mode === "employee" && canCreateRequest && (
                 <button
                   type="button"
@@ -1128,6 +1217,30 @@ export default function AttendanceSummaryPanel({
             await reloadCurrent();
           }}
           onConfirm={handleConfirmCheckIn}
+        />
+      )}
+
+      {showCheckOutModal && livePunch && (
+        <div role="dialog" aria-modal="true" aria-labelledby="checkout-selfie-title" className="fixed inset-0 z-[100000] flex items-center justify-center bg-gray-900/55 p-4">
+          <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl dark:border-gray-800 dark:bg-gray-dark">
+            <h2 id="checkout-selfie-title" className="mb-4 text-base font-semibold text-gray-800 dark:text-white">Verify check-out selfie</h2>
+            <AttendanceSelfieStep action="check out" submitting={checkingOut} onBack={() => setShowCheckOutModal(false)} onConfirm={handleCheckOut} />
+          </div>
+        </div>
+      )}
+
+      {showRecordModal && mode === "admin" && activeSummary && shift && (
+        <RecordAttendanceModal
+          employeeId={activeSummary.employee_id}
+          employeeName={activeSummary.employee_name}
+          today={activeSummary.today}
+          shiftStart={formatHM(shift.start_minutes)}
+          shiftEnd={formatHM(shift.end_minutes)}
+          onClose={() => setShowRecordModal(false)}
+          onSaved={async () => {
+            await reloadCurrent();
+            setNotice("Attendance recorded.");
+          }}
         />
       )}
 

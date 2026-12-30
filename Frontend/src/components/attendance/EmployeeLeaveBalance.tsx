@@ -5,7 +5,7 @@ import {
   type EmployeeLeavePolicy,
 } from "@/api/attendance";
 
-import { casualDaysRemaining, formatLeaveDays, leaveLabels, paidLeaveAllowances } from "@/components/attendance/leaveTypes";
+import { casualDaysRemaining, earnedLeaveAllowance, earnedLeaveRemaining, formatLeaveDays, leaveLabels, paidLeaveAllowances } from "@/components/attendance/leaveTypes";
 
 type PolicyTab = "yearly" | "monthly";
 
@@ -209,12 +209,14 @@ export default function EmployeeLeaveBalance() {
             {unpaidCard}
             {medicalCard}
             {balanceCards.map((card) => {
-              const total = yearlyPolicy[card.annualKey];
+              const total = card.key === "priv" && policy ? earnedLeaveAllowance(policy) : yearlyPolicy[card.annualKey];
               const used = policy?.yearly_used[card.key] ?? 0;
               const pending = policy?.yearly_pending[card.key] ?? 0;
               const remaining = card.key === "casual"
                 ? casualRemaining
-                : Math.max(0, total - used);
+                : card.key === "priv" && policy
+                  ? earnedLeaveRemaining(policy)
+                  : Math.max(0, total - used);
               const percentage = progressPercent(used, total);
               return (
                 <article
@@ -248,6 +250,11 @@ export default function EmployeeLeaveBalance() {
                     Used {formatDays(used)} of {formatDays(total)} days this year
                     {pending > 0 ? ` · ${formatDays(pending)} pending` : ""}
                   </p>
+                  {card.key === "priv" && policy && (
+                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                      {formatLeaveDays(policy.earned_leave_credit_days ?? 0)} from {year - 1} Casual Leave. Expires at the end of {year}.
+                    </p>
+                  )}
                 </article>
               );
             })}
@@ -258,7 +265,9 @@ export default function EmployeeLeaveBalance() {
               {unpaidCard}
               {medicalCard}
               {balanceCards.map((card) => {
-                const limit = monthlyPolicy[card.monthlyKey];
+                const limit = card.key === "priv" && policy
+                  ? Math.min(monthlyPolicy[card.monthlyKey], earnedLeaveAllowance(policy))
+                  : monthlyPolicy[card.monthlyKey];
                 const used = policy?.monthly_used[card.key] ?? 0;
                 const pending = policy?.monthly_pending[card.key] ?? 0;
                 const percentage = progressPercent(used, limit);
@@ -271,8 +280,10 @@ export default function EmployeeLeaveBalance() {
                       {leaveLabels[card.key]}
                     </h4>
                     <p className="mt-2 text-sm font-semibold text-gray-900 dark:text-white">
-                      {card.key === "casual" ? formatLeaveDays(casualRemaining) : formatLeaveDays(limit)}
-                      {card.key === "casual" && (
+                      {card.key === "casual"
+                        ? formatLeaveDays(casualRemaining)
+                        : card.key === "priv" && policy ? formatLeaveDays(earnedLeaveRemaining(policy, true)) : formatLeaveDays(limit)}
+                      {(card.key === "casual" || card.key === "priv") && (
                         <span className="ml-1.5 text-xs font-normal text-gray-500 dark:text-gray-400">left</span>
                       )}
                     </p>
@@ -293,7 +304,7 @@ export default function EmployeeLeaveBalance() {
                     <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
                       Used {formatDays(used)} of {formatDays(limit)} days this month
                       {pending > 0 ? ` · ${formatDays(pending)} pending` : ""}
-                      {card.key === "casual" ? " · Unused days expire" : ""}
+                      {card.key === "casual" ? " · Unused days become Earned Leave next year" : ""}
                     </p>
                   </article>
                 );

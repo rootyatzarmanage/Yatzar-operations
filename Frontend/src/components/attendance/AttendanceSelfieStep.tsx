@@ -3,6 +3,7 @@ import { Camera } from "lucide-react";
 
 type Props = {
   submitting: boolean;
+  action?: "check in" | "check out";
   onBack: () => void;
   onConfirm: (selfie: Blob) => Promise<void>;
 };
@@ -10,7 +11,7 @@ type Props = {
 const secondaryButton = "h-10 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/5";
 const primaryButton = "inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50";
 
-export default function AttendanceSelfieStep({ submitting, onBack, onConfirm }: Props) {
+export default function AttendanceSelfieStep({ submitting, action = "check in", onBack, onConfirm }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const guideRef = useRef<HTMLDivElement>(null);
   const active = useRef(false);
@@ -123,7 +124,7 @@ export default function AttendanceSelfieStep({ submitting, onBack, onConfirm }: 
     try {
       await onConfirm(capture.blob);
     } catch (reason) {
-      if (active.current) setError(reason instanceof Error ? reason.message : "Unable to check in.");
+      if (active.current) setError(reason instanceof Error ? reason.message : `Unable to ${action}.`);
     } finally {
       submitLock.current = false;
     }
@@ -172,7 +173,7 @@ export default function AttendanceSelfieStep({ submitting, onBack, onConfirm }: 
           <>
             <button type="button" className={secondaryButton} onClick={restartCamera} disabled={submitting}>Retake</button>
             <button type="button" className={primaryButton} onClick={() => void confirm()} disabled={submitting}>
-              {submitting ? "Verifying…" : "Verify and check in"}
+              {submitting ? "Verifying…" : `Verify and ${action}`}
             </button>
           </>
         ) : cameraFailed ? (

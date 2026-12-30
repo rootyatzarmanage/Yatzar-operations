@@ -6,6 +6,8 @@ import {
   listAttendanceApprovals,
   type AttendanceRequestItem,
 } from "@/api/attendance";
+import { useAuth } from "@/context/AuthContext";
+import RecordAttendanceModal from "./RecordAttendanceModal";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
 import { getVisiblePageNumbers } from "@/utils/pagination";
 
@@ -66,7 +68,16 @@ function getInitials(name: string): string {
     .join("");
 }
 
+function formatInputTime(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
 export default function ApprovalsTab({ onPendingCountChange }: Props) {
+  const { user } = useAuth();
+  const [punchReview, setPunchReview] = useState<(AttendanceRequestItem & {
+    requested_in_minutes: number;
+    requested_out_minutes: number;
+  }) | null>(null);
   const [items, setItems] = useState<AttendanceRequestItem[]>([]);
   const [total, setTotal] = useState(0);
   const [perPage, setPerPage] = useState(5);
@@ -182,6 +193,15 @@ export default function ApprovalsTab({ onPendingCountChange }: Props) {
   };
 
   const handleApprove = async (item: AttendanceRequestItem) => {
+    if (user?.role === "Super Admin" && item.request_type === "reg" &&
+        item.requested_in_minutes != null && item.requested_out_minutes != null) {
+      setPunchReview({
+        ...item,
+        requested_in_minutes: item.requested_in_minutes,
+        requested_out_minutes: item.requested_out_minutes,
+      });
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -836,6 +856,28 @@ export default function ApprovalsTab({ onPendingCountChange }: Props) {
           </button>
         </div>
       </div>
+      {punchReview && (
+        <RecordAttendanceModal
+          employeeId={punchReview.employee_id}
+          employeeName={punchReview.employee_name}
+          today={punchReview.request_date}
+          approvalDate={punchReview.request_date}
+          shiftStart={formatInputTime(punchReview.requested_in_minutes)}
+          shiftEnd={formatInputTime(punchReview.requested_out_minutes)}
+          onClose={() => setPunchReview(null)}
+          approvePunches={async (checkIn, checkOut) => {
+            await decideAttendanceApproval(punchReview.id, {
+              decision: "approved",
+              check_in_time: checkIn,
+              check_out_time: checkOut,
+            });
+          }}
+          onSaved={async () => {
+            setNotice(`Approved attendance for ${punchReview.employee_name}.`);
+            await loadApprovals().catch(() => setError("Unable to refresh the approval list."));
+          }}
+        />
+      )}
     </div>
   );
 }

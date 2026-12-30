@@ -8,7 +8,7 @@ import {
   type EmployeeAttendanceLocation,
   type EmployeeLeavePolicy,
 } from "@/api/attendance";
-import { casualDaysRemaining, formatLeaveDays, leaveLabels, paidLeaveAllowances } from "@/components/attendance/leaveTypes";
+import { casualDaysRemaining, earnedLeaveRemaining, formatLeaveDays, leaveLabels, paidLeaveAllowances } from "@/components/attendance/leaveTypes";
 import TimeSelect from "@/components/attendance/TimeSelect";
 
 type RequestType = "duty" | "leave" | "reg";
@@ -66,6 +66,7 @@ export default function NewRequestModal({
   const [checkInTime, setCheckInTime] = useState(formatHHMM(shift.start_minutes));
   const [checkOutTime, setCheckOutTime] = useState(formatHHMM(shift.end_minutes));
   const [reason, setReason] = useState("");
+  const [documents, setDocuments] = useState<File[]>([]);
   const period = requestDate.slice(0, 7);
   const isRange = endDate > requestDate;
   const minDate = requestType === "reg" ? undefined : today;
@@ -96,6 +97,7 @@ export default function NewRequestModal({
     if (!policy || !allowance) return null;
     if (key === "sick") return policy.medical_available_days;
     if (key === "casual") return casualDaysRemaining(policy);
+    if (key === "priv") return earnedLeaveRemaining(policy, true);
     return Math.max(0, Math.min(
       policy.yearly[allowance.annualKey] - policy.yearly_used[key] - policy.yearly_pending[key],
       policy.monthly[allowance.monthlyKey] - policy.monthly_used[key] - policy.monthly_pending[key],
@@ -149,7 +151,7 @@ export default function NewRequestModal({
         check_in_time: requestType === "reg" ? checkInTime : null,
         check_out_time: requestType === "reg" ? checkOutTime : null,
         reason: reason.trim() || null,
-      });
+      }, requestType === "leave" ? documents : []);
       await onSubmitted();
       onClose();
     } catch (reasonErr) {
@@ -408,6 +410,41 @@ export default function NewRequestModal({
                     ? `Approval will deduct ${estimatedUnpaid} day(s) from payroll.`
                     : `Based on the current balance, ${estimatedUnpaid} day(s) will be unpaid if approved.`}
                 </p>
+              )}
+            </div>
+          )}
+
+          {requestType === "leave" && (
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-gray-200 px-3 text-sm font-medium text-brand-500 focus-within:ring-2 focus-within:ring-brand-500/30 dark:border-gray-700">
+                Attach documents
+                <input
+                  type="file"
+                  multiple
+                  accept=".pdf,.jpg,.jpeg,.png,.gif,.webp"
+                  className="sr-only"
+                  onChange={(event) => {
+                    const files = Array.from(event.target.files ?? []);
+                    event.target.value = "";
+                    if (!files.length) return;
+                    if (files.length > 10 || files.some((file) => file.size > 5 * 1024 * 1024)) {
+                      setError("Attach up to 10 documents of 5 MB each.");
+                      return;
+                    }
+                    setDocuments(files);
+                    setError("");
+                  }}
+                />
+              </label>
+              {documents.length > 0 && (
+                <>
+                  <span className="min-w-0 break-all text-xs text-gray-600 dark:text-gray-300">
+                    {documents.map((file) => file.name).join(", ")}
+                  </span>
+                  <button type="button" onClick={() => setDocuments([])} className="text-xs text-brand-500">
+                    Clear
+                  </button>
+                </>
               )}
             </div>
           )}

@@ -184,14 +184,15 @@ export default function LeaveAndHolidayPolicyTab() {
 
   const yearlyFields = paidLeaveAllowances.map((field) => ({
     key: field.annualKey,
-    label: `${leaveLabels[field.key]} (days per year)`,
-    fixedNote: field.key === "casual" ? "One day per month. Unused days expire."
+    label: field.key === "priv" ? "Earned Leave (yearly usage limit)" : `${leaveLabels[field.key]} (days per year)`,
+    fixedNote: field.key === "casual" ? "One day per month. Unused days become Earned Leave next year."
+      : field.key === "priv" ? "Use only unused Casual Leave from the prior year, up to this limit."
       : field.key === "sick" ? "One day accrues per month after one year of employment." : undefined,
   }));
   const monthlyFields = paidLeaveAllowances.map((field) => ({
     key: field.monthlyKey,
     label: `${leaveLabels[field.key]} (${field.key === "sick" ? "days earned per month" : "days per month"})`,
-    fixedNote: field.key === "casual" ? "Unused days expire at month-end."
+    fixedNote: field.key === "casual" ? "Unused days become Earned Leave next year."
       : field.key === "sick" ? "Unused days carry forward across months and years." : undefined,
   }));
   const unpaidLeave = (
