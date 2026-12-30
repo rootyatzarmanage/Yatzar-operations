@@ -71,6 +71,7 @@ class AttendanceLocation(Base, TimestampMixin, SoftDeleteMixin):
     is_default: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false",
     )
+    saturday_holiday_weeks: Mapped[list[int]] = mapped_column(JSON, nullable=False, default=list, server_default="[]")
 
     shift_policy: Mapped["OfficeShiftPolicy | None"] = relationship(
         back_populates="location",
@@ -234,7 +235,8 @@ class AttendanceHoliday(Base, TimestampMixin, SoftDeleteMixin):
     __tablename__ = "attendance_holidays"
     __table_args__ = (
         Index(
-            "uq_attendance_holidays_active_date",
+            "uq_attendance_holidays_active_location_date",
+            text("COALESCE(location_id, '00000000-0000-0000-0000-000000000000'::uuid)"),
             "holiday_date",
             unique=True,
             postgresql_where=text("deleted_at IS NULL"),
@@ -242,6 +244,9 @@ class AttendanceHoliday(Base, TimestampMixin, SoftDeleteMixin):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    location_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("attendance_locations.id", ondelete="CASCADE"), nullable=True,
+    )
     holiday_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(150), nullable=False)
 

@@ -36,6 +36,7 @@ from yo.models.employee import Employee
 from yo.schemas.requests.attendance import (
     AdminAttendanceRequest,
     AttendanceHolidayRequest,
+    AttendanceHolidayPolicyRequest,
     AttendanceLocationRequest,
     AttendanceVerifyRequest,
     EmployeeAttendanceRequestCreate,
@@ -53,6 +54,7 @@ from yo.schemas.responses.attendance import (
     AttendanceDaySummaryResponse,
     AttendanceEmployeeOptionResponse,
     AttendanceHolidayResponse,
+    AttendanceHolidayCalendarResponse,
     AttendanceLiveCheckinResponse,
     AttendanceLocationResponse,
     AttendanceMonthlySummaryResponse,
@@ -87,6 +89,12 @@ DEFAULT_AUTO_ABSENT_MINUTES = 1110
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _saturday_ordinal(day: date) -> int | None:
+    if day.weekday() != 5:
+        return None
+    return (day.day - 1) // 7 + 1
 
 
 def format_hhmm(minutes: int) -> str:
@@ -288,6 +296,20 @@ def _nominatim_reverse(latitude: float, longitude: float) -> GeocodeResultRespon
 class AttendanceService:
     def __init__(self, session: AsyncSession):
         self.session = session
+
+    async def _resolve_employee_office_id(self, employee: Employee) -> UUID | None:
+        offices = list(await self.session.scalars(select(AttendanceLocation).where(
+            AttendanceLocation.location_type == "office",
+            AttendanceLocation.deleted_at.is_(None),
+        ).order_by(AttendanceLocation.is_default.desc(), AttendanceLocation.name.asc())))
+        if employee.default_attendance_location_id and any(o.id == employee.default_attendance_location_id for o in offices):
+            return employee.default_attendance_location_id
+        work_loc = (employee.work_location or "").strip().lower()
+        matched = next((o for o in offices if o.name.strip().lower() == work_loc), None) if work_loc else None
+        if matched is None and work_loc:
+            matched = next((o for o in offices if work_loc in o.name.strip().lower()), None)
+        matched = matched or next((o for o in offices if o.is_default), None) or (offices[0] if offices else None)
+        return matched.id if matched else None
 
     async def _list_active_locations(self) -> list[AttendanceLocation]:
         rows = await self.session.scalars(
@@ -708,7 +730,7 @@ class AttendanceService:
         )
         return [AttendanceHolidayResponse.model_validate(row) for row in rows]
 
-    async def list_year_holidays(self, year: int) -> list[AttendanceHolidayResponse]:
+    async def list_year_holidays(self, year: int, location_id: UUID | None = None) -> list[AttendanceHolidayResponse]:
         if year < 2000 or year > 2100:
             raise AppException("Year must be between 2000 and 2100.", 400)
         rows = await self.session.scalars(
@@ -717,10 +739,43 @@ class AttendanceService:
                 AttendanceHoliday.holiday_date >= date(year, 1, 1),
                 AttendanceHoliday.holiday_date <= date(year, 12, 31),
                 AttendanceHoliday.deleted_at.is_(None),
+                (
+                    or_(AttendanceHoliday.location_id.is_(None), AttendanceHoliday.location_id == location_id)
+                    if location_id is not None else AttendanceHoliday.location_id.is_(None)
+                ),
             )
             .order_by(AttendanceHoliday.holiday_date.asc())
         )
         return [AttendanceHolidayResponse.model_validate(row) for row in rows]
+
+    async def get_holiday_calendar(self, year: int, location_id: UUID) -> AttendanceHolidayCalendarResponse:
+        office = await self._get_active_location(location_id)
+        if office.location_type != "office":
+            raise AppException("Choose an office to manage its holiday calendar.", 400)
+        rows = await self.session.scalars(
+            select(AttendanceHoliday).where(
+                AttendanceHoliday.holiday_date.between(date(year, 1, 1), date(year, 12, 31)),
+                AttendanceHoliday.deleted_at.is_(None),
+                or_(AttendanceHoliday.location_id.is_(None), AttendanceHoliday.location_id == location_id),
+            ).order_by(AttendanceHoliday.holiday_date.asc())
+        )
+        return AttendanceHolidayCalendarResponse(
+            year=year,
+            location_id=location_id,
+            saturday_holiday_weeks=office.saturday_holiday_weeks or [],
+            holidays=[AttendanceHolidayResponse.model_validate(row) for row in rows],
+        )
+
+    async def save_saturday_holiday_policy(
+        self, location_id: UUID, payload: AttendanceHolidayPolicyRequest, actor_id: UUID,
+    ) -> AttendanceHolidayCalendarResponse:
+        office = await self._get_active_location(location_id, for_update=True)
+        if office.location_type != "office":
+            raise AppException("Choose an office to manage its holiday calendar.", 400)
+        office.saturday_holiday_weeks = payload.saturday_holiday_weeks
+        office.updated_by = actor_id
+        await self.session.flush()
+        return await self.get_holiday_calendar(self.now_local().year, location_id)
 
     async def get_yearly_leave_policy(self, year: int) -> YearlyLeavePolicyResponse:
         if year < 2000 or year > 2100:
@@ -890,9 +945,14 @@ class AttendanceService:
         payload: AttendanceHolidayRequest,
         actor_id: UUID,
     ) -> AttendanceHolidayResponse:
+        if payload.location_id is not None:
+            office = await self._get_active_location(payload.location_id)
+            if office.location_type != "office":
+                raise AppException("Choose an office for this holiday.", 400)
         existing = await self.session.scalar(
             select(AttendanceHoliday.id).where(
                 AttendanceHoliday.holiday_date == payload.holiday_date,
+                AttendanceHoliday.location_id == payload.location_id,
                 AttendanceHoliday.deleted_at.is_(None),
             )
         )
@@ -901,6 +961,7 @@ class AttendanceService:
         holiday = AttendanceHoliday(
             holiday_date=payload.holiday_date,
             name=payload.name,
+            location_id=payload.location_id,
             created_by=actor_id,
             updated_by=actor_id,
         )
@@ -2017,18 +2078,23 @@ class AttendanceService:
         if employee.date_of_joining and start < employee.date_of_joining:
             raise AppException("Cannot submit an attendance request before your joining date.", 400)
 
+        employee_office_id = await self._resolve_employee_office_id(employee)
         holidays = set(await self.session.scalars(
             select(AttendanceHoliday.holiday_date).where(
                 AttendanceHoliday.holiday_date.between(start, end),
                 AttendanceHoliday.deleted_at.is_(None),
+                or_(AttendanceHoliday.location_id.is_(None), AttendanceHoliday.location_id == employee_office_id),
             )
         ))
+        office = await self.session.get(AttendanceLocation, employee_office_id) if employee_office_id else None
 
         # All dates share one transaction so a failed date rolls back the whole range.
         requests: list[AttendanceRequestItemResponse] = []
         for offset in range((end - start).days + 1):
             day = start + timedelta(days=offset)
-            if day.weekday() == 6 or day in holidays:
+            ordinal = _saturday_ordinal(day)
+            recurring = bool(office and ordinal in (office.saturday_holiday_weeks or []))
+            if day.weekday() == 6 or recurring or day in holidays:
                 continue
             single_day = payload.model_copy(update={"request_date": day, "request_end_date": None})
             requests.append(await self.create_employee_request(employee, single_day, actor_id))
@@ -2050,12 +2116,18 @@ class AttendanceService:
         if employee.date_of_joining and req_date < employee.date_of_joining:
             raise AppException("Cannot submit an attendance request before your joining date.", 400)
 
+        office_id = await self._resolve_employee_office_id(employee)
+        office = await self.session.get(AttendanceLocation, office_id) if office_id else None
         holiday = await self.session.scalar(
             select(AttendanceHoliday).where(
                 AttendanceHoliday.holiday_date == req_date,
                 AttendanceHoliday.deleted_at.is_(None),
+                or_(AttendanceHoliday.location_id.is_(None), AttendanceHoliday.location_id == office_id),
             )
         )
+        ordinal = _saturday_ordinal(req_date)
+        if req_date.weekday() == 6 or (office and ordinal in (office.saturday_holiday_weeks or [])):
+            raise AppException("Attendance requests are not available on a weekly off or holiday.", 400)
         is_weekend = req_date.weekday() == 6
 
         # Keep this lock until commit so requests from other submissions cannot
@@ -2667,16 +2739,19 @@ class AttendanceService:
             for o in office_locations:
                 office_shift_map[o.id] = self._build_shift_scale(o.name, office_pols.get(o.id))
 
+        employee_office_id = await self._resolve_employee_office_id(employee)
         holidays = list(
             await self.session.scalars(
                 select(AttendanceHoliday).where(
                     AttendanceHoliday.holiday_date >= start_date,
                     AttendanceHoliday.holiday_date <= end_date,
                     AttendanceHoliday.deleted_at.is_(None),
+                    or_(AttendanceHoliday.location_id.is_(None), AttendanceHoliday.location_id == employee_office_id),
                 )
             )
         )
         holiday_map = {h.holiday_date: h.name for h in holidays}
+        employee_office = next((o for o in office_locations if o.id == employee_office_id), None)
 
         records = list(
             await self.session.scalars(
@@ -2782,8 +2857,14 @@ class AttendanceService:
         for offset in range(total_days):
             d = start_date + timedelta(days=offset)
             is_today = d == today
-            is_weekend = d.weekday() == 6
+            saturday_ordinal = _saturday_ordinal(d)
+            recurring_saturday_holiday = bool(
+                employee_office and saturday_ordinal in (employee_office.saturday_holiday_weeks or [])
+            )
+            is_weekend = d.weekday() == 6 or recurring_saturday_holiday
             holiday_name = holiday_map.get(d)
+            if recurring_saturday_holiday and not holiday_name:
+                holiday_name = f"{saturday_ordinal}{'nd' if saturday_ordinal == 2 else 'th'} Saturday"
             is_holiday = holiday_name is not None
             before_joining = employee.date_of_joining is not None and d < employee.date_of_joining
             rec = record_map.get(d)
@@ -3001,14 +3082,13 @@ class AttendanceService:
                 if not sl.pending and sl.status in {"present", "duty", "leave", "holiday"}:
                     payable_slots += 1
 
-                counted = (d < today) or (
-                    is_today
-                    and not is_live
-                    and (now_min >= cutoff or sl.status == "present")
-                )
-                unpaid_holiday = d in sandwich_days and (is_weekend or is_holiday)
-                if counted and not sl.pending and sl.status in {"present", "absent", "duty"} and not unpaid_holiday:
-                    total_expected += slot_credit_m
+
+            required_minutes = 0
+            if not before_joining and not is_weekend and not is_holiday:
+                for slot in (m_slot, a_slot):
+                    if slot.status != "leave" or slot.pending:
+                        required_minutes += slot_credit_m
+            total_expected += required_minutes
 
             total_worked += worked_min
 
@@ -3088,6 +3168,7 @@ class AttendanceService:
                     afternoon=a_slot,
                     worked_minutes=worked_min,
                     worked_display=format_hhmm(worked_min),
+                    expected_minutes=required_minutes,
                     payable_minutes=0 if before_joining else day_shift.full_day_minutes * payable_slots // 2,
                     shift_name=day_shift.office_name,
                     reg_pending=reg_pending,

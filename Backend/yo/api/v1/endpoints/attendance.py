@@ -18,6 +18,7 @@ from yo.schemas.requests.attendance import (
     AdminAttendanceRequest,
     ApprovalDecisionRequest,
     AttendanceHolidayRequest,
+    AttendanceHolidayPolicyRequest,
     AttendanceLocationRequest,
     AttendanceVerifyRequest,
     BulkApprovalDecisionRequest,
@@ -35,6 +36,7 @@ from yo.schemas.responses.attendance import (
     AttendanceApprovalListResponse,
     AttendanceEmployeeOptionResponse,
     AttendanceHolidayResponse,
+    AttendanceHolidayCalendarResponse,
     AttendanceLeaveDocumentResponse,
     AttendanceLeaveDocumentsResponse,
     AttendanceLocationResponse,
@@ -239,7 +241,7 @@ async def get_employee_leave_policy(
         earned_leave_credit_days=await service.get_earned_leave_credit(employee, year),
         yearly=await service.get_yearly_leave_policy(year),
         monthly=await service.get_monthly_leave_policy(year, month),
-        holidays=await service.list_year_holidays(year),
+        holidays=await service.list_year_holidays(year, await service._resolve_employee_office_id(employee)),
         yearly_used=y_used,
         yearly_pending=y_pend,
         monthly_used=m_used,
@@ -588,6 +590,30 @@ async def create_attendance_holiday(
     require_super_admin(current_user)
     data = await AttendanceService(session).create_holiday(payload, actor_id=current_user.id)
     return SuccessResponse(message="Holiday added", data=data)
+
+
+@router.get("/holidays", response_model=SuccessResponse[AttendanceHolidayCalendarResponse])
+async def get_attendance_holiday_calendar(
+    session: DatabaseSession,
+    current_user: CurrentUser,
+    year: int = Query(..., ge=2000, le=2100),
+    location_id: UUID = Query(...),
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).get_holiday_calendar(year, location_id)
+    return SuccessResponse(data=data)
+
+
+@router.put("/holidays/saturday-policy/{location_id}", response_model=SuccessResponse[AttendanceHolidayCalendarResponse])
+async def save_attendance_saturday_holiday_policy(
+    location_id: UUID,
+    payload: AttendanceHolidayPolicyRequest,
+    session: DatabaseSession,
+    current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    data = await AttendanceService(session).save_saturday_holiday_policy(location_id, payload, current_user.id)
+    return SuccessResponse(message="Saturday holiday policy saved", data=data)
 
 
 @router.delete("/holidays/{holiday_id}", response_model=SuccessResponse[dict[str, str]])

@@ -147,9 +147,17 @@ export type ClientIpInfo = {
 
 export type AttendanceHoliday = {
   id: string;
+  location_id: string | null;
   holiday_date: string;
   name: string;
   created_at: string;
+};
+
+export type AttendanceHolidayCalendar = {
+  year: number;
+  location_id: string;
+  saturday_holiday_weeks: number[];
+  holidays: AttendanceHoliday[];
 };
 
 export type YearlyLeavePolicy = {
@@ -266,6 +274,7 @@ export type AttendanceDaySummary = {
   afternoon: AttendanceSlot;
   worked_minutes: number;
   worked_display: string;
+  expected_minutes: number;
   payable_minutes?: number;
   shift_name?: string | null;
   reg_pending: boolean;
@@ -516,7 +525,18 @@ export function saveMonthlyLeavePolicy(
   );
 }
 
-export function createAttendanceHoliday(payload: { holiday_date: string; name: string }) {
+export function getAttendanceHolidayCalendar(year: number, locationId: string) {
+  return request<AttendanceHolidayCalendar>(`/attendance/holidays?year=${year}&location_id=${encodeURIComponent(locationId)}`);
+}
+
+export function saveAttendanceSaturdayPolicy(locationId: string, payload: { saturday_holiday_weeks: number[] }) {
+  return request<AttendanceHolidayCalendar>(`/attendance/holidays/saturday-policy/${encodeURIComponent(locationId)}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createAttendanceHoliday(payload: { holiday_date: string; name: string; location_id: string }) {
   return request<AttendanceHoliday>("/attendance/holidays", {
     method: "POST",
     body: JSON.stringify(payload),

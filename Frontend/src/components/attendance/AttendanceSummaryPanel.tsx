@@ -1054,10 +1054,10 @@ export default function AttendanceSummaryPanel({
                   <div className="order-2 flex items-center justify-end gap-2 md:order-none">
                     <div className="text-right">
                       <div className="text-sm font-bold text-gray-800 dark:text-white/90">
-                        {formatHM(dayWorked)}
+                        {formatHM(dayWorked)} / {formatHM(day.expected_minutes)}
                       </div>
                       <div className="text-[11px] text-gray-500 dark:text-gray-400">
-                        Hrs worked
+                        Worked / mandatory
                       </div>
                       {day.reg_pending && (
                         <span className="mt-0.5 inline-block rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
@@ -1143,18 +1143,13 @@ export default function AttendanceSummaryPanel({
               <>
                 <SummaryStat
                   border="border-success-500"
-                  label="Worked"
-                  value={`${formatHM(totalWorkedWithLive)} h`}
+                  label="Worked / mandatory"
+                  value={`${formatHM(totalWorkedWithLive)} / ${formatHM(totals.expected_minutes)} h`}
                 />
                 <SummaryStat
                   border="border-[#6b4de0]"
                   label="On Duty credit"
                   value={`${formatHM(totals.on_duty_credit_minutes)} h`}
-                />
-                <SummaryStat
-                  border="border-brand-500"
-                  label="Expected so far"
-                  value={`${formatHM(totals.expected_minutes)} h`}
                 />
                 <SummaryStat
                   border={
@@ -1289,7 +1284,7 @@ function AttendanceWeekTable({
   liveElapsedMinutes: number | null;
 }) {
   const columns = [
-    "Date", "First in", "Last out", "Total hours", "Payable hours", "Status",
+    "Date", "First in", "Last out", "Worked / mandatory", "Payable hours", "Status",
     "Shift", "Regularization",
   ];
 
@@ -1332,7 +1327,7 @@ function AttendanceWeekTable({
                   {day.out_display ?? "—"}
                   {day.out_status_text && <div className={detailClass}>{day.out_status_text}</div>}
                 </td>
-                <td className={`${cellClass} tabular-nums`}>{worked > 0 || day.in_display ? formatHM(worked) : "—"}</td>
+                <td className={`${cellClass} whitespace-nowrap tabular-nums`}>{formatHM(worked)} / {formatHM(day.expected_minutes)}</td>
                 <td className={`${cellClass} tabular-nums`}>{day.payable_minutes ? formatHM(day.payable_minutes) : "—"}</td>
                 <td className={`${cellClass} min-w-48`}>
                   <div className="flex flex-wrap gap-1">

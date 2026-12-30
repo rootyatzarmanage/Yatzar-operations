@@ -226,6 +226,7 @@ class MonthlyLeavePolicyRequest(BaseModel):
 class AttendanceHolidayRequest(BaseModel):
     holiday_date: date
     name: str = Field(min_length=1, max_length=150)
+    location_id: UUID | None = None
 
     model_config = ConfigDict(extra="forbid")
 
@@ -236,6 +237,19 @@ class AttendanceHolidayRequest(BaseModel):
         if not cleaned:
             raise ValueError("Holiday name is required.")
         return cleaned
+
+
+class AttendanceHolidayPolicyRequest(BaseModel):
+    saturday_holiday_weeks: list[int] = Field(default_factory=list, max_length=5)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("saturday_holiday_weeks")
+    @classmethod
+    def validate_saturday_weeks(cls, weeks: list[int]) -> list[int]:
+        if any(week < 1 or week > 5 for week in weeks):
+            raise ValueError("Saturday week must be between 1 and 5.")
+        return sorted(set(weeks))
 
 
 class EmployeeCheckInRequest(BaseModel):

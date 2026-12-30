@@ -19,6 +19,7 @@ class AttendanceLocationResponse(BaseModel):
     allowed_ips: list[str] = Field(default_factory=list)
     verification_mode: str
     is_default: bool = False
+    saturday_holiday_weeks: list[int] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 
@@ -125,11 +126,19 @@ class ClientIpResponse(BaseModel):
 
 class AttendanceHolidayResponse(BaseModel):
     id: UUID
+    location_id: UUID | None = None
     holiday_date: date
     name: str
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class AttendanceHolidayCalendarResponse(BaseModel):
+    year: int
+    location_id: UUID
+    saturday_holiday_weeks: list[int] = Field(default_factory=list)
+    holidays: list[AttendanceHolidayResponse] = Field(default_factory=list)
 
 
 class YearlyLeavePolicyResponse(BaseModel):
@@ -226,6 +235,7 @@ class AttendanceDaySummaryResponse(BaseModel):
     afternoon: AttendanceSlotResponse
     worked_minutes: int = 0
     worked_display: str = "00:00"
+    expected_minutes: int = 0
     payable_minutes: int = 0
     shift_name: str | None = None
     reg_pending: bool = False
