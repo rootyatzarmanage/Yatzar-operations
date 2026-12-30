@@ -25,6 +25,17 @@ export function casualDaysRemaining(policy: EmployeeLeavePolicy): number {
   return Math.max(0, policy.monthly.max_casual_leave_days - policy.monthly_used.casual - policy.monthly_pending.casual);
 }
 
+export function earnedLeaveAllowance(policy: EmployeeLeavePolicy): number {
+  return Math.min(policy.earned_leave_credit_days ?? 0, policy.yearly.privilege_leave_days);
+}
+
+export function earnedLeaveRemaining(policy: EmployeeLeavePolicy, monthly = false): number {
+  const yearly = earnedLeaveAllowance(policy) - policy.yearly_used.priv - policy.yearly_pending.priv;
+  if (!monthly) return Math.max(0, yearly);
+  const month = policy.monthly.max_privilege_leave_days - policy.monthly_used.priv - policy.monthly_pending.priv;
+  return Math.max(0, Math.min(yearly, month));
+}
+
 export function formatLeaveDays(value: number): string {
   const quantity = Number.isInteger(value) ? String(value) : value.toFixed(1);
   return `${quantity} ${value > 0 && value <= 1 ? "day" : "days"}`;

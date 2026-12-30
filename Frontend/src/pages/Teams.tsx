@@ -18,6 +18,7 @@ import {
 import { getVisiblePageNumbers } from "@/utils/pagination";
 import { useClickOutside } from "@/hooks/useClickOutside";
 import { useAutoDismissMessage } from "@/hooks/useAutoDismissMessage";
+import { usePageView } from "@/hooks/usePageQuery";
 import { listCountries, listDistricts, listStates } from "@/api/locations";
 import {
   saveEmployeeDraft,
@@ -26,6 +27,7 @@ import {
   type EmployeeDraft,
 } from "@/api/employeeDrafts";
 import { FieldControl } from "@/components/teams/EmployeeFormControls";
+import EmployeeTimeline from "@/components/teams/EmployeeTimeline";
 import { EmployeeDocumentDownload } from "@/components/teams/EmployeeDocumentDownload";
 import {
   employeeDocumentsFields,
@@ -543,6 +545,7 @@ export default function Teams() {
   const [selectedCodes, setSelectedCodes] = useState<string[]>([]);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Team | null>(null);
+  const [previewTab, setPreviewTab] = usePageView("employee_tab", ["overview", "timeline"], "overview");
   const [previewEmployee, setPreviewEmployee] = useState<EmployeeRecord | null>(null);
   const [previewSalaryProfile, setPreviewSalaryProfile] = useState<PayrollProfile | null>(null);
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
@@ -590,6 +593,7 @@ export default function Teams() {
     if (!params.has("employee_id") && !params.has("employee_action")) return;
     params.delete("employee_id");
     params.delete("employee_action");
+    params.delete("employee_tab");
     navigate({ pathname: location.pathname, search: params.toString() ? `?${params}` : "" }, { replace: true });
   };
   useEffect(() => {
@@ -1385,12 +1389,34 @@ export default function Teams() {
               )}
             </div>
           </div>
+          {!isLoadingPreview && previewEmployee && (
+            <div role="tablist" aria-label="Employee details" className="flex px-5 md:px-7">
+              {(["overview", "timeline"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  id={`employee-tab-${tab}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={previewTab === tab}
+                  aria-controls="employee-preview-panel"
+                  onClick={() => setPreviewTab(tab)}
+                  className="app-tab"
+                >
+                  {tab === "overview" ? "Overview" : "Timeline"}
+                </button>
+              ))}
+            </div>
+          )}
           {isLoadingPreview ? (
             <div className="p-8 text-center text-sm text-gray-500 dark:text-gray-400">
               Loading employee details…
             </div>
+          ) : previewEmployee && previewTab === "timeline" ? (
+            <div id="employee-preview-panel" role="tabpanel" aria-labelledby="employee-tab-timeline" className="p-5 md:p-7">
+              <EmployeeTimeline key={previewEmployee.id} employeeId={previewEmployee.id} />
+            </div>
           ) : previewEmployee ? (
-            <div className="space-y-6 p-5 md:p-7">
+            <div id="employee-preview-panel" role="tabpanel" aria-labelledby="employee-tab-overview" className="space-y-6 p-5 md:p-7">
               {previewEmployee.photo && (
                 <img
                   src={getEmployeeFileUrl(previewEmployee.photo)}

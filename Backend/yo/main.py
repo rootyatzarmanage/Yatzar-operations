@@ -44,6 +44,10 @@ async def lifespan(application: FastAPI):
     logger.info("Starting %s", settings.PROJECT_NAME)
     warn_secret_fallbacks()
     warn_rsvp_secret_fallback()
+    from yo.services.attendance_worker import run_attendance_worker
+
+    attendance_stop = asyncio.Event()
+    attendance_task = asyncio.create_task(run_attendance_worker(attendance_stop), name="attendance-worker")
     worker_stop = None
     worker_task = None
     if settings.MAIL_WORKER_ENABLED:
@@ -55,6 +59,8 @@ async def lifespan(application: FastAPI):
     try:
         yield
     finally:
+        attendance_stop.set()
+        await attendance_task
         if worker_task is not None:
             worker_stop.set()
             await worker_task

@@ -8,7 +8,7 @@ import {
   type EmployeeAttendanceLocation,
   type EmployeeLeavePolicy,
 } from "@/api/attendance";
-import { casualDaysRemaining, formatLeaveDays, leaveLabels, paidLeaveAllowances } from "@/components/attendance/leaveTypes";
+import { casualDaysRemaining, earnedLeaveRemaining, formatLeaveDays, leaveLabels, paidLeaveAllowances } from "@/components/attendance/leaveTypes";
 import TimeSelect from "@/components/attendance/TimeSelect";
 
 type RequestType = "duty" | "leave" | "reg";
@@ -53,6 +53,7 @@ export default function NewRequestModal({
 }: Props) {
   const [requestType, setRequestType] = useState<RequestType>(initialType);
   const [requestDate, setRequestDate] = useState(initialDate);
+  const [endDate, setEndDate] = useState(initialDate);
   const [slot, setSlot] = useState<SlotType>("full");
 
   const dutySites = locations.filter((l) => l.location_type !== "office");
@@ -65,7 +66,11 @@ export default function NewRequestModal({
   const [checkInTime, setCheckInTime] = useState(formatHHMM(shift.start_minutes));
   const [checkOutTime, setCheckOutTime] = useState(formatHHMM(shift.end_minutes));
   const [reason, setReason] = useState("");
+  const [documents, setDocuments] = useState<File[]>([]);
   const period = requestDate.slice(0, 7);
+  const isRange = endDate > requestDate;
+  const minDate = requestType === "reg" ? undefined : today;
+  const maxDate = requestType === "reg" ? today : undefined;
   const [policyResult, setPolicyResult] = useState<{ period: string; policy: EmployeeLeavePolicy } | null>(null);
   const policy = policyResult?.period === period ? policyResult.policy : null;
   const [submitting, setSubmitting] = useState(false);
@@ -92,6 +97,7 @@ export default function NewRequestModal({
     if (!policy || !allowance) return null;
     if (key === "sick") return policy.medical_available_days;
     if (key === "casual") return casualDaysRemaining(policy);
+    if (key === "priv") return earnedLeaveRemaining(policy, true);
     return Math.max(0, Math.min(
       policy.yearly[allowance.annualKey] - policy.yearly_used[key] - policy.yearly_pending[key],
       policy.monthly[allowance.monthlyKey] - policy.monthly_used[key] - policy.monthly_pending[key],
@@ -113,8 +119,8 @@ export default function NewRequestModal({
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setError("");
-    if (!requestDate) {
-      setError("Pick a date first.");
+    if (!requestDate || !endDate || endDate < requestDate) {
+      setError("Choose a From date and a To date on or after it.");
       return;
     }
 
@@ -133,6 +139,7 @@ export default function NewRequestModal({
       await createEmployeeAttendanceRequest({
         request_type: requestType,
         request_date: requestDate,
+        request_end_date: isRange ? endDate : undefined,
         slot: requestType === "reg" ? "full" : slot,
         leave_key: requestType === "leave" && leaveKey ? leaveKey : null,
         location_id:
@@ -144,7 +151,7 @@ export default function NewRequestModal({
         check_in_time: requestType === "reg" ? checkInTime : null,
         check_out_time: requestType === "reg" ? checkOutTime : null,
         reason: reason.trim() || null,
-      });
+      }, requestType === "leave" ? documents : []);
       await onSubmitted();
       onClose();
     } catch (reasonErr) {
@@ -163,7 +170,7 @@ export default function NewRequestModal({
       aria-modal="true"
       aria-labelledby="new-attendance-request-title"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (!submitting && event.target === event.currentTarget) onClose();
       }}
     >
       <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl dark:border-gray-800 dark:bg-gray-dark sm:p-6">
@@ -177,6 +184,7 @@ export default function NewRequestModal({
           <button
             type="button"
             onClick={onClose}
+            disabled={submitting}
             aria-label="Close"
             className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10"
           >
@@ -212,6 +220,10 @@ export default function NewRequestModal({
                 aria-pressed={requestType === t}
                 onClick={() => {
                   setRequestType(t);
+                  if ((t === "reg" && endDate > today) || (t !== "reg" && requestDate < today)) {
+                    setRequestDate(today);
+                    setEndDate(today);
+                  }
                   setError("");
                 }}
                 className={`flex-1 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
@@ -227,56 +239,82 @@ export default function NewRequestModal({
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label
-                htmlFor="req-date"
-                className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
-              >
-                Date
+              <label htmlFor="req-date" className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
+                From date
               </label>
               <input
                 id="req-date"
                 type="date"
+                required
+                min={minDate}
+                max={maxDate}
                 value={requestDate}
-                onChange={(event) => setRequestDate(event.target.value)}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setRequestDate(next);
+                  if (endDate === requestDate || (next && endDate < next)) setEndDate(next);
+                }}
                 className={inputClass}
               />
             </div>
-
-            {requestType !== "reg" && (
-              <div>
-                <span className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
-                  Slot
-                </span>
-                <div
-                  className="inline-flex h-10 w-full rounded-lg border border-gray-200 bg-gray-50 p-0.5 dark:border-gray-700 dark:bg-gray-900"
-                  role="group"
-                  aria-label="Slot"
-                >
-                  {(
-                    [
-                      ["full", "Full day"],
-                      ["morning", "Morning (½ day)"],
-                      ["afternoon", "Afternoon (½ day)"],
-                    ] as const
-                  ).map(([s, label]) => (
-                    <button
-                      key={s}
-                      type="button"
-                      aria-pressed={slot === s}
-                      onClick={() => setSlot(s)}
-                      className={`flex-1 rounded-md px-2 text-xs font-semibold transition ${
-                        slot === s
-                          ? "bg-white text-gray-900 shadow-xs dark:bg-gray-800 dark:text-white"
-                          : "text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            <div>
+              <label htmlFor="req-end-date" className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
+                To date
+              </label>
+              <input
+                id="req-end-date"
+                type="date"
+                required
+                min={requestDate || minDate}
+                max={maxDate}
+                value={endDate}
+                onChange={(event) => setEndDate(event.target.value)}
+                className={inputClass}
+              />
+            </div>
           </div>
+
+          {isRange && (
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              The same {requestType === "reg" ? "punch times apply" : "slot applies"} to each working day. Weekly offs and paid holidays are skipped.
+            </p>
+          )}
+
+          {requestType !== "reg" && (
+            <div>
+              <span className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">Slot</span>
+              <div
+                className="inline-flex h-10 w-full rounded-lg border border-gray-200 bg-gray-50 p-0.5 dark:border-gray-700 dark:bg-gray-900"
+                role="group"
+                aria-label="Slot"
+              >
+                {([
+                  ["full", "Full day"],
+                  ["morning", "Morning (½ day)"],
+                  ["afternoon", "Afternoon (½ day)"],
+                ] as const).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={slot === value}
+                    onClick={() => setSlot(value)}
+                    title={value === "morning"
+                      ? `${formatClock(shift.morning_start_minutes)} – ${formatClock(shift.morning_end_minutes)}`
+                      : value === "afternoon"
+                        ? `${formatClock(shift.afternoon_start_minutes)} – ${formatClock(shift.afternoon_end_minutes)}`
+                        : undefined}
+                    className={`flex-1 rounded-md px-2 text-xs font-semibold transition ${
+                      slot === value
+                        ? "bg-white text-gray-900 shadow-xs dark:bg-gray-800 dark:text-white"
+                        : "text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {requestType === "duty" && (
             <div className="space-y-3">
@@ -342,12 +380,12 @@ export default function NewRequestModal({
                 </option>
                 {leaveOptions.map((key) => {
                   const left = paidDaysLeft(key);
-                  return <option key={key} value={key}>{leaveLabels[key]}{left === null ? "" : ` · ${formatLeaveDays(left)} of paid leave left`}</option>;
+                  return <option key={key} value={key}>{leaveLabels[key]}{left === null || isRange ? "" : ` · ${formatLeaveDays(left)} of paid leave left`}</option>;
                 })}
               </select>
               {leaveKey === "casual" && (
                 <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">
-                  {casualRemaining !== null && casualRemaining > 0 && (
+                  {!isRange && casualRemaining !== null && casualRemaining > 0 && (
                     <span className="mb-1 block">
                       This request uses {formatLeaveDays(Math.min(requestedDays, casualRemaining))} of Casual Leave.
                       {" "}{formatLeaveDays(Math.max(0, casualRemaining - requestedDays))} will remain for this month.
@@ -366,12 +404,47 @@ export default function NewRequestModal({
                   Upload Medical Leave proof in Documents by the end of the leave month to keep these days paid.
                 </p>
               )}
-              {estimatedUnpaid > 0 && (
+              {!isRange && estimatedUnpaid > 0 && (
                 <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">
                   {leaveKey === "lwp"
                     ? `Approval will deduct ${estimatedUnpaid} day(s) from payroll.`
                     : `Based on the current balance, ${estimatedUnpaid} day(s) will be unpaid if approved.`}
                 </p>
+              )}
+            </div>
+          )}
+
+          {requestType === "leave" && (
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-gray-200 px-3 text-sm font-medium text-brand-500 focus-within:ring-2 focus-within:ring-brand-500/30 dark:border-gray-700">
+                Attach documents
+                <input
+                  type="file"
+                  multiple
+                  accept=".pdf,.jpg,.jpeg,.png,.gif,.webp"
+                  className="sr-only"
+                  onChange={(event) => {
+                    const files = Array.from(event.target.files ?? []);
+                    event.target.value = "";
+                    if (!files.length) return;
+                    if (files.length > 10 || files.some((file) => file.size > 5 * 1024 * 1024)) {
+                      setError("Attach up to 10 documents of 5 MB each.");
+                      return;
+                    }
+                    setDocuments(files);
+                    setError("");
+                  }}
+                />
+              </label>
+              {documents.length > 0 && (
+                <>
+                  <span className="min-w-0 break-all text-xs text-gray-600 dark:text-gray-300">
+                    {documents.map((file) => file.name).join(", ")}
+                  </span>
+                  <button type="button" onClick={() => setDocuments([])} className="text-xs text-brand-500">
+                    Clear
+                  </button>
+                </>
               )}
             </div>
           )}
@@ -418,25 +491,19 @@ export default function NewRequestModal({
             </label>
             <textarea
               id="req-why"
-              rows={2}
+              rows={1}
+              maxLength={500}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
-              placeholder="Short reason for your manager"
               className="w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm text-gray-800 outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-500/15 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
             />
           </div>
-
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            Morning is {formatClock(shift.morning_start_minutes)} –{" "}
-            {formatClock(shift.morning_end_minutes)} and afternoon is{" "}
-            {formatClock(shift.afternoon_start_minutes)} –{" "}
-            {formatClock(shift.afternoon_end_minutes)}.
-          </p>
 
           <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"
               onClick={onClose}
+              disabled={submitting}
               className="h-10 rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/5"
             >
               Cancel

@@ -1,10 +1,11 @@
 from datetime import datetime, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import cast, func, or_, select, String
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
+from yo.models.audit_log import AuditLog
 from yo.models.employee import Employee
 from yo.models.workspace import Workspace
 from yo.models.permission import Role
@@ -31,6 +32,23 @@ class EmployeeRepository:
             query = query.with_for_update(of=Employee)
         result = await self.session.execute(query)
         return result.unique().scalar_one_or_none()
+
+    async def list_designation_audit(self, employee_id: UUID):
+        designation = AuditLog.changed_values["designation"]
+        status = AuditLog.changed_values["status"]
+        result = await self.session.execute(
+            select(AuditLog.id, AuditLog.event_at, AuditLog.action, designation, status)
+            .where(
+                AuditLog.entity_id == str(employee_id),
+                AuditLog.entity_type == "Employees",
+                AuditLog.outcome == "success",
+                AuditLog.deleted_at.is_(None),
+                AuditLog.action.in_(("created", "updated")),
+                or_(designation.as_string().is_not(None), status.as_string().is_not(None)),
+            )
+            .order_by(AuditLog.event_at, AuditLog.id)
+        )
+        return result.all()
 
     async def get_active_employee_for_user(self, user_id: UUID) -> Employee | None:
         result = await self.session.execute(
@@ -168,7 +186,8 @@ class EmployeeRepository:
 
     async def create_employee(self, values: dict) -> Employee:
         async with self.session.begin_nested():
-            employee = Employee(**values)
+            # Audit capture runs before INSERT assigns column defaults.
+            employee = Employee(**{"id": uuid4(), **values})
             self.session.add(employee)
             await self.session.flush()
             return await self.get_employee(employee.id)

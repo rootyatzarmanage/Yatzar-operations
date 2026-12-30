@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import Response
 from pydantic import ValidationError
+from starlette.datastructures import UploadFile as FormUploadFile
 
 from yo.core.auth.dependencies import CurrentUser
 from yo.core.email import smtp_configured
@@ -14,6 +15,7 @@ from yo.core.schemas.responses import SuccessResponse
 from yo.core.storage import read_image
 from yo.models.attendance import AttendanceLeaveAttachment
 from yo.schemas.requests.attendance import (
+    AdminAttendanceRequest,
     ApprovalDecisionRequest,
     AttendanceHolidayRequest,
     AttendanceLocationRequest,
@@ -27,6 +29,7 @@ from yo.schemas.requests.attendance import (
     MonthlyLeavePolicyRequest,
     OfficeShiftPolicyUpdateRequest,
     YearlyLeavePolicyRequest,
+    parse_hhmm,
 )
 from yo.schemas.responses.attendance import (
     AttendanceApprovalListResponse,
@@ -52,7 +55,7 @@ from yo.schemas.responses.attendance import (
 from yo.repositories.employee import EmployeeRepository
 from yo.services.attendance import AttendanceService, resolve_client_ip
 from yo.core.leave_types import LeaveType, eligible_leave_types, one_year_eligibility_date
-from yo.services.attendance_documents import AttendanceDocumentsService
+from yo.services.attendance_documents import AttendanceDocumentsService, MAX_ATTACHMENTS
 from yo.services.sick_leave import medical_available_days, sick_document_due_date
 from yo.schemas.requests.attendance_mail import AttendanceSmtpSettings, AttendanceSmtpUpdate
 from yo.services.attendance_mail import get_attendance_mail_row, send_attendance_mail
@@ -233,6 +236,7 @@ async def get_employee_leave_policy(
     data = EmployeeLeavePolicyResponse(
         eligible_leave_types=eligible,
         medical_available_days=medical_balance,
+        earned_leave_credit_days=await service.get_earned_leave_credit(employee, year),
         yearly=await service.get_yearly_leave_policy(year),
         monthly=await service.get_monthly_leave_policy(year, month),
         holidays=await service.list_year_holidays(year),
@@ -295,9 +299,9 @@ async def verify_employee_checkin(
     session: DatabaseSession,
     current_user: CurrentUser,
 ):
-    await _require_active_employee(session, current_user)
+    employee = await _require_active_employee(session, current_user)
     client_ip, _ = await resolve_client_ip(request)
-    data = await AttendanceService(session).verify_employee_checkin(payload, client_ip=client_ip)
+    data = await AttendanceService(session).verify_employee_checkin(employee, payload, client_ip=client_ip)
     return SuccessResponse(data=data)
 
 
@@ -318,12 +322,14 @@ async def employee_check_in(
     latitude: float | None = Form(None),
     longitude: float | None = Form(None),
     note: str | None = Form(None),
+    late_reason: str | None = Form(None),
     selfie: UploadFile = File(...),
 ):
     employee = await _require_active_employee(session, current_user)
     try:
         payload = EmployeeCheckInRequest(
-            location_id=location_id, latitude=latitude, longitude=longitude, note=note,
+            location_id=location_id, latitude=latitude, longitude=longitude,
+            note=note, late_reason=late_reason,
         )
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.errors()[0]["msg"]) from exc
@@ -334,7 +340,7 @@ async def employee_check_in(
     )
     await _queue_flag_emails(session, background, flag_ids)
     msg = (
-        "Checked in late after grace period — flagged for approval."
+        "Late check-in sent for approval."
         if data.live_checkin and data.live_checkin.is_flagged
         else "Checked in successfully."
     )
@@ -343,13 +349,17 @@ async def employee_check_in(
 
 @router.post("/employee/check-out", response_model=SuccessResponse[AttendanceWeeklySummaryResponse])
 async def employee_check_out(
-    payload: EmployeeCheckOutRequest,
     background: BackgroundTasks,
     session: DatabaseSession,
     current_user: CurrentUser,
+    selfie: UploadFile = File(...),
+    note: str | None = Form(None, max_length=500),
 ):
     employee = await _require_active_employee(session, current_user)
-    data, flag_ids = await AttendanceService(session).check_out(employee, payload, actor_id=current_user.id)
+    selfie_bytes, _ = await read_image(selfie)
+    data, flag_ids = await AttendanceService(session).check_out(
+        employee, EmployeeCheckOutRequest(note=note), actor_id=current_user.id, selfie=selfie_bytes,
+    )
     await _queue_flag_emails(session, background, flag_ids)
     return SuccessResponse(message="Checked out successfully.", data=data)
 
@@ -360,19 +370,56 @@ async def employee_check_out(
     response_model=SuccessResponse[AttendanceRequestItemResponse],
 )
 async def create_employee_attendance_request(
-    payload: EmployeeAttendanceRequestCreate,
+    request: Request,
     background: BackgroundTasks,
     session: DatabaseSession,
     current_user: CurrentUser,
 ):
     employee = await _require_active_employee(session, current_user)
     await RoleService(session).check_permission(current_user, "attendance", "create")
-    data = await AttendanceService(session).create_employee_request(
-        employee, payload, actor_id=current_user.id
-    )
+    service = AttendanceService(session)
+
+    async def submit(payload: EmployeeAttendanceRequestCreate, files: list[FormUploadFile]):
+        if files and payload.request_type != "leave":
+            raise HTTPException(400, "Documents can be attached to Leave requests.")
+        requests = await service.create_employee_requests(employee, payload, actor_id=current_user.id)
+        if files:
+            documents = AttendanceDocumentsService(session)
+            for item in requests:
+                for file in files:
+                    await file.seek(0)
+                await documents.save_documents(employee.id, item.id, "", files)
+        return requests
+
+    try:
+        if request.headers.get("content-type", "").startswith("multipart/form-data"):
+            async with request.form(max_files=MAX_ATTACHMENTS, max_fields=1) as form:
+                payload = EmployeeAttendanceRequestCreate.model_validate_json(form.get("details"))
+                files = form.getlist("files")
+                if not all(isinstance(file, FormUploadFile) for file in files):
+                    raise HTTPException(422, "Attach valid document files.")
+                requests = await submit(payload, files)
+        else:
+            payload = EmployeeAttendanceRequestCreate.model_validate_json(await request.body())
+            requests = await submit(payload, [])
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=[
+            {"loc": ["body", *item["loc"]], "msg": item["msg"]}
+            for item in exc.errors(include_input=False)
+        ]) from exc
     await session.commit()
-    background.add_task(send_attendance_mail, data.id, "submitted")
-    return SuccessResponse(message="Request sent for approval", data=data)
+    for item in requests:
+        background.add_task(send_attendance_mail, item.id, "submitted")
+    return SuccessResponse(message="Request sent for approval", data=requests[0])
+
+
+@router.post("/records", response_model=SuccessResponse[None])
+async def record_attendance(
+    payload: AdminAttendanceRequest, session: DatabaseSession, current_user: CurrentUser,
+):
+    require_super_admin(current_user)
+    await AttendanceService(session).record_admin_attendance(payload, current_user.id)
+    return SuccessResponse(data=None, message="Attendance recorded.")
 
 
 @router.post(
@@ -637,8 +684,13 @@ async def decide_attendance_approval(
     current_user: CurrentUser,
 ):
     await require_attendance_reviewer(session, current_user)
+    punch_times = None
+    if payload.check_in_time is not None and payload.check_out_time is not None:
+        require_super_admin(current_user)
+        punch_times = parse_hhmm(payload.check_in_time), parse_hhmm(payload.check_out_time)
     data = await AttendanceService(session).decide_request(
-        request_id, payload.decision, payload.review_note, actor_id=current_user.id
+        request_id, payload.decision, payload.review_note, actor_id=current_user.id,
+        punch_times=punch_times,
     )
     await session.commit()
     background.add_task(send_attendance_mail, data.id, payload.decision)

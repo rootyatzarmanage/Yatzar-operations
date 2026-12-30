@@ -3,6 +3,7 @@ import { RotateCcw, X } from "lucide-react";
 import type {
   OfficeShiftPolicy,
   OfficeShiftPolicyUpdatePayload,
+  PunchWindows,
 } from "@/api/attendance";
 import TimeSelect from "@/components/attendance/TimeSelect";
 
@@ -22,15 +23,6 @@ function parseTimeToMinutes(value: string): number | null {
   return Number(match[1]) * 60 + Number(match[2]);
 }
 
-function formatClock(minutes: number): string {
-  const m = ((minutes % 1440) + 1440) % 1440;
-  const h24 = Math.floor(m / 60);
-  const mm = m % 60;
-  const suffix = h24 >= 12 ? "PM" : "AM";
-  const h12 = h24 % 12 || 12;
-  return `${h12}:${String(mm).padStart(2, "0")} ${suffix}`;
-}
-
 function formatHHMM(minutes: number): string {
   const m = ((minutes % 1440) + 1440) % 1440;
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -43,6 +35,17 @@ function formatDuration(minutes: number): string {
   return `${h}h ${String(m).padStart(2, "0")}m`;
 }
 
+const punchFields: { name: keyof PunchWindows; label: string; defaultMinutes: number }[] = [
+  { name: "morning_checkin_from", label: "Morning check-in opens", defaultMinutes: 480 },
+  { name: "morning_checkin_until", label: "Morning check-in closes", defaultMinutes: 600 },
+  { name: "afternoon_checkin_from", label: "Afternoon check-in opens", defaultMinutes: 780 },
+  { name: "afternoon_checkin_until", label: "Afternoon check-in closes", defaultMinutes: 840 },
+  { name: "morning_checkout_until", label: "Morning half-day check-out closes", defaultMinutes: 840 },
+  { name: "afternoon_checkout_until", label: "Afternoon half-day check-out closes", defaultMinutes: 1439 },
+  { name: "full_checkout_until", label: "Full-day manual check-out closes", defaultMinutes: 1439 },
+  { name: "auto_checkout", label: "Automatic check-out", defaultMinutes: 1439 },
+];
+
 export default function EditShiftModal({ policy, saving, onClose, onSave }: Props) {
   const [startTime, setStartTime] = useState(policy.start_time);
   const [endTime, setEndTime] = useState(policy.end_time);
@@ -50,9 +53,11 @@ export default function EditShiftModal({ policy, saving, onClose, onSave }: Prop
   const [morningEnd, setMorningEnd] = useState(policy.morning_end_time);
   const [afternoonStart, setAfternoonStart] = useState(policy.afternoon_start_time);
   const [afternoonEnd, setAfternoonEnd] = useState(policy.afternoon_end_time);
-  const [lateGrace, setLateGrace] = useState(String(policy.late_grace_minutes));
-  const [autoAbsentTime, setAutoAbsentTime] = useState(policy.auto_absent_time);
   const [apiError, setApiError] = useState("");
+  const [usePunchWindows, setUsePunchWindows] = useState(Boolean(policy.punch_windows));
+  const [punchTimes, setPunchTimes] = useState(() => Object.fromEntries(
+    punchFields.map(({ name, defaultMinutes }) => [name, formatHHMM(policy.punch_windows?.[name] ?? defaultMinutes)]),
+  ) as Record<keyof PunchWindows, string>);
 
   const preview = useMemo(() => {
     const startM = parseTimeToMinutes(startTime);
@@ -61,8 +66,6 @@ export default function EditShiftModal({ policy, saving, onClose, onSave }: Prop
     const meM = parseTimeToMinutes(morningEnd);
     const asM = parseTimeToMinutes(afternoonStart);
     const aeM = parseTimeToMinutes(afternoonEnd);
-    const cutoffM = parseTimeToMinutes(autoAbsentTime);
-    const graceM = Number(lateGrace);
 
     if (
       startM === null ||
@@ -70,8 +73,7 @@ export default function EditShiftModal({ policy, saving, onClose, onSave }: Prop
       msM === null ||
       meM === null ||
       asM === null ||
-      aeM === null ||
-      cutoffM === null
+      aeM === null
     ) {
       return { valid: false as const, error: "Enter valid times for all fields." };
     }
@@ -99,8 +101,6 @@ export default function EditShiftModal({ policy, saving, onClose, onSave }: Prop
     const fullDayMinutes = Math.max(0, morningMinutes) + Math.max(0, afternoonMinutes);
     const halfDayMinutes = Math.floor(fullDayMinutes / 2);
     const breakMinutes = Math.max(0, totalMinutes - fullDayMinutes);
-    const safeGrace = Number.isFinite(graceM) ? Math.round(graceM) : -1;
-    const cutoffDelta = (cutoffM - endM + 1440) % 1440;
 
     let error = "";
     if (meOff <= msOff || meOff > totalMinutes) {
@@ -113,19 +113,7 @@ export default function EditShiftModal({ policy, saving, onClose, onSave }: Prop
       error = "Afternoon slot must fall within Working hours.";
     } else if (afternoonMinutes < 30) {
       error = "Afternoon slot must be at least 30 minutes.";
-    } else if (safeGrace < 0 || safeGrace > 240 || safeGrace >= totalMinutes) {
-      error = "Late grace must be between 0 and 240 minutes (and shorter than shift).";
-    } else if (cutoffDelta > 360) {
-      error = "Auto-absent cut-off must be at or within 6 hours after shift end.";
     }
-
-    const lateAfterM = (startM + Math.max(0, safeGrace)) % 1440;
-    const cutoffDeltaLabel =
-      cutoffDelta === 0
-        ? "At shift end"
-        : cutoffDelta < 60
-          ? `${cutoffDelta} mins after shift end`
-          : `${formatDuration(cutoffDelta)} after shift end`;
 
     return {
       valid: !error,
@@ -136,8 +124,6 @@ export default function EditShiftModal({ policy, saving, onClose, onSave }: Prop
       halfDisplay: fullDayMinutes > 0 ? formatDuration(halfDayMinutes) : "—",
       fullDisplay: fullDayMinutes > 0 ? formatDuration(fullDayMinutes) : "—",
       breakDisplay: formatDuration(breakMinutes),
-      lateAfterDisplay: formatClock(lateAfterM),
-      cutoffDeltaLabel,
     };
   }, [
     startTime,
@@ -146,23 +132,14 @@ export default function EditShiftModal({ policy, saving, onClose, onSave }: Prop
     morningEnd,
     afternoonStart,
     afternoonEnd,
-    lateGrace,
-    autoAbsentTime,
   ]);
 
   const handleWorkingHoursChange = (nextStart: string, nextEnd: string) => {
-    const oldEndM = parseTimeToMinutes(endTime);
-    const oldCutoffM = parseTimeToMinutes(autoAbsentTime);
     const newStartM = parseTimeToMinutes(nextStart);
     const newEndM = parseTimeToMinutes(nextEnd);
 
     setStartTime(nextStart);
     setEndTime(nextEnd);
-
-    if (oldEndM !== null && oldCutoffM !== null && newEndM !== null) {
-      const delta = Math.min(360, (oldCutoffM - oldEndM + 1440) % 1440);
-      setAutoAbsentTime(formatHHMM(newEndM + delta));
-    }
 
     if (newStartM !== null && newEndM !== null && newStartM !== newEndM) {
       const totalM = newEndM > newStartM ? newEndM - newStartM : 1440 - newStartM + newEndM;
@@ -198,8 +175,9 @@ export default function EditShiftModal({ policy, saving, onClose, onSave }: Prop
         morning_end_time: morningEnd,
         afternoon_start_time: afternoonStart,
         afternoon_end_time: afternoonEnd,
-        late_grace_minutes: Math.round(Number(lateGrace)),
-        auto_absent_time: autoAbsentTime,
+        punch_windows: usePunchWindows ? Object.fromEntries(
+          punchFields.map(({ name }) => [name, parseTimeToMinutes(punchTimes[name])]),
+        ) as PunchWindows : null,
       });
     } catch (reason) {
       setApiError(
@@ -392,6 +370,33 @@ export default function EditShiftModal({ policy, saving, onClose, onSave }: Prop
             </div>
           </div>
 
+          <fieldset className="space-y-3 rounded-xl border border-gray-200 p-3.5 dark:border-gray-800">
+            <label className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-white/90">
+              <input
+                type="checkbox"
+                checked={usePunchWindows}
+                onChange={(event) => setUsePunchWindows(event.target.checked)}
+                className="accent-brand-500"
+              />
+              Enforce check-in and check-out windows
+            </label>
+            {usePunchWindows && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {punchFields.map(({ name, label }) => (
+                  <div key={name}>
+                    <label htmlFor={`shift-${name}`} className="mb-1 block text-xs text-gray-600 dark:text-gray-300">{label}</label>
+                    <TimeSelect
+                      id={`shift-${name}`}
+                      value={punchTimes[name]}
+                      onChange={(value) => setPunchTimes((times) => ({ ...times, [name]: value }))}
+                      className={inputClass}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </fieldset>
+
           {/* Auto-calculated Half day & Full day */}
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-3 dark:border-gray-800 dark:bg-white/[0.02]">
@@ -425,49 +430,6 @@ export default function EditShiftModal({ policy, saving, onClose, onSave }: Prop
               </p>
               <p className="text-[11px] text-gray-500 dark:text-gray-400">
                 Morning + Afternoon ({preview.breakDisplay} gap/break)
-              </p>
-            </div>
-          </div>
-
-          {/* Late check-in grace & Auto-absent cut-off (editable) */}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="modal-late-grace"
-                className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
-              >
-                Late check-in grace (minutes)
-              </label>
-              <input
-                id="modal-late-grace"
-                type="number"
-                min={0}
-                max={240}
-                step={1}
-                value={lateGrace}
-                onChange={(event) => setLateGrace(event.target.value)}
-                className={inputClass}
-              />
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                Late after: <b>{preview.lateAfterDisplay}</b>
-              </p>
-            </div>
-
-            <div>
-              <label
-                htmlFor="modal-auto-absent"
-                className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
-              >
-                Auto-absent cut-off
-              </label>
-              <TimeSelect
-                id="modal-auto-absent"
-                value={autoAbsentTime}
-                onChange={setAutoAbsentTime}
-                className={inputClass}
-              />
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {preview.cutoffDeltaLabel}
               </p>
             </div>
           </div>

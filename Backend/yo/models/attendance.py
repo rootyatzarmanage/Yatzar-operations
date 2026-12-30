@@ -123,25 +123,25 @@ class OfficeShiftPolicy(Base, TimestampMixin, SoftDeleteMixin):
         Integer, nullable=False, default=540, server_default="540",
     )
     end_minutes: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=1080, server_default="1080",
+        Integer, nullable=False, default=1020, server_default="1020",
     )
     morning_start_minutes: Mapped[int] = mapped_column(
         Integer, nullable=False, default=540, server_default="540",
     )
     morning_end_minutes: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=810, server_default="810",
+        Integer, nullable=False, default=780, server_default="780",
     )
     afternoon_start_minutes: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=810, server_default="810",
+        Integer, nullable=False, default=780, server_default="780",
     )
     afternoon_end_minutes: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=1080, server_default="1080",
+        Integer, nullable=False, default=1020, server_default="1020",
     )
     half_day_minutes: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=270, server_default="270",
+        Integer, nullable=False, default=240, server_default="240",
     )
     full_day_minutes: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=540, server_default="540",
+        Integer, nullable=False, default=480, server_default="480",
     )
     late_grace_minutes: Mapped[int] = mapped_column(
         Integer, nullable=False, default=15, server_default="15",
@@ -149,6 +149,8 @@ class OfficeShiftPolicy(Base, TimestampMixin, SoftDeleteMixin):
     auto_absent_minutes: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1110, server_default="1110",
     )
+
+    punch_windows: Mapped[dict[str, int] | None] = mapped_column(JSON, nullable=True)
 
     location: Mapped["AttendanceLocation"] = relationship(back_populates="shift_policy")
 
@@ -260,6 +262,10 @@ class AttendanceRecord(Base, TimestampMixin, SoftDeleteMixin):
             name="ck_attendance_records_worked_minutes",
         ),
         Index(
+            "ix_attendance_open_checkout_deadline", "auto_checkout_at",
+            postgresql_where=text("check_out_at IS NULL AND deleted_at IS NULL"),
+        ),
+        Index(
             "uq_attendance_records_active_emp_date",
             "employee_id",
             "attendance_date",
@@ -284,6 +290,10 @@ class AttendanceRecord(Base, TimestampMixin, SoftDeleteMixin):
     location_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     check_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     check_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    punch_slot: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    checkout_opens_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    checkout_closes_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    auto_checkout_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     check_in_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     check_out_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     check_in_latitude: Mapped[float | None] = mapped_column(Float, nullable=True)

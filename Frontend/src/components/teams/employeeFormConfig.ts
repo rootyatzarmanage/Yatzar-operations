@@ -61,7 +61,7 @@ export function showEmployeeField(name: string, hasExperience: boolean) {
 export const statutoryFields: Field[] = [
   {
     name: "aadhar_number",
-    label: "Aadhar number",
+    label: "Aadhaar number",
     required: true,
     minLength: 12,
     maxLength: 12,
@@ -115,7 +115,7 @@ export const statutoryFields: Field[] = [
 ];
 
 export const employeeDocumentsFields: Field[] = [
-  { name: "aadhar_card_file", label: "Aadhar Card", type: "file", required: true },
+  { name: "aadhar_card_file", label: "Aadhaar Card", type: "file", required: true },
   { name: "pan_card_file", label: "PAN Card", type: "file", required: true },
   {
     name: "highest_qualification_file",

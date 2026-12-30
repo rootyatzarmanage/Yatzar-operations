@@ -209,18 +209,6 @@ export default function ShiftAndLocationsTab() {
               : "Matches slot total",
           auto: true,
         },
-        {
-          label: "Late check-in grace",
-          value: `${activePolicy.late_grace_minutes} minutes`,
-          meta: `Late after ${activePolicy.late_after_display}`,
-          auto: false,
-        },
-        {
-          label: "Auto-absent cut-off",
-          value: activePolicy.auto_absent_display,
-          meta: activePolicy.cutoff_after_end_display,
-          auto: false,
-        },
       ]
     : [];
 
