@@ -12,6 +12,14 @@ class EmployeeWorkspaceResponse(BaseModel):
     name: str
 
 
+class EmployeeTimelineEventResponse(BaseModel):
+    id: str
+    kind: Literal["joined", "designation_changed"]
+    date: datetime | date
+    designation: str | None = None
+    previous_designation: str | None = None
+
+
 class EmployeeResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

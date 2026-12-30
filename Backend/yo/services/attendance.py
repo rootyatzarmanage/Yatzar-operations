@@ -1698,6 +1698,45 @@ class AttendanceService:
             LeaveUsageBucketResponse(**m_pend),
         )
 
+    async def create_employee_requests(
+        self,
+        employee: Employee,
+        payload: EmployeeAttendanceRequestCreate,
+        actor_id: UUID,
+    ) -> list[AttendanceRequestItemResponse]:
+        start = payload.request_date
+        end = payload.request_end_date or start
+        if start == end:
+            return [await self.create_employee_request(employee, payload, actor_id)]
+
+        today = self.now_local().date()
+        if payload.request_type == "reg" and end > today:
+            raise AppException("Regularization can only be requested for today or past dates.", 400)
+        if payload.request_type != "reg" and start < today:
+            raise AppException("On Duty and Leave requests can only be submitted for today or upcoming dates.", 400)
+        if employee.date_of_joining and start < employee.date_of_joining:
+            raise AppException("Cannot submit an attendance request before your joining date.", 400)
+
+        holidays = set(await self.session.scalars(
+            select(AttendanceHoliday.holiday_date).where(
+                AttendanceHoliday.holiday_date.between(start, end),
+                AttendanceHoliday.deleted_at.is_(None),
+            )
+        ))
+
+        # All dates share one transaction so a failed date rolls back the whole range.
+        requests: list[AttendanceRequestItemResponse] = []
+        for offset in range((end - start).days + 1):
+            day = start + timedelta(days=offset)
+            if day.weekday() == 6 or day in holidays:
+                continue
+            single_day = payload.model_copy(update={"request_date": day, "request_end_date": None})
+            requests.append(await self.create_employee_request(employee, single_day, actor_id))
+
+        if not requests:
+            raise AppException("Select a date range with at least one working day.", 400)
+        return requests
+
     async def create_employee_request(
         self,
         employee: Employee,
@@ -1718,6 +1757,10 @@ class AttendanceService:
             )
         )
         is_weekend = req_date.weekday() == 6
+
+        # Keep this lock until commit so requests from other submissions cannot
+        # change balances or overlap records while this range is being validated.
+        await self.session.scalar(select(Employee.id).where(Employee.id == employee.id).with_for_update())
 
         if payload.request_type in {"duty", "leave"}:
             if req_date < today:
@@ -1743,9 +1786,6 @@ class AttendanceService:
                     raise AppException(f"{label_title} is available after one year of employment.", 400)
                 raise AppException("This leave type is unavailable for your employee profile.", 400)
 
-            # Serialize requests for this employee so eligibility, balance, and
-            # adjacency checks also apply when two requests arrive together.
-            await self.session.scalar(select(Employee.id).where(Employee.id == employee.id).with_for_update())
             if leave_key in {"casual", "sick"}:
                 other_type = "sick" if leave_key == "casual" else "casual"
                 adjacent = await self.session.scalar(
@@ -2571,6 +2611,7 @@ class AttendanceService:
                 elif replacement.status == "absent":
                     c_sick_loss += 0.5
 
+            payable_slots = 0
             # Totals accumulation
             for sl in (m_slot, a_slot):
                 if sl.pending:
@@ -2588,6 +2629,9 @@ class AttendanceService:
                     c_wk += 0.5
                 elif sl.status == "absent":
                     c_absent += 0.5
+
+                if not sl.pending and sl.status in {"present", "duty", "leave", "holiday"}:
+                    payable_slots += 1
 
                 counted = (d < today) or (
                     is_today
@@ -2675,6 +2719,8 @@ class AttendanceService:
                     afternoon=a_slot,
                     worked_minutes=worked_min,
                     worked_display=format_hhmm(worked_min),
+                    payable_minutes=0 if before_joining else day_shift.full_day_minutes * payable_slots // 2,
+                    shift_name=day_shift.office_name,
                     reg_pending=reg_pending,
                     is_flagged=is_flagged,
                     flag_reason=flag_reason,

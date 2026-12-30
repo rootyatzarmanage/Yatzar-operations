@@ -29,6 +29,7 @@ from yo.schemas.responses.employee import (
     EmployeeCodeResponse,
     EmployeeListResponse,
     EmployeeResponse,
+    EmployeeTimelineEventResponse,
 )
 from yo.services.employee import EmployeeService
 from yo.services.employee_documents import (
@@ -190,6 +191,16 @@ async def get_employees(
     except Exception:
         logger.exception("Failed to retrieve employees")
         raise HTTPException(status_code=500, detail="Failed to retrieve employees")
+
+
+@router.get(
+    "/{employee_id}/timeline",
+    response_model=SuccessResponse[list[EmployeeTimelineEventResponse]],
+    dependencies=[Depends(require_permission("teams", "view"))],
+)
+async def get_employee_timeline(employee_id: UUID, session: DatabaseSession):
+    events = await get_service(session).get_timeline(employee_id)
+    return SuccessResponse(data=events, message="Employee timeline retrieved successfully")
 
 
 def check_employee_update_access(request: EmployeeUpdateRequest, current_user: CurrentUser):

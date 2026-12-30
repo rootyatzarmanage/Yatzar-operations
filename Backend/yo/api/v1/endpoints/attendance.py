@@ -367,12 +367,13 @@ async def create_employee_attendance_request(
 ):
     employee = await _require_active_employee(session, current_user)
     await RoleService(session).check_permission(current_user, "attendance", "create")
-    data = await AttendanceService(session).create_employee_request(
+    requests = await AttendanceService(session).create_employee_requests(
         employee, payload, actor_id=current_user.id
     )
     await session.commit()
-    background.add_task(send_attendance_mail, data.id, "submitted")
-    return SuccessResponse(message="Request sent for approval", data=data)
+    for request in requests:
+        background.add_task(send_attendance_mail, request.id, "submitted")
+    return SuccessResponse(message="Request sent for approval", data=requests[0])
 
 
 @router.post(

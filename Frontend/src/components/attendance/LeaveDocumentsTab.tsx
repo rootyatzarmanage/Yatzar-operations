@@ -10,6 +10,7 @@ import {
   type AttendanceLeaveType,
 } from "@/api/attendance";
 
+import SearchableSelect from "@/components/common/SearchableSelect";
 import { leaveLabels } from "@/components/attendance/leaveTypes";
 
 const pageSize = 10;
@@ -267,20 +268,26 @@ export default function LeaveDocumentsTab({ admin = false }: { admin?: boolean }
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
         {admin && (
-          <label className="flex max-w-full flex-col gap-1 text-xs font-medium text-gray-600 dark:text-gray-300">
-            Employee
-            <select
-              className={`${controlClass} max-w-[min(20rem,80vw)]`}
+          <div className="w-80 max-w-full space-y-1">
+            <label htmlFor="attendance-documents-employee" className="block text-xs font-medium text-gray-600 dark:text-gray-300">
+              Employee
+            </label>
+            <SearchableSelect
+              id="attendance-documents-employee"
+              accent="primary"
+              aria-label="Employee"
+              size="sm"
               value={employeeId ?? ""}
               disabled={employees.length === 0}
-              onChange={(event) => { setSelectedEmployee(event.target.value); resetPage(); }}
-            >
-              {employees.length === 0 && <option value="">{employeesLoading ? "Loading employees…" : "No employees available"}</option>}
-              {employees.map((employee) => (
-                <option key={employee.id} value={employee.id}>{employee.employee_name} ({employee.employee_code})</option>
-              ))}
-            </select>
-          </label>
+              placeholder={employeesLoading ? "Loading employees…" : "No employees available"}
+              searchPlaceholder="Search by name or employee code"
+              options={employees.map((employee) => ({
+                value: employee.id,
+                label: `${employee.employee_name} (${employee.employee_code})`,
+              }))}
+              onChange={(id) => { setSelectedEmployee(id); resetPage(); }}
+            />
+          </div>
         )}
         <label className="flex flex-col gap-1 text-xs font-medium text-gray-600 dark:text-gray-300">
           Leave type

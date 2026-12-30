@@ -13,6 +13,7 @@ export type EmployeeRecord = {
   login_email?: string | null;
   employee_type: string | null;
   department: string | null;
+  designation?: string | null;
   work_location: string | null;
   employment_status: string | null;
   email: string | null;
@@ -47,6 +48,18 @@ export function getEmployee(id: string) {
   return request<EmployeeRecord>(
     `/employees?employee_id=${encodeURIComponent(id)}`,
   );
+}
+
+export type EmployeeTimelineEvent = {
+  id: string;
+  kind: "joined" | "designation_changed";
+  date: string;
+  designation: string | null;
+  previous_designation: string | null;
+};
+
+export function getEmployeeTimeline(id: string, signal: AbortSignal) {
+  return request<EmployeeTimelineEvent[]>(`/employees/${encodeURIComponent(id)}/timeline`, { signal });
 }
 
 export function createEmployee(payload: Record<string, unknown>) {

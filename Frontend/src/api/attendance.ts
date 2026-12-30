@@ -249,6 +249,8 @@ export type AttendanceDaySummary = {
   afternoon: AttendanceSlot;
   worked_minutes: number;
   worked_display: string;
+  payable_minutes?: number;
+  shift_name?: string | null;
   reg_pending: boolean;
   is_flagged: boolean;
   flag_reason: string | null;
@@ -562,6 +564,7 @@ export function employeeCheckOut(payload: { note: string | null }) {
 export function createEmployeeAttendanceRequest(payload: {
   request_type: "duty" | "leave" | "reg";
   request_date: string;
+  request_end_date?: string;
   slot: "full" | "morning" | "afternoon";
   leave_key?: Exclude<AttendanceLeaveType, "duty"> | null;
   location_id?: string | null;

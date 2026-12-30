@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { Eye, FileText, Mail as MailIcon, X } from "lucide-react";
 import { linkedinHref } from "@/utils/linkedin";
 import TagBadge from "@/components/common/TagBadge";
+import TimelineHistory, { type TimelineEvent } from "@/components/common/TimelineHistory";
 import RecordInventory, { type InventoryMailFlow, type RecordInventoryProps, type RecordInventoryTab } from "@/components/inventory/RecordInventory";
 import InventoryBulkMail from "@/components/inventory/InventoryBulkMail";
 import { getInventoryDocumentPdf, getInventoryMail, type IssuedDocument, type Mail } from "@/api/inventory";
@@ -29,7 +30,7 @@ type Props = {
   onBack: () => void;
   onEdit?: () => void;
   related?: { title: string; items: RelatedItem[] }[];
-  timeline?: { title: string; detail?: string; date?: string }[];
+  timeline?: TimelineEvent[];
   inventory?: RecordInventoryProps;
 };
 
@@ -265,8 +266,7 @@ export default function RecordView({
       </div>}
 
       {tab === "timeline" ? <section className={`${card} min-h-96 p-5 sm:p-6`}>
-        <h3 className="border-b border-[#e5f2f9] pb-3 text-base font-semibold text-[#183b50] dark:border-gray-800 dark:text-white/90">Timeline History</h3>
-        <div className="mt-5">{timeline.length ? <div className="relative space-y-6 pl-7 before:absolute before:bottom-1 before:left-[5px] before:top-1 before:w-0.5 before:bg-[#00a6f4]/35">{timeline.map((event, index) => <div key={`${event.title}-${index}`} className="relative"><span className="absolute -left-7 top-1 size-3 rounded-full border-2 border-white bg-[#00a6f4] ring-1 ring-[#00a6f4] dark:border-gray-900"/><p className="text-sm font-medium text-[#24485d] dark:text-white/90">{event.title}</p>{event.detail && <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{event.detail}</p>}{event.date && <p className="mt-1 text-xs text-gray-400">{new Date(event.date).toLocaleString()}</p>}</div>)}</div> : <p className="text-sm text-gray-500">No timeline activity found.</p>}</div>
+        <TimelineHistory events={timeline} />
       </section> : tab === "overview" ? <div className={`grid grid-cols-1 items-start gap-4 ${relatedBlocks.length ? "min-[600px]:grid-cols-12" : ""}`}>
         <div className={`space-y-4 ${relatedBlocks.length ? "min-[600px]:col-span-7" : ""}`}>
           {blocks.map((block) => <section key={block.title} className={`${card} overflow-hidden`}>

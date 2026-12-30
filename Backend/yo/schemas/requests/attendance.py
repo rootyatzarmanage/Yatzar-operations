@@ -290,6 +290,7 @@ class EmployeeCheckOutRequest(BaseModel):
 class EmployeeAttendanceRequestCreate(BaseModel):
     request_type: Literal["duty", "leave", "reg"]
     request_date: date
+    request_end_date: date | None = None
     slot: Literal["full", "morning", "afternoon"] = "full"
     leave_key: LeaveRequestType | None = None
     location_id: UUID | None = None
@@ -310,6 +311,8 @@ class EmployeeAttendanceRequestCreate(BaseModel):
 
     @model_validator(mode="after")
     def validate_by_type(self):
+        if self.request_end_date is not None and self.request_end_date < self.request_date:
+            raise ValueError("To date must be on or after From date.")
         if self.request_type == "leave":
             if self.leave_key is None:
                 raise ValueError("Select a leave type.")

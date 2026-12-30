@@ -112,6 +112,8 @@ export function AttendanceMonthCalendar({
       ? new Date(Date.UTC(yearNum, monthNum - 1, 1)).getUTCDay()
       : 0;
 
+  const trailingDays = (7 - ((firstWeekday + days.length) % 7)) % 7;
+
   const selectedDay =
     days.find((d) => d.attendance_date === selectedDate) ??
     days.find((d) => d.is_today) ??
@@ -175,20 +177,31 @@ export function AttendanceMonthCalendar({
       ) : null}
 
       <div className="overflow-x-auto">
-        <div className="min-w-[600px]">
-          <div className="grid grid-cols-7 gap-1.5 pb-1.5 text-center text-xs font-semibold text-gray-500 dark:text-gray-400">
+        <div className={showPayrollMarks
+          ? "min-w-[600px]"
+          : "min-w-[660px] overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800"
+        }>
+          <div className={`grid grid-cols-7 text-xs font-semibold text-gray-500 dark:text-gray-400 ${
+            showPayrollMarks ? "gap-1.5 pb-1.5 text-center" : "gap-px border-b border-gray-200 bg-gray-200 dark:border-gray-800 dark:bg-gray-800"
+          }`}>
             {WEEKDAYS.map((wd) => (
-              <div key={wd} className="py-1">
+              <div key={wd} className={showPayrollMarks ? "py-1" : "bg-gray-50 px-3 py-2.5 dark:bg-gray-900"}>
                 {wd}
               </div>
             ))}
           </div>
 
-          <div className="grid grid-cols-7 gap-1.5">
+          <div className={`grid grid-cols-7 ${
+            showPayrollMarks ? "gap-1.5" : "gap-px bg-gray-200 dark:bg-gray-800"
+          }`}>
             {Array.from({ length: firstWeekday }).map((_, idx) => (
               <div
                 key={`empty-${idx}`}
-                className="min-h-[82px] rounded-xl border border-transparent bg-gray-50/40 dark:bg-white/[0.01]"
+                aria-hidden="true"
+                className={showPayrollMarks
+                  ? "min-h-[82px] rounded-xl bg-gray-50/40 dark:bg-white/[0.01]"
+                  : "bg-gray-50 dark:bg-gray-900"
+                }
               />
             ))}
 
@@ -201,26 +214,30 @@ export function AttendanceMonthCalendar({
                 day.morning.pending === day.afternoon.pending &&
                 day.morning.label === day.afternoon.label;
 
+              const isDayOff = day.is_weekend || day.is_holiday;
+              const requestable = onRequestDay && day.can_request && !beforeJoining;
+
               return (
                 <div
                   key={day.attendance_date}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => setSelectedDate(day.attendance_date)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      setSelectedDate(day.attendance_date);
-                    }
-                  }}
-                  className={`group relative flex min-h-[86px] cursor-pointer flex-col justify-between rounded-xl border p-2 text-left transition ${
-                    isSelected
-                      ? "border-[#00a6f4] ring-2 ring-[#00a6f4]/30 bg-[#eff9ff]/40 dark:bg-[#00a6f4]/10"
-                      : day.is_today
-                        ? "border-brand-400 bg-white dark:border-brand-500/60 dark:bg-gray-900"
-                        : "border-gray-200 bg-white hover:border-gray-300 dark:border-gray-800 dark:bg-gray-900/70 dark:hover:border-gray-700"
+                  className={`group relative min-w-0 p-2 ${
+                    showPayrollMarks
+                      ? "flex min-h-[86px] flex-col justify-between rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900"
+                      : `min-h-[112px] space-y-1.5 sm:min-h-[132px] ${isDayOff && !beforeJoining
+                          ? "bg-amber-50 dark:bg-[#252113]"
+                          : "bg-white dark:bg-gray-900"}`
                   }`}
                 >
+                  <button
+                    type="button"
+                    aria-label={`${day.attendance_date}, ${day.caption}`}
+                    aria-pressed={isSelected}
+                    aria-current={day.is_today ? "date" : undefined}
+                    onClick={() => setSelectedDate(day.attendance_date)}
+                    className={`absolute inset-0 z-10 rounded-[inherit] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500 ${
+                      isSelected ? "ring-2 ring-brand-500 ring-inset" : "hover:bg-brand-500/5"
+                    }`}
+                  />
                   <div className="flex items-center justify-between gap-1">
                     <span
                       className={`text-xs font-bold ${
@@ -266,16 +283,13 @@ export function AttendanceMonthCalendar({
                           className="inline-block size-2 rounded-full bg-error-500"
                         />
                       )}
-                      {onRequestDay && day.can_request && (
+                      {requestable && (
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onRequestDay(day.attendance_date);
-                          }}
+                          onClick={() => onRequestDay(day.attendance_date)}
                           title={`Request for ${day.attendance_date}`}
                           aria-label={`Request for ${day.attendance_date}`}
-                          className="hidden size-5 items-center justify-center rounded border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 group-hover:inline-flex dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                          className="relative z-20 inline-flex size-5 items-center justify-center rounded border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800 action-icon"
                         >
                           <Plus className="size-3" />
                         </button>
@@ -287,43 +301,34 @@ export function AttendanceMonthCalendar({
                     <span className="rounded border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-center text-[10px] text-gray-400 dark:border-gray-800 dark:bg-gray-800 dark:text-gray-500">
                       Not joined
                     </span>
-                  ) : isSameFull ? (
-                    <div
-                      style={slotStyle(day.morning.pending)}
-                      className={`flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${slotBadgeClasses(
-                        day.morning.status,
-                        day.morning.pending,
-                      )}`}
-                    >
-                      <span
-                        className={`size-1.5 shrink-0 rounded-full ${slotDotColor(
-                          day.morning.status,
-                        )}`}
-                      />
-                      <span className="truncate">{slotShortLabel(day.morning)}</span>
-                    </div>
                   ) : (
                     <div className="space-y-1">
-                      <div
-                        style={slotStyle(day.morning.pending)}
-                        className={`flex items-center gap-1 rounded border px-1 py-0.5 text-[9px] font-medium ${slotBadgeClasses(
-                          day.morning.status,
-                          day.morning.pending,
-                        )}`}
-                      >
-                        <span className="opacity-70">AM</span>
-                        <span className="truncate">{slotShortLabel(day.morning)}</span>
-                      </div>
-                      <div
-                        style={slotStyle(day.afternoon.pending)}
-                        className={`flex items-center gap-1 rounded border px-1 py-0.5 text-[9px] font-medium ${slotBadgeClasses(
-                          day.afternoon.status,
-                          day.afternoon.pending,
-                        )}`}
-                      >
-                        <span className="opacity-70">PM</span>
-                        <span className="truncate">{slotShortLabel(day.afternoon)}</span>
-                      </div>
+                      {(isSameFull ? [day.morning] : [day.morning, day.afternoon]).map((slot, index) => {
+                        if (!showPayrollMarks && (
+                          slot.status === "none" || (isSameFull && slot.status === "weekend")
+                        )) return null;
+
+                        return (
+                          <div
+                            key={index}
+                            style={slotStyle(slot.pending)}
+                            className={`flex items-center gap-1 rounded border px-1.5 font-medium ${slotBadgeClasses(
+                              slot.status,
+                              slot.pending,
+                            )} ${showPayrollMarks ? "py-0.5 text-[10px]" : "border-l-2 py-1 text-xs"}`}
+                          >
+                            {showPayrollMarks && isSameFull && (
+                              <span className={`size-1.5 shrink-0 rounded-full ${slotDotColor(slot.status)}`} />
+                            )}
+                            {!isSameFull && (
+                              <span className="shrink-0 text-[10px] opacity-75">
+                                {showPayrollMarks ? (index === 0 ? "AM" : "PM") : "0.5 day"}
+                              </span>
+                            )}
+                            <span className="truncate">{slotShortLabel(slot)}</span>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
 
@@ -331,12 +336,15 @@ export function AttendanceMonthCalendar({
                     <div className="mt-1 text-[10px] font-medium tabular-nums text-gray-500 dark:text-gray-400">
                       {day.worked_display} h
                     </div>
-                  ) : (
+                  ) : showPayrollMarks ? (
                     <div className="mt-1 h-[14px]" />
-                  )}
+                  ) : null}
                 </div>
               );
             })}
+            {!showPayrollMarks && Array.from({ length: trailingDays }, (_, index) => (
+              <div key={`trailing-${index}`} aria-hidden="true" className="bg-gray-50 dark:bg-gray-900" />
+            ))}
           </div>
         </div>
       </div>

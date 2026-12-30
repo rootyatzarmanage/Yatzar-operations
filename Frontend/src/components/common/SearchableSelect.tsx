@@ -26,6 +26,7 @@ export interface SearchableSelectProps {
   dropdownClassName?: string;
   children?: React.ReactNode;
   size?: "sm" | "md" | "lg";
+  accent?: "primary";
   autoFocusSearch?: boolean;
   emptyText?: string;
   "aria-label"?: string;
@@ -49,6 +50,7 @@ export default function SearchableSelect({
   dropdownClassName = "",
   children,
   size = "md",
+  accent,
   autoFocusSearch = true,
   emptyText = "No results found",
   "aria-label": ariaLabel,
@@ -182,18 +184,16 @@ export default function SearchableSelect({
     updatePlacement();
     setHighlightedIndex(0);
 
-    if (autoFocusSearch) {
-      const timer = setTimeout(() => {
-        searchInputRef.current?.focus();
-      }, 30);
-      return () => clearTimeout(timer);
-    }
+    const focusTimer = autoFocusSearch
+      ? window.setTimeout(() => searchInputRef.current?.focus(), 30)
+      : undefined;
 
     document.addEventListener("mousedown", handleOutsideClick);
     window.addEventListener("resize", updatePlacement);
     window.addEventListener("scroll", updatePlacement, true);
 
     return () => {
+      window.clearTimeout(focusTimer);
       document.removeEventListener("mousedown", handleOutsideClick);
       window.removeEventListener("resize", updatePlacement);
       window.removeEventListener("scroll", updatePlacement, true);
@@ -205,6 +205,7 @@ export default function SearchableSelect({
     setInternalValue(strVal);
     setIsOpen(false);
     setQuery("");
+    wrapperRef.current?.querySelector("button")?.focus();
     if (onChange) {
       onChange(strVal);
     }
@@ -228,9 +229,8 @@ export default function SearchableSelect({
       );
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (filteredOptions[highlightedIndex]) {
-        handleSelect(filteredOptions[highlightedIndex].value);
-      }
+      const option = filteredOptions[highlightedIndex];
+      if (option && !option.disabled) handleSelect(option.value);
     }
   };
 
@@ -240,6 +240,8 @@ export default function SearchableSelect({
 
   const hasValue =
     selectedOption !== undefined && String(selectedOption.value) !== "";
+
+  const usePrimaryAccent = accent === "primary";
 
   const sizeClasses =
     size === "sm"
@@ -265,7 +267,10 @@ export default function SearchableSelect({
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         disabled={disabled}
-        onClick={() => !disabled && setIsOpen((prev) => !prev)}
+        onClick={() => {
+          setQuery("");
+          setIsOpen((prev) => !prev);
+        }}
         onKeyDown={(e) => {
           if (["Enter", " ", "ArrowDown"].includes(e.key) && !isOpen && !disabled) {
             e.preventDefault();
@@ -275,6 +280,7 @@ export default function SearchableSelect({
         className={cn(
           "flex w-full min-w-0 items-center justify-between rounded-lg border border-gray-200 bg-transparent text-gray-800 shadow-theme-xs outline-none transition focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-white/3 dark:text-white/90 dark:focus:border-brand-800",
           sizeClasses,
+          usePrimaryAccent && "focus:border-brand-500 aria-expanded:border-brand-500 dark:focus:border-brand-500",
           hasError && "border-red-500 dark:border-red-500 focus:border-red-500",
           disabled && "cursor-not-allowed opacity-50",
           className,
@@ -293,7 +299,10 @@ export default function SearchableSelect({
         <ChevronDown
           className={cn(
             "size-4 shrink-0 text-gray-400 transition-transform duration-200 dark:text-gray-500",
-            isOpen && "rotate-180 text-gray-600 dark:text-gray-300",
+            isOpen && "rotate-180",
+            isOpen && (usePrimaryAccent
+              ? "text-brand-500 dark:text-brand-500"
+              : "text-gray-600 dark:text-gray-300"),
           )}
         />
       </button>
@@ -371,7 +380,9 @@ export default function SearchableSelect({
                       className={cn(
                         "flex w-full items-center justify-between rounded-lg px-3 py-2 text-start text-sm transition-colors",
                         isSelected
-                          ? "bg-brand-50 font-medium text-brand-600 dark:bg-brand-500/10 dark:text-brand-400"
+                          ? usePrimaryAccent
+                            ? "bg-brand-500/10 font-medium text-brand-500"
+                            : "bg-brand-50 font-medium text-brand-600 dark:bg-brand-500/10 dark:text-brand-400"
                           : isHighlighted
                           ? "bg-gray-100 text-gray-900 dark:bg-white/5 dark:text-white"
                           : "text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5",

@@ -218,6 +218,8 @@ class AttendanceDaySummaryResponse(BaseModel):
     afternoon: AttendanceSlotResponse
     worked_minutes: int = 0
     worked_display: str = "00:00"
+    payable_minutes: int = 0
+    shift_name: str | None = None
     reg_pending: bool = False
     is_flagged: bool = False
     flag_reason: str | None = None

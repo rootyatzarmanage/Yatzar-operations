@@ -1,11 +1,13 @@
 from datetime import datetime
 from shutil import move
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 from sqlalchemy.exc import IntegrityError
 
+from yo.core.config import settings
 from yo.core.security import hash_password
 from yo.core.secret_box import encrypt_secret
 from yo.core.storage import STORAGE_DIR
@@ -19,6 +21,7 @@ from yo.schemas.requests.employee import (
     EmployeeUpdateRequest,
 )
 from yo.schemas.requests.identifiers import verify_account_number
+from yo.schemas.responses.employee import EmployeeTimelineEventResponse
 from yo.services.employee_documents import (
     EMPLOYEE_DOCUMENT_FIELDS, REQUIRED_EMPLOYEE_DOCUMENTS, employee_document_path,
 )
@@ -55,6 +58,58 @@ class EmployeeService:
         if employee is None or (status is not None and employee.status != status):
             raise HTTPException(404, "Employee not found.")
         return employee
+
+    async def get_timeline(self, employee_id: UUID) -> list[EmployeeTimelineEventResponse]:
+        employee = await self.get_employee(employee_id=employee_id, status=1)
+        audit = await self.repository.list_designation_audit(employee_id)
+        joining_date = employee.date_of_joining
+        local_timezone = ZoneInfo(settings.MAIL_TIMEZONE)
+        # Older records may have no creation audit. Until the first recorded
+        # change supplies its previous title, use the employee's saved title.
+        starting_designation = employee.designation
+        starting_designation_known = False
+        changes = []
+
+        for event_id, event_at, action, designation, status in audit:
+            # Completing a draft establishes the starting role. Draft edits
+            # describe the form being prepared and are not job changes.
+            if status and status.get("new") == 1:
+                if designation or changes:
+                    starting_designation = designation.get("new") if designation else changes[-1].designation
+                    starting_designation_known = True
+                changes.clear()
+                continue
+            if not designation:
+                continue
+
+            previous = designation.get("old")
+            current = designation.get("new")
+            if action == "created" or (joining_date and event_at.astimezone(local_timezone).date() < joining_date):
+                starting_designation = current
+                starting_designation_known = True
+                continue
+            if previous == current:
+                continue
+            if not starting_designation_known:
+                starting_designation = previous
+                starting_designation_known = True
+            changes.append(EmployeeTimelineEventResponse(
+                id=str(event_id),
+                kind="designation_changed",
+                date=event_at,
+                designation=current,
+                previous_designation=previous,
+            ))
+
+        events = list(reversed(changes))
+        if joining_date:
+            events.append(EmployeeTimelineEventResponse(
+                id="joined",
+                kind="joined",
+                date=joining_date,
+                designation=starting_designation,
+            ))
+        return events
 
     async def list_employees(
         self, search: str | None = None, status: int | None = None,
